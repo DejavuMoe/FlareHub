@@ -172,6 +172,20 @@ const r2 = createRoute({
   validateSearch: resourceSearch,
   component: lazyRouteComponent(() => import('./pages/r2'), 'R2Page'),
 });
+const tunnels = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/tunnels',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/tunnels'), 'TunnelsPage'),
+});
+const emailRouting = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/email-routing',
+  validateSearch: (search: Record<string, unknown>): { zone?: string; view?: string; item?: string } => ({
+    zone: str(search.zone), view: str(search.view), item: str(search.item),
+  }),
+  component: lazyRouteComponent(() => import('./pages/email-routing'), 'EmailRoutingPage'),
+});
 // V2: Developer Platform, Network & Tunnels, Drift detection
 const devPlatform = createRoute({
   getParentRoute: () => authLayout,
@@ -211,7 +225,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, devPlatform, network, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, devPlatform, network, drift, ...legacy,
   ]),
 ]);
 
