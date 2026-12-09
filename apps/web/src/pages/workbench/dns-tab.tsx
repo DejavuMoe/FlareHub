@@ -5,20 +5,30 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Switch } from '@cloudflare/kumo/components/switch';
 import { Table } from '@cloudflare/kumo/components/table';
 import {
-  ArrowsClockwiseIcon, CloudArrowDownIcon, DownloadSimpleIcon, FileTextIcon, PencilSimpleIcon, PlusIcon, TrashIcon, UploadSimpleIcon,
+  ArrowsClockwiseIcon, CloudArrowDownIcon, DownloadSimpleIcon, FileTextIcon, GlobeHemisphereWestIcon, ListMagnifyingGlassIcon,
+  MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon, UploadSimpleIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
-import { ClampedCode, PanelError, SearchField, SkeletonRows, Toolbar } from '../../components/layout';
-import { Confirm, DataTable, DateValue, Select } from '../../components/ui';
+import { ClampedCode, EmptyState, PanelError, SearchField, SkeletonRows, Toolbar } from '../../components/layout';
+import { DataTable, DateValue, Select } from '../../components/ui';
 import { Panel, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, dnsApi, hasCapability, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput,
 } from '../../lib/api';
+import { useCommands } from '../../lib/commands';
+import { hotkey, rowAction } from '../../lib/hotkeys';
+import { decodeQuickRecord, inferRecordType, isHostname, isIp, parseQuickRecord, type QuickRecord } from '../../lib/intents';
+import { describeError, optimistic } from '../../lib/optimistic';
+import { notify } from '../../lib/toast';
+import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
 import { ImportDialog } from './dns-import';
+
+const route = getRouteApi('/_app/zones/$zoneId');
 
 export const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'TXT', 'MX', 'NS', 'SRV', 'CAA', 'PTR', 'HTTPS', 'SVCB', 'TLSA', 'URI'];
 export const TTL_OPTIONS = [1, 60, 120, 300, 600, 900, 1800, 3600, 7200, 18000, 43200, 86400];
@@ -27,6 +37,14 @@ const PROXIABLE = new Set(['A', 'AAAA', 'CNAME']);
 export const dnsKey = (zoneId: string) => ['zone', zoneId, 'dns'] as const;
 
 type Draft = { type: string; name: string; content: string; proxied: boolean; ttl: number; priority: string; comment: string };
+type DnsList = Awaited<ReturnType<typeof dnsApi.list>>;
+
+function quickToDraft(quick: QuickRecord): Draft {
+  return {
+    type: quick.type, name: quick.name, content: quick.content, proxied: quick.proxied, ttl: quick.ttl,
+    priority: quick.priority === undefined ? '' : String(quick.priority), comment: '',
+  };
+}
 
 function toDraft(record?: DnsRecord): Draft {
   return {
@@ -66,15 +84,31 @@ function diffDraft(record: DnsRecord, draft: Draft): Partial<DnsRecordInput> {
   return patch;
 }
 
-function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable }: {
+function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }: {
   draft: Draft;
   setDraft: (draft: Draft) => void;
   onSave: () => void;
   onCancel: () => void;
   busy: boolean;
   selectable: boolean;
+  /** New rows follow the value: the type is inferred from it until the user picks one. */
+  isNew: boolean;
 }) {
   const { t } = useTranslation();
+  const [typePicked, setTypePicked] = useState(!isNew);
+  const setContent = (content: string) => {
+    const inferred = typePicked ? undefined : inferRecordType(content);
+    setDraft({ ...draft, content, ...(inferred && inferred !== draft.type ? { type: inferred } : {}) });
+  };
+  // Pasting a whole record ("www 203.0.113.10", "txt _dmarc v=DMARC1; p=none") fills every field at once.
+  const pasteRecord = (event: ClipboardEvent<HTMLInputElement>) => {
+    if (draft.name || draft.content) return;
+    const quick = parseQuickRecord(event.clipboardData.getData('text'));
+    if (!quick) return;
+    event.preventDefault();
+    setTypePicked(true);
+    setDraft({ ...quickToDraft(quick), comment: draft.comment });
+  };
   const keys = (event: KeyboardEvent) => {
     // Keys pressed inside an open Select popup (portaled, but bubbling through React) belong to the popup.
     if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('[role="listbox"]'))) return;
@@ -85,15 +119,16 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable }: {
   return <Table.Row className="bg-kumo-tint" onKeyDown={keys}>
     {selectable && <Table.Cell />}
     <Table.Cell>
-      <Select aria-label={t('recordType')} value={draft.type} size="sm" className="min-w-24" onChange={(value) => set('type', value)}
+      <Select aria-label={t('recordType')} value={draft.type} size="sm" className="min-w-24"
+        onChange={(value) => { setTypePicked(true); set('type', value); }}
         options={RECORD_TYPES.map((type) => ({ value: type, label: type }))} />
     </Table.Cell>
     <Table.Cell><Input size="sm" className="w-full min-w-24" aria-label={t('recordName')} value={draft.name} autoFocus
-      placeholder="@" onChange={(e) => set('name', e.target.value)} /></Table.Cell>
+      placeholder="@" onPaste={pasteRecord} onChange={(e) => set('name', e.target.value)} /></Table.Cell>
     <Table.Cell>
       <div className="grid gap-1">
         <Input size="sm" className="w-full min-w-48" aria-label={t('recordContent')} value={draft.content}
-          onChange={(e) => set('content', e.target.value)} />
+          placeholder="203.0.113.10" onChange={(e) => setContent(e.target.value)} />
         {['MX', 'SRV', 'URI'].includes(draft.type) && <Input size="sm" className="w-full" type="number" min={0} max={65535}
           aria-label={t('priority')} placeholder={t('priority')} value={draft.priority} onChange={(e) => set('priority', e.target.value)} />}
       </div>
@@ -107,10 +142,11 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable }: {
       <Select aria-label={t('ttl')} value={String(draft.ttl)} size="sm" className="min-w-20" onChange={(value) => set('ttl', Number(value))}
         options={TTL_OPTIONS.map((ttl) => ({ value: String(ttl), label: ttlLabel(ttl, t('auto')) }))} />
     </Table.Cell>
-    <Table.Cell><Input size="sm" className="w-full min-w-24" aria-label={t('comment')} value={draft.comment} maxLength={500}
-      onChange={(e) => set('comment', e.target.value)} /></Table.Cell>
-    <Table.Cell>
-      <div className="flex justify-end gap-1.5">
+    {/* Comment and actions share the last two columns: the action column is only two icons wide. */}
+    <Table.Cell colSpan={2}>
+      <div className="flex items-center gap-2">
+        <Input size="sm" className="min-w-0 flex-1" aria-label={t('comment')} placeholder={t('comment')} value={draft.comment} maxLength={500}
+          onChange={(e) => set('comment', e.target.value)} />
         <Button size="sm" onClick={onCancel} disabled={busy}>{t('cancel')}</Button>
         <Button size="sm" variant="primary" onClick={onSave} loading={busy}>{t('save')}</Button>
       </div>
@@ -122,12 +158,13 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const user = usePrincipal();
   const canWrite = hasCapability(user, 'dns:write');
-  const [search, setSearch] = useState('');
+  const navigate = useNavigate();
+  const urlSearch = route.useSearch();
+  const [search, setSearch] = useState(urlSearch.q ?? '');
   const [type, setType] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(toDraft());
-  const [deleting, setDeleting] = useState<DnsRecord[] | null>(null);
   const [importing, setImporting] = useState(false);
   const [batchTtl, setBatchTtl] = useState(1);
   const [notice, setNotice] = useState('');
@@ -170,22 +207,49 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
     mutationFn: (input: DnsBatchInput) => dnsApi.batch(zoneId, input),
     onSuccess: (result) => {
       setSelected(new Set());
-      setDeleting(null);
       return afterWrite(t('batchResult', {
         updated: result.updated, deleted: result.deleted, skipped: result.skipped.length,
       }) + (result.snapshotId ? ' · ' + t('snapshotRef', { id: result.snapshotId }) : ''));
     },
   });
-  const removeOne = useMutation({
-    mutationFn: (id: string) => dnsApi.remove(zoneId, id),
-    onSuccess: (result) => {
-      setDeleting(null);
-      setSelected((current) => {
-        const next = new Set(current);
-        for (const id of result.deleted) next.delete(id);
-        return next;
-      });
-      return afterWrite(t('removed') + (result.snapshotId ? ' · ' + t('snapshotRef', { id: result.snapshotId }) : ''));
+  // The switch flips at once; the request follows and a failure flips it back.
+  const proxy = useMutation({
+    mutationFn: (input: { id: string; proxied: boolean }) => dnsApi.batch(zoneId, { action: 'set_proxied', recordIds: [input.id], proxied: input.proxied }),
+    ...optimistic<DnsList, { id: string; proxied: boolean }>(dnsKey(zoneId), (data, input) => ({
+      ...data, records: data.records.map((record) => record.id === input.id ? { ...record, proxied: input.proxied } : record),
+    }), { invalidate: [['zone', zoneId, 'snapshots']] }),
+  });
+
+  /** Deletes without asking: the rows leave at once and can be brought back until the request is sent. */
+  function remove(targets: DnsRecord[]) {
+    if (!targets.length) return;
+    const ids = new Set(targets.map((record) => record.id));
+    setSelected((current) => new Set([...current].filter((id) => !ids.has(id))));
+    if (editing && ids.has(editing)) setEditing(null);
+    deleteWithUndo<DnsList>({
+      queryKey: dnsKey(zoneId),
+      hide: (data) => ({ ...data, records: data.records.filter((record) => !ids.has(record.id)) }),
+      commit: () => targets.length === 1
+        ? dnsApi.remove(zoneId, targets[0]!.id)
+        : dnsApi.batch(zoneId, { action: 'delete', recordIds: [...ids] }),
+      message: targets.length === 1
+        ? t('ux_deleted', { name: `${targets[0]!.type} ${targets[0]!.name}` })
+        : t('ux_deletedCount', { count: targets.length }),
+      invalidate: [['zone', zoneId, 'snapshots']],
+    });
+  }
+
+  /** "a www 203.0.113.10" typed into the search field: created on Enter, and one click takes it back. */
+  const quickAdd = useMutation({
+    mutationFn: (quick: QuickRecord) => dnsApi.create(zoneId, draftToInput(quickToDraft(quick))),
+    onSuccess: ({ record }, quick) => {
+      setSearch('');
+      void afterWrite('');
+      const message = t('ux_recordAdded', { type: quick.type, name: record?.name ?? quick.name });
+      if (!record) { notify.success(message); return; }
+      notifyWithUndo(message, () => void dnsApi.remove(zoneId, record.id)
+        .then(() => { notify.info(t('ux_undone')); return afterWrite(''); })
+        .catch((error: unknown) => notify.error(t('ux_changeReverted'), describeError(error))));
     },
   });
   const exporter = useMutation({
@@ -217,14 +281,37 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
     });
   }
 
-  function startEdit(record?: DnsRecord) {
+  function startEdit(record?: DnsRecord, preset?: Draft) {
     save.reset();
     setEditing(record?.id ?? 'new');
-    setDraft(toDraft(record));
+    setDraft(preset ?? toDraft(record));
   }
 
-  const busy = batch.isPending || removeOne.isPending;
-  const writeError = save.error ?? batch.error ?? removeOne.error ?? exporter.error ?? refresh.error;
+  // A record typed into the command palette arrives in the URL: open it as a prefilled row, then drop the param.
+  useEffect(() => {
+    if (urlSearch.q !== undefined) setSearch(urlSearch.q);
+    const quick = canWrite ? decodeQuickRecord(urlSearch.add) : null;
+    if (quick) startEdit(undefined, quickToDraft(quick));
+    if (urlSearch.add !== undefined) void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns', q: urlSearch.q }, replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlSearch.add, urlSearch.q]);
+
+  const term = search.trim();
+  // What the search text asks for besides filtering: create this record, or look the value up everywhere.
+  const quick = canWrite && editing === null ? parseQuickRecord(term) : null;
+  const lookup = term && (isIp(term) || isHostname(term)) ? term : null;
+  const clearFilters = () => { setSearch(''); setType(''); };
+
+  useCommands([
+    canWrite && { id: 'dns.add', title: t('addRecord'), icon: PlusIcon, shortcut: 'c', keywords: 'new create dns record 新建', run: () => startEdit() },
+    { id: 'dns.import', title: t('import'), icon: UploadSimpleIcon, shortcut: 'i', keywords: 'import bind zone file 导入', run: () => setImporting(true) },
+    { id: 'dns.exportBind', title: t('exportBind'), icon: FileTextIcon, keywords: 'export bind download 导出', run: () => exporter.mutate('bind') },
+    { id: 'dns.exportJson', title: t('exportJson'), icon: CloudArrowDownIcon, keywords: 'export json download 导出', run: () => exporter.mutate('json') },
+    { id: 'dns.refresh', title: t('refreshLive'), icon: ArrowsClockwiseIcon, shortcut: 'r', keywords: 'refresh reload sync 刷新', run: () => refresh.mutate() },
+  ]);
+
+  const busy = batch.isPending;
+  const writeError = save.error ?? batch.error ?? quickAdd.error ?? exporter.error ?? refresh.error;
   const headers = [
     ...(canWrite ? [<Checkbox key="all" aria-label={t('selectAll')} checked={allSelected} indeterminate={someSelected && !allSelected}
       onCheckedChange={(checked) => toggleAll(Boolean(checked))} />] : []), t('recordType'), t('recordName'), t('recordContent'), t('proxied'), t('ttl'), t('comment'),
@@ -240,18 +327,21 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
       </span>}
       actions={<>
         <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} loading={refresh.isPending}
-          aria-label={t('refreshLive')} title={t('refreshLive')} onClick={() => refresh.mutate()} />
-        <DropdownMenu>
-          <DropdownMenu.Trigger render={(props) => <Button {...props} size="sm" icon={DownloadSimpleIcon}
-            loading={exporter.isPending}>{t('export')}</Button>} />
-          <DropdownMenu.Content align="end">
-            <DropdownMenu.Item icon={FileTextIcon} onClick={() => exporter.mutate('bind')}>{t('exportBind')}</DropdownMenu.Item>
-            <DropdownMenu.Item icon={CloudArrowDownIcon} onClick={() => exporter.mutate('json')}>{t('exportJson')}</DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu>
-        <Button size="sm" icon={UploadSimpleIcon} onClick={() => setImporting(true)}>{t('import')}</Button>
-        {canWrite && <Button size="sm" variant="primary" icon={PlusIcon} disabled={editing === 'new'}
-          onClick={() => startEdit()}>{t('addRecord')}</Button>}
+          aria-label={t('refreshLive')} {...hotkey('r')} onClick={() => refresh.mutate()} />
+        {/* An empty zone has nothing to export, and its empty state already offers the import. */}
+        {records.length > 0 && <>
+          <DropdownMenu>
+            <DropdownMenu.Trigger render={(props) => <Button {...props} size="sm" icon={DownloadSimpleIcon}
+              loading={exporter.isPending}>{t('export')}</Button>} />
+            <DropdownMenu.Content align="end">
+              <DropdownMenu.Item icon={FileTextIcon} onClick={() => exporter.mutate('bind')}>{t('exportBind')}</DropdownMenu.Item>
+              <DropdownMenu.Item icon={CloudArrowDownIcon} onClick={() => exporter.mutate('json')}>{t('exportJson')}</DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+          <Button size="sm" icon={UploadSimpleIcon} {...hotkey('i')} onClick={() => setImporting(true)}>{t('import')}</Button>
+        </>}
+        {canWrite && records.length > 0 && <Button size="sm" variant="primary" icon={PlusIcon} disabled={editing === 'new'}
+          {...hotkey('c')} onClick={() => startEdit()}>{t('addRecord')}</Button>}
       </>}
     >
       {canWrite && selectedIds.length > 0 ? <div
@@ -273,29 +363,36 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
           </Button>
         </span>
         <Button size="sm" variant="secondary-destructive" icon={TrashIcon} disabled={busy}
-          onClick={() => { batch.reset(); setDeleting(records.filter((record) => selected.has(record.id))); }}>
+          onClick={() => remove(records.filter((record) => selected.has(record.id)))}>
           {t('delete')}
         </Button>
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>{t('clearSelection')}</Button>
-      </div> : <Toolbar end={list.data && <span className="text-sm text-kumo-subtle tabular-nums">{t('recordCount', { count: filtered.length })}</span>}>
-        <SearchField value={search} onChange={setSearch} placeholder={t('searchRecords')} className="w-full sm:w-80" />
+      </div> : <Toolbar end={quick
+        // The typed text is a record: offer to create it right here (Enter in the field does the same).
+        ? <Button size="sm" variant="primary" icon={PlusIcon} loading={quickAdd.isPending} onClick={() => quickAdd.mutate(quick)}>
+          <span className="max-w-[26rem] truncate">{t('ux_intentRecord', { type: quick.type, name: quick.name, content: quick.content })}</span>
+          <kbd className="ml-1.5">↵</kbd>
+        </Button>
+        : list.data && <span className="text-sm text-kumo-subtle tabular-nums">{t('recordCount', { count: filtered.length })}</span>}>
+        <form className="contents" onSubmit={(event) => { event.preventDefault(); if (quick && !quickAdd.isPending) quickAdd.mutate(quick); }}>
+          <SearchField value={search} onChange={setSearch} placeholder={t(canWrite ? 'ux_dnsSearchOrAdd' : 'searchRecords')} className="w-full sm:w-96" />
+        </form>
         <Select aria-label={t('recordType')} value={type} onChange={setType} size="sm" className="w-36"
           options={[{ value: '', label: t('allTypes') }, ...types.map((item) => ({ value: item, label: item }))]} />
       </Toolbar>}
       <SuccessNote>{notice}</SuccessNote>
-      {!deleting && writeError && <PanelError error={writeError} />}
+      {writeError && <PanelError error={writeError} />}
       {list.isPending ? <SkeletonRows rows={8} columns={6} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
-        : <DataTable
+        : (filtered.length > 0 || editing === 'new') && <DataTable
         title={t('dnsRecords')}
         headers={headers}
         minWidth="60rem"
         columns={[...(canWrite ? ['w-11'] : []), 'w-24', 'w-[24%]', '', 'w-24', 'w-24', 'w-[13%]', ...(canWrite ? ['w-24'] : [])]}
-        empty={filtered.length || editing === 'new' ? undefined : t(records.length ? 'noMatches' : 'dnsEmpty')}
       >
-        {editing === 'new' && <EditRow draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
+        {editing === 'new' && <EditRow isNew draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
           onSave={() => save.mutate()} onCancel={() => setEditing(null)} />}
         {filtered.map((record) => editing === record.id
-          ? <EditRow key={record.id} draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
+          ? <EditRow key={record.id} isNew={false} draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
             onSave={() => save.mutate()} onCancel={() => setEditing(null)} />
           : <Table.Row key={record.id} onDoubleClick={() => canWrite && startEdit(record)}>
             {canWrite && <Table.Cell className="w-8">
@@ -316,8 +413,8 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
             <Table.Cell>
               {PROXIABLE.has(record.type)
                 ? <Switch size="sm" aria-label={t('proxiedFor', { name: record.name })} checked={Boolean(record.proxied)}
-                  disabled={!canWrite || batch.isPending}
-                  onCheckedChange={(value) => batch.mutate({ action: 'set_proxied', recordIds: [record.id], proxied: value })} />
+                  disabled={!canWrite} data-tip={canWrite ? undefined : t('ux_readOnlyReason')}
+                  onCheckedChange={(value) => proxy.mutate({ id: record.id, proxied: value })} />
                 : <span className="text-xs text-kumo-subtle">{t('dnsOnly')}</span>}
             </Table.Cell>
             <Table.Cell className="whitespace-nowrap">{ttlLabel(record.ttl, t('auto'))}</Table.Cell>
@@ -325,30 +422,36 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
             {canWrite && <Table.Cell>
               <div className="flex justify-end gap-1">
                 <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t('editRecord', { name: record.name })}
-                  onClick={() => startEdit(record)} />
+                  {...rowAction('edit')} onClick={() => startEdit(record)} />
                 <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('deleteRecord', { name: record.name })}
-                  onClick={() => { removeOne.reset(); setDeleting([record]); }} />
+                  {...rowAction('delete')} onClick={() => remove([record])} />
               </div>
             </Table.Cell>}
           </Table.Row>)}
       </DataTable>}
-      {canWrite && filtered.length > 0 && <div className="flex items-center gap-2 border-t border-kumo-line p-2.5 text-sm sm:px-4">
-        <span className="text-xs text-kumo-subtle">{t('dnsKeyboardHint')}</span>
+      {list.isSuccess && !filtered.length && editing !== 'new' && (records.length
+        // Filtered to nothing: say what was searched and offer the next step instead of a dead end.
+        ? <EmptyState compact icon={MagnifyingGlassIcon} title={term ? t('ux_noMatchesFor', { query: term }) : t('noMatches')}
+          description={quick ? t('ux_quickAddHint') : t('ux_noMatchesHint')}
+          action={<>
+            {lookup && <Button icon={ListMagnifyingGlassIcon}
+              onClick={() => void navigate({ to: '/dns/reverse-search', search: { q: lookup } })}>{t('ux_searchAllAccounts', { value: lookup })}</Button>}
+            <Button onClick={clearFilters}>{t('ux_clearFilters')}</Button>
+          </>} />
+        : <EmptyState icon={GlobeHemisphereWestIcon} title={t('dnsEmpty')} description={canWrite ? t('ux_dnsEmptyHint') : undefined}
+          action={canWrite && <>
+            <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => startEdit()}>{t('addRecord')}</Button>
+            <Button icon={UploadSimpleIcon} {...hotkey('i')} onClick={() => setImporting(true)}>{t('import')}</Button>
+          </>} />)}
+      {canWrite && filtered.length > 0 && <div className="fh-key-legend">
+        <span><kbd>J</kbd><kbd>K</kbd>{t('ux_keyRows')}</span>
+        <span><kbd>E</kbd>{t('edit')}</span>
+        <span><kbd>X</kbd>{t('ux_keySelect')}</span>
+        <span><kbd>Del</kbd>{t('delete')}</span>
+        <span><kbd>↵</kbd>{t('save')}</span>
+        <span><kbd>Esc</kbd>{t('cancel')}</span>
       </div>}
     </Panel>
-    {deleting && <Confirm
-      title={t('deleteRecords', { count: deleting.length })}
-      description={deleting.length === 1
-        ? t('deleteRecordPrompt', { name: `${deleting[0]!.type} ${deleting[0]!.name}` })
-        : t('deleteRecordsPrompt', { count: deleting.length })}
-      action={t('delete')}
-      busy={busy}
-      error={batch.error ?? removeOne.error}
-      onClose={() => setDeleting(null)}
-      onConfirm={() => deleting.length === 1
-        ? removeOne.mutate(deleting[0]!.id)
-        : batch.mutate({ action: 'delete', recordIds: deleting.map((record) => record.id) })}
-    />}
     {importing && <ImportDialog zoneId={zoneId} canWrite={canWrite} onClose={() => setImporting(false)}
       onApplied={(message) => { setImporting(false); void afterWrite(message); }} />}
   </>;

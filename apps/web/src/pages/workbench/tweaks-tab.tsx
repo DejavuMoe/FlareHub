@@ -1,17 +1,20 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
-import { ArrowsClockwiseIcon, BroomIcon, CheckCircleIcon, LightningIcon, WarningCircleIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, ArrowsClockwiseIcon, BroomIcon, CheckCircleIcon, LightningIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading } from '../../components/ui';
 import { Stat } from '../../components/layout';
 import { AvailabilityBadge, Panel, PlanBadge, formatValue } from '../../components/workbench-ui';
-import { ApiError, cacheApi, hasCapability, queryClient, tweaksApi, type TweakAudit, type TweakValue } from '../../lib/api';
+import { ApiError, cacheApi, hasCapability, tweaksApi, type TweakAudit, type TweakValue } from '../../lib/api';
+import { optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
+import { notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
 
 const tweaksKey = (zoneId: string) => ['zone', zoneId, 'tweaks'] as const;
+type TweakList = Awaited<ReturnType<typeof tweaksApi.list>>;
 const HIGHLIGHT = new Set(['enable_js', 'ech', 'tiered_cache', 'leaked_credential_check']);
 const CATEGORY_ORDER = ['bot', 'security', 'cache', 'protocol', 'html'];
 
@@ -19,7 +22,11 @@ function blocked(tweak: TweakAudit) {
   return tweak.availability === 'pro_required' || tweak.availability === 'enterprise_required';
 }
 
-function TweakCard({ tweak, canWrite, busy, onApply }: {
+/**
+ * One tweak per row: what it is on the left, where it stands (current → recommended) and the one useful
+ * action on the right. Rows share a grid, so values and buttons line up down the whole list.
+ */
+function TweakRow({ tweak, canWrite, busy, onApply }: {
   tweak: TweakAudit;
   canWrite: boolean;
   busy: boolean;
@@ -28,42 +35,47 @@ function TweakCard({ tweak, canWrite, busy, onApply }: {
   const { t } = useTranslation();
   const title = t('tweak_' + tweak.id, { defaultValue: tweak.title });
   const description = t('tweakDesc_' + tweak.id, { defaultValue: tweak.description });
-  const highlight = HIGHLIGHT.has(tweak.id);
   const options: TweakValue[] = typeof tweak.recommended === 'boolean' ? [true, false]
     : tweak.recommended === 'on' || tweak.recommended === 'off' ? ['on', 'off'] : [];
   const alternative = options.find((option) => option !== tweak.current && option !== tweak.recommended);
+  const actionable = tweak.recommended !== null && tweak.compliant !== true;
 
-  return <article className={'panel grid gap-3 p-4 ' + (highlight ? 'ring-1 ring-kumo-brand/40' : '')}>
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div className="min-w-0 flex-1 basis-56">
-        <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-          {tweak.compliant === true ? <CheckCircleIcon className="text-kumo-success" weight="fill" aria-label={t('compliant')} />
-            : tweak.compliant === false ? <WarningCircleIcon className="text-kumo-warning" weight="fill" aria-label={t('notCompliant')} />
-              : <WarningCircleIcon className="text-kumo-subtle" aria-label={t('unknown')} />}
+  return <li className="grid gap-x-8 gap-y-3 px-4 py-3.5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+    <div className="flex min-w-0 gap-3">
+      <span className="mt-0.5 shrink-0 text-base">
+        {tweak.compliant === true ? <CheckCircleIcon className="text-kumo-success" weight="fill" aria-label={t('compliant')} />
+          : tweak.compliant === false ? <WarningCircleIcon className="text-kumo-warning" weight="fill" aria-label={t('notCompliant')} />
+            : <WarningCircleIcon className="text-kumo-subtle" aria-label={t('unknown')} />}
+      </span>
+      <div className="min-w-0">
+        <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
           {title}
-          {highlight && <Badge variant="beta">{t('hiddenSwitch')}</Badge>}
+          {HIGHLIGHT.has(tweak.id) && <Badge variant="beta">{t('hiddenSwitch')}</Badge>}
+          <AvailabilityBadge value={tweak.availability} />
         </h3>
-        <p className="mt-1 text-xs leading-relaxed text-kumo-subtle">{description}</p>
+        <p className="mt-1 max-w-[76ch] text-xs leading-relaxed text-kumo-subtle">{description}</p>
+        <code className="mt-1.5 block truncate text-[0.7rem] text-kumo-inactive" title={tweak.api}>{tweak.api}</code>
+        {tweak.error && <p className="mt-1 text-xs text-kumo-danger">{tweak.error}</p>}
+        {tweak.purgeRecommended && actionable && <p className="mt-1 flex items-center gap-1 text-xs text-kumo-subtle"><BroomIcon aria-hidden />{t('purgeAfterApply')}</p>}
       </div>
-      <AvailabilityBadge value={tweak.availability} />
     </div>
-    <dl className="grid grid-cols-2 gap-2 text-xs">
-      <div><dt className="text-kumo-subtle">{t('currentValue')}</dt><dd><code>{formatValue(tweak.current)}</code></dd></div>
-      <div><dt className="text-kumo-subtle">{t('recommendedValue')}</dt><dd><code>{formatValue(tweak.recommended)}</code></dd></div>
-    </dl>
-    <code className="block truncate text-[0.7rem] text-kumo-subtle" title={tweak.api}>{tweak.api}</code>
-    {tweak.error && <p className="text-xs text-kumo-danger">{tweak.error}</p>}
-    {tweak.purgeRecommended && <p className="flex items-center gap-1 text-xs text-kumo-subtle"><BroomIcon aria-hidden />{t('purgeAfterApply')}</p>}
-    {canWrite && <div className="flex flex-wrap gap-2">
-      {tweak.recommended !== null && tweak.compliant !== true && <Button size="sm" variant="primary" icon={LightningIcon}
-        disabled={busy} onClick={() => onApply(tweak, tweak.recommended!)}>
-        {blocked(tweak) ? t('forceApply') : t('applyRecommended')}
-      </Button>}
-      {alternative !== undefined && <Button size="sm" disabled={busy} onClick={() => onApply(tweak, alternative)}>
-        {t('setValue', { value: formatValue(alternative) })}
-      </Button>}
-    </div>}
-  </article>;
+    <div className="flex flex-wrap items-center gap-3 pl-7 lg:justify-end lg:pl-0">
+      <span className="fh-tweak-values" aria-label={t('currentValue') + ' ' + formatValue(tweak.current) + (actionable ? ', ' + t('recommendedValue') + ' ' + formatValue(tweak.recommended) : '')}>
+        <code data-tip={t('currentValue')}>{formatValue(tweak.current)}</code>
+        {actionable && <>
+          <ArrowRightIcon aria-hidden className="text-kumo-inactive" />
+          <code data-tip={t('recommendedValue')} data-recommended>{formatValue(tweak.recommended)}</code>
+        </>}
+      </span>
+      {canWrite && <span className="flex w-40 justify-end">
+        {actionable ? <Button size="sm" variant="primary" icon={LightningIcon} disabled={busy} onClick={() => onApply(tweak, tweak.recommended!)}>
+          {blocked(tweak) ? t('forceApply') : t('applyRecommended')}
+        </Button> : alternative !== undefined ? <Button size="sm" disabled={busy} onClick={() => onApply(tweak, alternative)}>
+          {t('setValue', { value: formatValue(alternative) })}
+        </Button> : null}
+      </span>}
+    </div>
+  </li>;
 }
 
 export function TweaksTab({ zoneId }: { zoneId: string }) {
@@ -76,21 +88,23 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
   const [confirmPurge, setConfirmPurge] = useState(false);
   const tweaks = useQuery({ queryKey: tweaksKey(zoneId), queryFn: ({ signal }) => tweaksApi.list(zoneId, signal) });
   const apply = useMutation({
-    mutationFn: ({ tweak, value, force }: { tweak: TweakAudit; value: TweakValue; force?: boolean }) =>
+    mutationFn: ({ tweak, value, force }: { tweak: TweakAudit; value: TweakValue; force?: boolean; undo?: boolean }) =>
       tweaksApi.apply(zoneId, tweak.id, { value, force }),
-    onMutate: () => setPurgeSuggested(false),
-    onSuccess: (result) => {
+    ...optimistic<TweakList, { tweak: TweakAudit; value: TweakValue; force?: boolean; undo?: boolean }>(tweaksKey(zoneId), (data, { tweak, value }) => ({
+      ...data,
+      tweaks: data.tweaks.map((item) => item.id === tweak.id
+        ? { ...item, current: value, compliant: item.recommended === null ? item.compliant : value === item.recommended } : item),
+    }), { invalidate: [['zone', zoneId, 'snapshots']], silent: (error) => error instanceof ApiError && error.status === 422 }),
+    onSuccess: (result, { tweak, undo, force }) => {
       setForcing(null);
-      notify.success(result.changed ? t('tweakApplied', { value: formatValue(result.after) }) : t('noChange'),
-        result.snapshotId ? t('snapshotRef', { id: result.snapshotId }) : undefined);
       setPurgeSuggested(result.purgeRecommended);
+      if (!result.changed) return notify.info(t('noChange'));
+      const message = t('tweakApplied', { value: formatValue(result.after) });
+      // The previous value is one click away for a few seconds; every write also left a snapshot.
+      if (undo || tweak.current === null) notify.success(undo ? t('ux_restored') : message);
+      else notifyWithUndo(message, () => apply.mutate({ tweak: { ...tweak, current: result.after as TweakValue }, value: tweak.current as TweakValue, force, undo: true }));
       if (result.purgeRecommended) notify.warning(t('purgeRecommendedTitle'), t('purgeRecommendedDescription'));
     },
-    onError: (error) => { if (!(error instanceof ApiError && error.status === 422)) notify.error(t('error'), error instanceof ApiError ? error.detail : undefined); },
-    onSettled: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: tweaksKey(zoneId) }),
-      queryClient.invalidateQueries({ queryKey: ['zone', zoneId, 'snapshots'] }),
-    ]),
   });
   const purge = useMutation({
     mutationFn: () => cacheApi.purge(zoneId, { purge_everything: true }),
@@ -129,13 +143,11 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
         {(['available', 'api_only', 'pro_required', 'enterprise_required'] as const).map((value) => <AvailabilityBadge key={value} value={value} />)}
       </div>
     </Panel>
-    {groups.map(([category, items]) => <section key={category} className="grid gap-2">
-      <h2 className="text-sm font-semibold text-kumo-subtle">{t('cat_' + category, { defaultValue: category })}</h2>
-      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        {items.map((tweak) => <TweakCard key={tweak.id} tweak={tweak} canWrite={canWrite}
-          busy={apply.isPending} onApply={onApply} />)}
-      </div>
-    </section>)}
+    {groups.map(([category, items]) => <Panel key={category} title={t('cat_' + category, { defaultValue: category })}>
+      <ul className="divide-y divide-kumo-line">
+        {items.map((tweak) => <TweakRow key={tweak.id} tweak={tweak} canWrite={canWrite} busy={apply.isPending} onApply={onApply} />)}
+      </ul>
+    </Panel>)}
     {confirmPurge && <Confirm
       title={t('purgeEverything')}
       description={t('purgeEverythingPrompt')}

@@ -8,10 +8,12 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { accountsQuery, refreshAssets, zoneAdminApi, type Zone, type ZoneDetails } from '../lib/api';
+import { accountsQuery, queryClient, refreshAssets, zoneAdminApi, zonesQuery, type Zone, type ZoneDetails } from '../lib/api';
+import { describeError } from '../lib/optimistic';
 import { notify } from '../lib/toast';
+import { changeWithUndo, notifyWithUndo } from '../lib/undo';
 import { RowActions, TypedConfirm, type RowAction } from './layout';
-import { Confirm, ErrorNotice, Modal, Select } from './ui';
+import { ErrorNotice, Modal, Select } from './ui';
 import { CopyButton } from './workbench-ui';
 
 export function dashboardUrl(zone: Pick<Zone, 'cfAccountId' | 'name'>) {
@@ -89,22 +91,43 @@ export function AddZoneDialog({ onClose, defaultAccount }: { onClose: () => void
   </Modal>;
 }
 
-type Pending = { kind: 'pause' | 'resume' | 'delete'; zone: Zone };
-
 /**
  * Row / header actions for a zone: open in Cloudflare, pause or resume, re-run the activation check, delete.
- * Returns the kebab menu plus the confirmation dialogs it owns.
+ * Returns the kebab menu plus the confirmation dialog it owns.
+ *
+ * Pause and resume do not ask first. Pausing takes the site out of Cloudflare, so the list shows it paused
+ * at once but the request waits for the undo window: Undo means nothing ever happened. Resuming is the safe
+ * direction and is sent immediately, with Undo running the inverse. Deleting a zone cannot be taken back, so
+ * it keeps the typed confirmation.
  */
 export function useZoneActions({ canManage, onDeleted }: { canManage: boolean; onDeleted?: () => void }) {
   const { t } = useTranslation();
-  const [pending, setPending] = useState<Pending | null>(null);
-  const pause = useMutation({
+  const [deleting, setDeleting] = useState<Zone | null>(null);
+  type ZoneList = { zones: Zone[] };
+  const withPaused = (zoneId: string, paused: boolean) => (data: ZoneList): ZoneList => ({
+    ...data, zones: data.zones.map((item) => item.cfZoneId === zoneId ? { ...item, paused } : item),
+  });
+  const pauseZone = (zone: Zone) => changeWithUndo<ZoneList>({
+    queryKey: zonesQuery.queryKey,
+    hide: withPaused(zone.cfZoneId, true),
+    commit: () => zoneAdminApi.setPaused(zone.cfZoneId, true),
+    message: t('ux_zonePaused', { name: zone.name }),
+  });
+  const resume = useMutation({
     mutationFn: ({ zone, paused }: { zone: Zone; paused: boolean }) => zoneAdminApi.setPaused(zone.cfZoneId, paused),
-    onSuccess: async ({ zone }) => {
-      setPending(null);
-      notify.success(t(zone.paused ? 'zn_paused' : 'zn_resumed'), zone.name);
-      await refreshAssets();
+    onMutate: async ({ zone, paused }) => {
+      await queryClient.cancelQueries({ queryKey: zonesQuery.queryKey });
+      queryClient.setQueryData<ZoneList>(zonesQuery.queryKey, (data) => data && withPaused(zone.cfZoneId, paused)(data));
     },
+    onSuccess: (_, { zone, paused }) => {
+      if (paused) notify.info(t('ux_undone'));
+      else notifyWithUndo(t('ux_zoneResumed', { name: zone.name }), () => resume.mutate({ zone, paused: true }));
+    },
+    onError: (error, { zone, paused }) => {
+      queryClient.setQueryData<ZoneList>(zonesQuery.queryKey, (data) => data && withPaused(zone.cfZoneId, !paused)(data));
+      notify.error(t('ux_changeReverted'), describeError(error));
+    },
+    onSettled: () => refreshAssets(),
   });
   const check = useMutation({
     mutationFn: (zone: Zone) => zoneAdminApi.activationCheck(zone.cfZoneId),
@@ -114,7 +137,7 @@ export function useZoneActions({ canManage, onDeleted }: { canManage: boolean; o
   const remove = useMutation({
     mutationFn: (zone: Zone) => zoneAdminApi.remove(zone.cfZoneId, zone.name),
     onSuccess: async (_, zone) => {
-      setPending(null);
+      setDeleting(null);
       notify.success(t('zn_deleted'), zone.name);
       await refreshAssets();
       onDeleted?.();
@@ -125,22 +148,17 @@ export function useZoneActions({ canManage, onDeleted }: { canManage: boolean; o
     { label: t('openInCloudflare'), icon: ArrowSquareOutIcon, onSelect: () => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer') },
     canManage && zone.status === 'pending' && { label: t('zn_recheck'), icon: CheckCircleIcon, onSelect: () => check.mutate(zone) },
     canManage && (zone.paused
-      ? { label: t('zn_resume'), icon: PlayIcon, onSelect: () => { pause.reset(); setPending({ kind: 'resume', zone }); } }
-      : { label: t('zn_pause'), icon: PauseIcon, onSelect: () => { pause.reset(); setPending({ kind: 'pause', zone }); } }),
-    canManage && { label: t('zn_delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setPending({ kind: 'delete', zone }); } },
+      ? { label: t('zn_resume'), icon: PlayIcon, onSelect: () => resume.mutate({ zone, paused: false }) }
+      : { label: t('zn_pause'), icon: PauseIcon, onSelect: () => pauseZone(zone) }),
+    canManage && { label: t('zn_delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(zone); } },
   ];
 
-  const menu = (zone: Zone) => <RowActions actions={actionsFor(zone)} />;
+  /** `size="base"` for the page header, where the menu sits next to 36px buttons. */
+  const menu = (zone: Zone, size: 'sm' | 'base' = 'sm') => <RowActions size={size} actions={actionsFor(zone)} />;
 
-  const dialogs = pending && (pending.kind === 'delete'
-    ? <TypedConfirm title={t('zn_deleteTitle')} name={pending.zone.name} action={t('zn_delete')}
-      description={<p>{t('zn_deletePrompt', { name: pending.zone.name })}</p>}
-      busy={remove.isPending} error={remove.error} onClose={() => setPending(null)} onConfirm={() => remove.mutate(pending.zone)} />
-    : <Confirm title={t(pending.kind === 'pause' ? 'zn_pauseTitle' : 'zn_resumeTitle')}
-      description={t(pending.kind === 'pause' ? 'zn_pausePrompt' : 'zn_resumePrompt', { name: pending.zone.name })}
-      action={t(pending.kind === 'pause' ? 'zn_pause' : 'zn_resume')} variant={pending.kind === 'pause' ? 'destructive' : 'primary'}
-      busy={pause.isPending} error={pause.error} onClose={() => setPending(null)}
-      onConfirm={() => pause.mutate({ zone: pending.zone, paused: pending.kind === 'pause' })} />);
+  const dialogs = deleting && <TypedConfirm title={t('zn_deleteTitle')} name={deleting.name} action={t('zn_delete')}
+    description={<p>{t('zn_deletePrompt', { name: deleting.name })}</p>}
+    busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />;
 
   return { menu, dialogs, check };
 }

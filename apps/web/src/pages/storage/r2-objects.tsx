@@ -349,7 +349,7 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
         ]} empty={empty ? <EmptyState compact icon={FolderSimpleIcon}
           title={t(listPrefix ? 'sto_r2NoObjectsPrefix' : 'sto_r2NoObjects')}
           description={listPrefix ? t('sto_r2NoObjectsPrefixHint', { prefix: listPrefix }) : t('sto_r2NoObjectsHint')}
-          action={canWrite ? <Button size="sm" icon={UploadSimpleIcon} onClick={() => setDialog({ kind: 'upload', files: [] })}>{t('sto_r2Upload')}</Button> : undefined} /> : undefined}>
+          action={filter ? <Button size="sm" onClick={() => setFilter('')}>{t('ux_clearFilters')}</Button> : undefined} /> : undefined}>
           {folders.map((folder) => <tr key={'d:' + folder}>
             <td />
             <td>

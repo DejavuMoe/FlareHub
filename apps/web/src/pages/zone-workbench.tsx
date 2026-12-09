@@ -1,18 +1,20 @@
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
 import { Button } from '@cloudflare/kumo/components/button';
-import { ArrowSquareOutIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, CopyIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader, SkeletonBlock } from '../components/layout';
 import { ErrorNotice, StatusBadge } from '../components/ui';
 import { CopyButton, PlanBadge } from '../components/workbench-ui';
 import { PendingZoneBanner, dashboardUrl, useZoneActions } from '../components/zone-actions';
 import { findZoneByCfId, hasCapability, zonesQuery } from '../lib/api';
+import { trackRecentZone, useCommands } from '../lib/commands';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
-import { WORKBENCH_TABS, type WorkbenchTab } from '../lib/navigation';
+import { WORKBENCH_TABS, WORKBENCH_TAB_ICONS, zoneTransitionName, type WorkbenchTab } from '../lib/navigation';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
@@ -38,14 +40,32 @@ export function ZoneWorkbenchPage() {
   const canManage = hasCapability(user, 'zone:manage');
   const { menu, dialogs } = useZoneActions({ canManage, onDeleted: () => void navigate({ to: '/', search: {} }) });
   const Panel = panels[tab];
+  const zoneName = zone?.name;
+
+  // Feeds "recently opened" on the zones page and in the command palette.
+  useEffect(() => {
+    if (zoneName) trackRecentZone(zoneId, zoneName);
+  }, [zoneId, zoneName]);
+
+  useCommands([
+    ...WORKBENCH_TABS.filter((item) => item !== tab).map((item) => ({
+      id: 'zone.tab.' + item, title: t('ux_openTab', { tab: t('tab_' + item) }), icon: WORKBENCH_TAB_ICONS[item],
+      shortcut: String(WORKBENCH_TABS.indexOf(item) + 1), keywords: item,
+      run: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: item }, replace: true }),
+    })),
+    { id: 'zone.copyId', title: t('ux_copyZoneId'), icon: CopyIcon, keywords: 'copy id zone 复制',
+      run: () => void navigator.clipboard.writeText(zoneId).then(() => notify.success(t('ux_copied', { name: zoneId }))) },
+    zone && { id: 'zone.dashboard', title: t('openInCloudflare'), icon: ArrowSquareOutIcon, keywords: 'dashboard cloudflare 官方',
+      run: () => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer') },
+  ]);
 
   return <>
     <PageHeader
       back={{ label: t('backToZones'), to: '/', search: {} }}
-      title={zone?.name ?? zoneId}
+      title={<span className="inline-block" style={{ viewTransitionName: zoneTransitionName(zoneId) }}>{zone?.name ?? zoneId}</span>}
       meta={zone && <>
         <PlanBadge id={zone.planId} name={zone.planName} />
-        <StatusBadge value={zone.paused ? 'paused' : zone.status} />
+        <StatusBadge kind="zone" value={zone.paused ? 'paused' : zone.status} />
       </>}
       description={<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
         {zone && <span>{zone.accountName ?? zone.cfAccountId}</span>}
@@ -57,7 +77,7 @@ export function ZoneWorkbenchPage() {
         <Button icon={ArrowSquareOutIcon} onClick={() => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer')}>
           {t('openInCloudflare')}
         </Button>
-        {menu(zone)}
+        {menu(zone, 'base')}
       </>}
     />
     {zones.isError && <ErrorNotice error={zones.error} retry={() => void zones.refetch()} />}

@@ -20,6 +20,7 @@ import {
   blueprintsApi, hasCapability, queryClient, zonesQuery,
   type Blueprint, type BlueprintDryRun, type BlueprintInput, type BlueprintValue, type ZoneDryRun,
 } from '../lib/api';
+import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 import { entryLabel, resolveEntry, valueSummary, type CatalogEntry } from './blueprint/catalog';
@@ -337,8 +338,8 @@ export function BlueprintsPage() {
   });
 
   const createActions = canCreate && <>
-    <Button icon={UploadSimpleIcon} onClick={() => setImporting(true)}>{t('bp_import')}</Button>
-    <Button variant="primary" icon={PlusIcon} onClick={() => setEditor({})}>{t('bp_new')}</Button>
+    <Button icon={UploadSimpleIcon} {...hotkey('i')} onClick={() => setImporting(true)}>{t('bp_import')}</Button>
+    <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setEditor({})}>{t('bp_new')}</Button>
   </>;
 
   return <>

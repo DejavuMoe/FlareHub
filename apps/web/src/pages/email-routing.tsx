@@ -3,6 +3,7 @@ import { Tabs } from '@cloudflare/kumo/components/tabs';
 import { ArrowsClockwiseIcon, EnvelopeSimpleIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { hotkey } from '../lib/hotkeys';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, SkeletonBlock } from '../components/layout';
 import { NetDetailHeader, useNetworkWrite } from '../components/network-ui';
@@ -48,7 +49,7 @@ function EmailRoutingConsole({ zone, view, onView }: { zone: Zone; view: EmailVi
     <NetDetailHeader back={null} title={zone.name}
       meta={<EmailStatusBadge settings={routing.data?.settings} />}
       description={zone.accountName ?? undefined}
-      actions={<Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} loading={refreshing} onClick={() => {
+      actions={<Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} loading={refreshing} {...hotkey('r')} onClick={() => {
         void queryClient.invalidateQueries({ queryKey: netKeys.email(zone.cfZoneId) });
         void queryClient.invalidateQueries({ queryKey: netKeys.addresses(zone.cfAccountId) });
       }} />} />
