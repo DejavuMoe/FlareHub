@@ -88,7 +88,9 @@ const str = (value: unknown) => (typeof value === 'string' && value ? value : un
 const zoneWorkbench = createRoute({
   getParentRoute: () => authLayout,
   path: '/zones/$zoneId',
-  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab } => ({ tab: parseWorkbenchTab(search.tab) }),
+  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string } => ({
+    tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item),
+  }),
   component: lazyRouteComponent(() => import('./pages/zone-workbench'), 'ZoneWorkbenchPage'),
 });
 const reverseSearch = createRoute({

@@ -4,24 +4,21 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
 import {
-  BroadcastIcon, ChatCenteredTextIcon, FlaskIcon, PlusIcon, ShieldCheckIcon, TrashIcon, XIcon,
+  BroadcastIcon, ChatCenteredTextIcon, FlaskIcon, PlusIcon, ShieldCheckIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, Select } from '../../components/ui';
-import { CopyButton, Panel, Segmented, SuccessNote } from '../../components/workbench-ui';
+import { Panel, Segmented } from '../../components/workbench-ui';
 import {
-  ACCESS_RULE_MODES, ACCESS_RULE_TARGETS, RULE_TEMPLATE_CATEGORIES, accessRulesApi, hasCapability, queryClient, rulesToolsApi,
-  type AccessRuleInput, type AccessRuleMode, type AccessRuleTarget, type DryRunEvaluation, type LocalizedText,
-  type ProbeResult, type RuleExplanation, type RuleTemplate, type RulesetRule,
+  ACCESS_RULE_MODES, ACCESS_RULE_TARGETS, accessRulesApi, hasCapability, queryClient,
+  type AccessRuleInput, type AccessRuleMode, type AccessRuleTarget,
 } from '../../lib/api';
-import {
-  OPERATORS_BY_TYPE, RULE_FIELDS, buildExpression, explainAction, explainExpression, fieldDef, langOf,
-  type BuilderOperator, type Condition, type Lang,
-} from '../../lib/wirefilter';
+import { rulesApi, type DryRunEvaluation, type ProbeResult, type RuleExplanation } from '../../lib/api-rules';
+import { notify } from '../../lib/toast';
+import { explainAction, explainExpression, langOf, type Lang } from '../../lib/wirefilter';
 import { usePrincipal } from '../auth';
-import { isFreePlanTemplate, localized, resolveTemplates, templateRule, templateTitle } from './rule-templates';
 
 function useLang(): Lang {
   const { i18n } = useTranslation();
@@ -30,10 +27,9 @@ function useLang(): Lang {
 
 // ---- Natural-language summary ------------------------------------------------------------
 
-function explanationText(value: LocalizedText | RuleExplanation | undefined, lang: Lang) {
+function explanationText(value: RuleExplanation | undefined, lang: Lang) {
   if (!value) return '';
-  if (typeof value === 'object' && 'clauses' in value) return lang === 'zh' ? value.zh || value.en : value.en || value.zh;
-  return localized(value as LocalizedText, lang);
+  return lang === 'zh' ? value.zh || value.en : value.en || value.zh;
 }
 
 /**
@@ -51,7 +47,7 @@ export function RuleSummary({ expression, action, parameters, className = '' }: 
   const trimmed = expression.trim();
   const server = useQuery({
     queryKey: ['rules', 'explain', trimmed],
-    queryFn: ({ signal }) => rulesToolsApi.explain(trimmed, signal),
+    queryFn: ({ signal }) => rulesApi.explain(trimmed, signal),
     enabled: trimmed.length > 0 && trimmed.length <= 4096,
     staleTime: Infinity,
     gcTime: 30 * 60_000,
@@ -67,181 +63,6 @@ export function RuleSummary({ expression, action, parameters, className = '' }: 
       {then ? t('ruleSentence', { condition, action: then }) : condition}
     </span>
   </p>;
-}
-
-// ---- Preset templates --------------------------------------------------------------------
-
-type CategoryFilter = 'all' | (typeof RULE_TEMPLATE_CATEGORIES)[number];
-
-export function TemplatesModal({ currentPhase, availablePhases, onInsert, onClose }: {
-  currentPhase: string;
-  availablePhases: string[];
-  onInsert: (template: RuleTemplate, rule: RulesetRule) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const [category, setCategory] = useState<CategoryFilter>('all');
-  const [phaseOnly, setPhaseOnly] = useState(false);
-  const templates = useQuery({
-    queryKey: ['rules', 'templates'],
-    queryFn: ({ signal }) => rulesToolsApi.templates(signal),
-    staleTime: 10 * 60_000,
-    retry: false,
-  });
-  const all = resolveTemplates(templates.data?.templates);
-  const visible = all.filter((item) => (category === 'all' || item.category === category) && (!phaseOnly || item.phase === currentPhase));
-  const count = (value: CategoryFilter) => all.filter((item) => value === 'all' || item.category === value).length;
-
-  return <Modal title={t('ruleTemplates')} wide onClose={onClose}>
-    <div className="grid gap-3">
-      <p className="text-sm text-kumo-subtle">{t('ruleTemplatesDescription')}</p>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented label={t('templateCategory')} value={category} onChange={setCategory}
-          options={(['all', ...RULE_TEMPLATE_CATEGORIES] as const).map((value) => ({
-            value, label: <>{t('tplcat_' + value)} <span className="tabular-nums opacity-60">{count(value)}</span></>,
-          }))} />
-        <Segmented label={t('templatePhaseFilter')} value={phaseOnly ? 'phase' : 'any'} onChange={(value) => setPhaseOnly(value === 'phase')}
-          options={[{ value: 'any', label: t('allPhases') }, { value: 'phase', label: t('currentPhaseOnly') }]} />
-      </div>
-      {templates.isPending && <Loading />}
-      {templates.isError && <p className="text-xs text-kumo-subtle">{t('templatesOffline')}</p>}
-      <ul className="scroll-area grid max-h-[60dvh] gap-2 overflow-y-auto pr-1">
-        {visible.map((template) => {
-          const rule = templateRule(template);
-          const supported = availablePhases.includes(template.phase);
-          const expression = typeof rule.expression === 'string' ? rule.expression : '';
-          return <li key={template.id} className="panel grid gap-2 p-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-sm font-semibold">{templateTitle(template, lang)}</span>
-                  <Badge variant="secondary">{t('tplcat_' + template.category, { defaultValue: template.category })}</Badge>
-                  {isFreePlanTemplate(template) && <Badge variant="success">{t('freePlanOk')}</Badge>}
-                </div>
-                {template.description && <p className="mt-0.5 text-xs text-kumo-subtle">{localized(template.description, lang)}</p>}
-              </div>
-              <Button size="sm" variant="primary" icon={PlusIcon} disabled={!supported}
-                title={supported ? undefined : t('templatePhaseUnavailable')}
-                onClick={() => onInsert(template, rule)}>{t('insertTemplate')}</Button>
-            </div>
-            <code className="block rounded-md bg-kumo-elevated px-2 py-1.5 text-xs break-all">{expression}</code>
-            <RuleSummary expression={expression} action={String(rule.action ?? '')} parameters={rule.action_parameters} />
-            <span className="text-xs text-kumo-subtle">
-              {t('phase')}: {t('phase_' + template.phase, { defaultValue: template.phase })}
-              {template.phase === currentPhase && <> · <span className="text-kumo-success">{t('currentPhase')}</span></>}
-            </span>
-          </li>;
-        })}
-        {!visible.length && !templates.isPending && <li className="p-4 text-center text-sm text-kumo-subtle">{t('noMatches')}</li>}
-      </ul>
-    </div>
-  </Modal>;
-}
-
-// ---- Visual condition builder ------------------------------------------------------------
-
-const PHASE_ACTIONS: Record<string, Array<{ value: string; action: string; parameters?: Record<string, unknown> }>> = {
-  http_request_firewall_custom: [
-    { value: 'block', action: 'block' },
-    { value: 'managed_challenge', action: 'managed_challenge' },
-    { value: 'js_challenge', action: 'js_challenge' },
-    { value: 'challenge', action: 'challenge' },
-    { value: 'skip', action: 'skip', parameters: { ruleset: 'current' } },
-    { value: 'log', action: 'log' },
-  ],
-  http_request_cache_settings: [
-    { value: 'cache_on', action: 'set_cache_settings', parameters: { cache: true } },
-    { value: 'cache_off', action: 'set_cache_settings', parameters: { cache: false } },
-  ],
-};
-
-const emptyCondition = (): Condition => ({ field: 'http.request.uri.path', operator: 'starts_with', value: '' });
-
-export function ConditionBuilder({ phase, regexAllowed, onAppend }: {
-  phase: string;
-  regexAllowed: boolean;
-  onAppend: (rule: RulesetRule) => void;
-}) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const [conditions, setConditions] = useState<Condition[]>([emptyCondition()]);
-  const [combiner, setCombiner] = useState<'and' | 'or'>('and');
-  const actions = PHASE_ACTIONS[phase] ?? [];
-  const [actionKey, setActionKey] = useState(actions[0]?.value ?? '');
-  const [description, setDescription] = useState('');
-  const expression = buildExpression(conditions, combiner);
-  const usesRegex = conditions.some((item) => item.operator === 'matches');
-  const action = actions.find((item) => item.value === actionKey);
-
-  function update(index: number, patch: Partial<Condition>) {
-    setConditions((list) => list.map((item, i) => {
-      if (i !== index) return item;
-      const next = { ...item, ...patch };
-      if (patch.field) {
-        const ops = OPERATORS_BY_TYPE[fieldDef(patch.field)?.type ?? 'string'];
-        if (!ops.includes(next.operator)) next.operator = ops[0]!;
-      }
-      return next;
-    }));
-  }
-
-  return <fieldset className="panel grid gap-3 p-3">
-    <legend className="px-1 text-sm font-semibold">{t('conditionBuilder')}</legend>
-    <p className="-mt-1 text-xs text-kumo-subtle">{t('conditionBuilderHint')}</p>
-    {conditions.length > 1 && <Segmented label={t('combiner')} value={combiner} onChange={setCombiner}
-      options={[{ value: 'and', label: t('combinerAnd') }, { value: 'or', label: t('combinerOr') }]} />}
-    <div className="grid gap-2">
-      {conditions.map((condition, index) => {
-        const def = fieldDef(condition.field);
-        const type = def?.type ?? 'string';
-        const operators = OPERATORS_BY_TYPE[type];
-        return <div key={index} className="grid items-end gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto]">
-          <Select size="sm" aria-label={t('ruleField')} className="w-full" value={condition.field}
-            onChange={(value) => update(index, { field: value })}
-            options={RULE_FIELDS.map((item) => ({ value: item.field, label: lang === 'zh' ? item.zh : item.en }))} />
-          <Select size="sm" aria-label={t('ruleOperator')} className="w-full" value={condition.operator}
-            onChange={(value) => update(index, { operator: value as BuilderOperator })}
-            options={operators.map((op) => ({ value: op, label: t('op_' + op) }))} />
-          {type === 'boolean' ? <span className="self-center text-xs text-kumo-subtle">{t('noValueNeeded')}</span>
-            : <Input size="sm" className="w-full font-mono" aria-label={t('ruleValue')} value={condition.value}
-              placeholder={condition.operator === 'in' || condition.operator === 'not_in' ? t('listValuesHint') : def?.placeholder}
-              onChange={(event) => update(index, { value: event.target.value })} />}
-          <Button size="sm" variant="ghost" shape="square" icon={XIcon} aria-label={t('removeCondition')}
-            disabled={conditions.length === 1} onClick={() => setConditions((list) => list.filter((_, i) => i !== index))} />
-        </div>;
-      })}
-    </div>
-    <div>
-      <Button size="sm" icon={PlusIcon} onClick={() => setConditions((list) => [...list, emptyCondition()])}>{t('addCondition')}</Button>
-    </div>
-    {usesRegex && !regexAllowed && <Banner variant="alert" size="sm" description={t('builderRegexWarning')} />}
-    <div className="grid gap-1.5">
-      <span className="text-xs font-medium text-kumo-subtle">{t('generatedExpression')}</span>
-      <code className="block min-h-8 rounded-md bg-kumo-elevated px-2 py-1.5 text-xs break-all">
-        {expression ?? <span className="text-kumo-subtle">{t('expressionIncomplete')}</span>}
-      </code>
-      {expression && <RuleSummary expression={expression} action={action?.action} parameters={action?.parameters} />}
-    </div>
-    <div className="flex flex-wrap items-end gap-2">
-      {actions.length > 0 && <Select size="sm" label={t('ruleAction')} className="w-44" value={actionKey} onChange={setActionKey}
-        options={actions.map((item) => ({ value: item.value, label: t('act_' + item.value) }))} />}
-      <Input size="sm" label={t('ruleDescription')} className="min-w-48 flex-1" value={description} maxLength={500}
-        onChange={(event) => setDescription(event.target.value)} />
-      <CopyButton text={expression ?? ''} label={t('copyExpression')} />
-      {actions.length > 0 && <Button size="sm" variant="primary" icon={PlusIcon} disabled={!expression || !action}
-        onClick={() => {
-          if (!expression || !action) return;
-          onAppend({
-            description: description.trim() || (explainExpression(expression, 'en') ?? 'Rule').slice(0, 120),
-            expression, action: action.action, ...(action.parameters ? { action_parameters: action.parameters } : {}), enabled: true,
-          });
-          setConditions([emptyCondition()]);
-          setDescription('');
-        }}>{t('appendRule')}</Button>}
-    </div>
-    {!actions.length && <p className="text-xs text-kumo-subtle">{t('builderCopyOnly')}</p>}
-  </fieldset>;
 }
 
 // ---- Rule tester (dry-run + live probe) --------------------------------------------------
@@ -272,7 +93,7 @@ function DryRunForm({ zoneId, zoneName, phase }: { zoneId: string; zoneName: str
   const [ip, setIp] = useState('');
   const [userAgent, setUserAgent] = useState('');
   const run = useMutation({
-    mutationFn: () => rulesToolsApi.dryRun(zoneId, {
+    mutationFn: () => rulesApi.dryRun(zoneId, {
       phase,
       request: {
         url: url.trim(), method,
@@ -356,7 +177,7 @@ function ProbeForm({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
   const { t } = useTranslation();
   const [url, setUrl] = useState(`https://${zoneName}/`);
   const [method, setMethod] = useState('GET');
-  const probe = useMutation({ mutationFn: () => rulesToolsApi.probe(zoneId, { url: url.trim(), method }) });
+  const probe = useMutation({ mutationFn: () => rulesApi.probe(zoneId, { url: url.trim(), method }) });
   const result = probe.data;
   const headers = headerEntries(result?.headers);
 
@@ -469,7 +290,6 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
   const [notes, setNotes] = useState('');
   const [pending, setPending] = useState<AccessRuleInput | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; label: string } | null>(null);
-  const [notice, setNotice] = useState('');
   const rules = useQuery({ queryKey: accessRulesKey(zoneId), queryFn: ({ signal }) => accessRulesApi.list(zoneId, signal), retry: false });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: accessRulesKey(zoneId) });
   const create = useMutation({
@@ -478,7 +298,7 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
       setPending(null);
       setValue('');
       setNotes('');
-      setNotice(t('accessRuleAdded'));
+      notify.success(t('accessRuleAdded'));
       return invalidate();
     },
   });
@@ -486,7 +306,7 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
     mutationFn: (id: string) => accessRulesApi.remove(zoneId, id),
     onSuccess: () => {
       setDeleting(null);
-      setNotice(t('accessRuleDeleted'));
+      notify.success(t('accessRuleDeleted'));
       return invalidate();
     },
   });
@@ -498,7 +318,6 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
     event.preventDefault();
     if (!valid) return;
     create.reset();
-    setNotice('');
     setPending({ mode, configuration: { target, value: normalized }, ...(notes.trim() ? { notes: notes.trim() } : {}) });
   }
 
@@ -520,7 +339,6 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
       {trimmed && !valid && <p className="text-xs text-kumo-danger lg:col-span-5">{t('targetInvalid_' + target)}</p>}
     </form>}
     <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-      <SuccessNote>{notice}</SuccessNote>
       {!pending && !deleting && <ErrorNotice error={create.error ?? remove.error} />}
     </div>
     {rules.isPending ? <Loading /> : rules.isError ? <div className="p-3 sm:px-4">
@@ -531,14 +349,12 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
       {list.map((rule) => <Table.Row key={rule.id}>
         <Table.Cell><Badge variant={modeVariant(rule.mode)}>{t('mode_' + rule.mode, { defaultValue: rule.mode })}</Badge></Table.Cell>
         <Table.Cell className="text-kumo-subtle">{t('target_' + rule.configuration.target, { defaultValue: rule.configuration.target })}</Table.Cell>
-        <Table.Cell className="font-mono text-xs break-all">{targetText(rule.configuration)}</Table.Cell>
-        <Table.Cell className="max-w-64 break-words text-kumo-subtle">{rule.notes || '—'}</Table.Cell>
+        <Table.Cell className="max-w-64"><span className="block truncate font-mono text-xs" title={targetText(rule.configuration)}>{targetText(rule.configuration)}</span></Table.Cell>
+        <Table.Cell className="max-w-64 text-kumo-subtle"><span className="block truncate" title={rule.notes || undefined}>{rule.notes || '—'}</span></Table.Cell>
         <Table.Cell>{rule.created_on ? <DateValue value={Date.parse(rule.created_on)} /> : '—'}</Table.Cell>
         <Table.Cell className="text-right">
-          {canWrite && <Button size="sm" variant="secondary-destructive" icon={TrashIcon}
-            onClick={() => { remove.reset(); setDeleting({ id: rule.id, label: `${t('mode_' + rule.mode, { defaultValue: rule.mode })} · ${targetText(rule.configuration)}` }); }}>
-            {t('delete')}
-          </Button>}
+          {canWrite && <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')} title={t('delete')}
+            onClick={() => { remove.reset(); setDeleting({ id: rule.id, label: `${t('mode_' + rule.mode, { defaultValue: rule.mode })} · ${targetText(rule.configuration)}` }); }} />}
         </Table.Cell>
       </Table.Row>)}
     </DataTable>}

@@ -7,6 +7,7 @@ import * as schema from './schema';
 import { initWorkbenchTables } from './workbench-tables';
 import { initMcpTables } from './mcp-tables';
 import { initDriftTables } from './drift-tables';
+import { initRuleTemplateTables } from './rule-template-tables';
 
 function openSqlite(path: string): Database {
   // SQLite uses the database file's permissions for its WAL and shared memory files.
@@ -207,4 +208,5 @@ export function initDatabase(): void {
   // M3/M4/M5/M7 workbench tables: snapshots, blueprints, bulk jobs, analytics archive, OpenAPI index.
   initWorkbenchTables(sqlite);
   initDriftTables(sqlite);
+  initRuleTemplateTables(sqlite);
 }

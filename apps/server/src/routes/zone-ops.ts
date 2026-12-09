@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
-import { auditZoneRulesets } from '../services/rule-templates';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
@@ -13,10 +12,9 @@ import {
   runArchivePull,
   setArchivePolicy,
 } from '../services/analytics';
-import { RULESET_PHASES, SUPPORTED_PHASES, regexAllowed, validateRuleset } from '../services/rulesets';
 import { applyResourceChange } from '../services/snapshots';
 import { actorFrom, zoneFromRequest, type Actor, type ZoneContext } from '../services/zone-context';
-import { readAllZoneSettings, readResource, type ResourceRef, type RulesetState } from '../services/zone-resources';
+import { readAllZoneSettings, readResource, type ResourceRef } from '../services/zone-resources';
 
 interface FieldChange {
   field: string;
@@ -266,87 +264,6 @@ export const cacheRoutes = new Hono<AppEnv>()
     }
     const results = await applyFieldChanges(ctx, actorFrom(c), 'cache.settings', changes);
     return c.json({ results }, results.every((r) => r.ok) ? 200 : 502);
-  });
-
-// ---------------------------------------------------------------------------------------
-// Rulesets — `/api/zones/:zoneId/rulesets`
-// ---------------------------------------------------------------------------------------
-
-const RulesetsQuery = z.object({ phase: z.string().trim().optional() });
-const RulesetPutSchema = z.object({
-  description: z.string().max(500).optional(),
-  rules: z.array(z.record(z.unknown())).max(1000),
-});
-
-export const rulesetRoutes = new Hono<AppEnv>()
-  .use(requireAuth)
-
-  .get('/', queryParams(RulesetsQuery), async (c) => {
-    const ctx = await zoneFromRequest(c);
-    const only = c.req.valid('query').phase;
-    if (only && !RULESET_PHASES[only]) throw new ApiError(400, `Unsupported phase '${only}'`, { supported: SUPPORTED_PHASES });
-    const phases = only ? [only] : SUPPORTED_PHASES;
-    const out = [];
-    for (const phase of phases) {
-      const info = RULESET_PHASES[phase]!;
-      const limit = info.limits[ctx.plan];
-      try {
-        const state = (await readResource(ctx, { type: 'ruleset', key: phase })) as RulesetState;
-        out.push({
-          phase,
-          label: info.label,
-          rulesetId: state.id ?? null,
-          used: state.rules.length,
-          limit,
-          remaining: Math.max(0, limit - state.rules.length),
-          rules: state.rules,
-        });
-      } catch (err) {
-        if (!(err instanceof CloudflareApiError)) throw err;
-        out.push({ phase, label: info.label, used: null, limit, remaining: null, rules: [], error: sanitizeUpstreamMessage(err, [ctx.auth.secret]) });
-      }
-    }
-    const inspected = out.filter((phase) => phase.used !== null);
-    const audit = auditZoneRulesets(ctx.plan, inspected);
-    const inspectedPhases = new Set(inspected.map(({ phase }) => phase));
-    return c.json({
-      zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan },
-      regexAllowed: regexAllowed(ctx.plan),
-      phases: out,
-      audit: { ...audit, recommendations: audit.recommendations.filter(({ phase }) => inspectedPhases.has(phase)) },
-    });
-  })
-
-  .put('/:phase', jsonBody(RulesetPutSchema), async (c) => {
-    const ctx = await zoneFromRequest(c, 'rulesets:write');
-    const phase = c.req.param('phase');
-    const body = c.req.valid('json');
-    const issues = validateRuleset(phase, ctx.plan, body.rules);
-    if (issues.length) {
-      throw new ApiError(422, issues.map((i) => i.message).join(' '), { issues, plan: ctx.plan, phase });
-    }
-    const next: RulesetState = { rules: body.rules, ...(body.description ? { description: body.description } : {}) };
-    const before = (await readResource(ctx, { type: 'ruleset', key: phase })) as RulesetState;
-    const res = await applyResourceChange(
-      ctx,
-      { type: 'ruleset', key: phase },
-      { ...next, id: before.id ?? null, description: next.description ?? before.description ?? '' },
-      {
-        actor: actorFrom(c),
-        action: 'rulesets.update',
-        summary: `Replace ${RULESET_PHASES[phase]!.label} (${phase}) with ${body.rules.length} rule(s)`,
-        before,
-      }
-    );
-    const after = (res.after ?? before) as RulesetState;
-    const limit = RULESET_PHASES[phase]!.limits[ctx.plan];
-    return c.json({
-      phase,
-      snapshotId: res.snapshotId,
-      changed: res.changed,
-      ruleset: after,
-      quota: { used: after.rules.length, limit, remaining: Math.max(0, limit - after.rules.length) },
-    });
   });
 
 // ---------------------------------------------------------------------------------------

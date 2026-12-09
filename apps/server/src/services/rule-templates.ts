@@ -1,186 +1,280 @@
-import { isDeepStrictEqual } from 'node:util';
-import { RULESET_PHASES } from './rulesets';
-import { normalizePlan, type PlanId } from './zone-context';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { recordAudit } from '../audit/logger';
+import { sqlite } from '../db';
+import { ApiError } from '../lib/errors';
+import { MAX_EXPRESSION_LENGTH } from './rule-evaluator';
+import { RULESET_PHASES, SUPPORTED_PHASES } from './rulesets';
+import { normalizePlan, type Actor } from './zone-context';
 
-interface RuleTemplate {
+// ---------------------------------------------------------------------------------------
+// User-managed rule templates (table `rule_templates`, see db/rule-template-tables.ts)
+// ---------------------------------------------------------------------------------------
+
+/** The reusable rule a template inserts (writable Rulesets Engine fields only). */
+export const TemplateRuleSchema = z.object({
+  description: z.string().max(500).default(''),
+  expression: z.string().trim().min(1).max(MAX_EXPRESSION_LENGTH),
+  action: z.string().trim().min(1).max(64).regex(/^[a-z_]+$/, 'Action must be a Rulesets Engine action name'),
+  action_parameters: z.record(z.unknown()).optional(),
+  enabled: z.boolean().default(true),
+  ratelimit: z.record(z.unknown()).optional(),
+  logging: z.object({ enabled: z.boolean() }).optional(),
+});
+
+export const TemplateInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).default(''),
+  phase: z.string().refine((phase) => SUPPORTED_PHASES.includes(phase), 'Unsupported ruleset phase'),
+  category: z.string().trim().max(40).default(''),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  rule: TemplateRuleSchema,
+}).superRefine((value, ctx) => {
+  if (value.phase === 'http_ratelimit' && !value.rule.ratelimit) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rule', 'ratelimit'], message: 'Rate limiting templates need a ratelimit configuration' });
+  }
+});
+
+export type TemplateInput = z.output<typeof TemplateInputSchema>;
+export type TemplateRule = z.output<typeof TemplateRuleSchema>;
+
+export const MAX_IMPORT_TEMPLATES = 500;
+
+export const TemplateImportSchema = z.object({
+  templates: z.array(z.unknown()).min(1).max(MAX_IMPORT_TEMPLATES),
+  onConflict: z.enum(['skip', 'overwrite', 'rename']).default('skip'),
+});
+
+export interface RuleTemplate {
   id: string;
+  name: string;
+  description: string;
   phase: string;
-  title: { zh: string; en: string };
-  description: { zh: string; en: string };
-  expression: string;
-  action: string;
-  action_parameters?: Record<string, unknown>;
-  ratelimit?: { characteristics: string[]; period: number; requests_per_period: number; mitigation_timeout: number };
-  minPlan: PlanId;
-  category: 'security' | 'performance' | 'seo' | 'compliance';
-  baseline?: true;
+  category: string;
+  tags: string[];
+  rule: TemplateRule;
+  createdBy: string | null;
+  createdByName: string | null;
+  updatedBy: string | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
-export const RULE_TEMPLATES: RuleTemplate[] = [
-  {
-    id: 'block-probe-scanners',
-    phase: 'http_request_firewall_custom',
-    title: { zh: '拦截 WordPress 与敏感文件探测', en: 'Block WordPress and secret-file probes' },
-    description: {
-      zh: '适用于非 WordPress 站点，拦截常见的登录、XML-RPC、.env 与 .git 探测。',
-      en: 'On sites without WordPress, block common login, XML-RPC, .env, and .git probes.',
-    },
-    expression: 'http.request.uri.path in {"/wp-login.php" "/xmlrpc.php" "/.env"} or starts_with(http.request.uri.path, "/.git/") or starts_with(http.request.uri.path, "/wp-admin/")',
-    action: 'block',
-    minPlan: 'free',
-    category: 'security',
-  },
-  {
-    id: 'admin-country',
-    phase: 'http_request_firewall_custom',
-    title: { zh: '按国家或地区保护后台', en: 'Restrict admin by country' },
-    description: { zh: '将 TW、JP 替换为允许访问后台的地区。', en: 'Replace TW and JP with the locations allowed to access admin.' },
-    expression: '(http.request.uri.path eq "/admin" or starts_with(http.request.uri.path, "/admin/")) and not ip.src.country in {"TW" "JP"}',
-    action: 'block',
-    minPlan: 'free',
-    category: 'security',
-  },
-  {
-    id: 'admin-ip',
-    phase: 'http_request_firewall_custom',
-    title: { zh: '用可信 IP 保护后台', en: 'Restrict admin to trusted IPs' },
-    description: { zh: '部署前将示例网段换成办公室或 VPN 的公网地址。', en: 'Replace the example network with your office or VPN egress before applying.' },
-    expression: '(http.request.uri.path eq "/admin" or starts_with(http.request.uri.path, "/admin/")) and not ip.src in {192.0.2.0/24}',
-    action: 'block',
-    minPlan: 'free',
-    category: 'security',
-  },
-  {
-    id: 'block-ai-crawlers',
-    phase: 'http_request_firewall_custom',
-    title: { zh: '拦截已识别的 AI 爬虫', en: 'Block verified AI crawlers' },
-    description: { zh: '拦截 Cloudflare 归类为 AI Crawler 的已验证机器人。', en: 'Block verified bots Cloudflare classifies as AI Crawler.' },
-    expression: 'cf.verified_bot_category eq "AI Crawler"',
-    action: 'block',
-    minPlan: 'free',
-    category: 'security',
-  },
-  {
-    id: 'cache-static-assets',
-    phase: 'http_request_cache_settings',
-    title: { zh: '长期缓存静态资源', en: 'Cache static assets for longer' },
-    description: { zh: '仅在 /assets/ 存放公开且带版本号的文件时启用，边缘缓存一天。', en: 'Cache /assets/ at the edge for one day. Enable for a directory of public, versioned files.' },
-    expression: 'starts_with(http.request.uri.path, "/assets/") and http.request.method in {"GET" "HEAD"}',
-    action: 'set_cache_settings',
-    action_parameters: { cache: true, edge_ttl: { mode: 'override_origin', default: 86400 } },
-    minPlan: 'free',
-    category: 'performance',
-  },
-  {
-    id: 'bypass-api-cache',
-    phase: 'http_request_cache_settings',
-    title: { zh: 'API 不使用缓存', en: 'Bypass cache for API routes' },
-    description: { zh: '让 /api 与 /api/ 下的请求始终到达源站。', en: 'Bypass the Cloudflare edge cache for /api and paths below it.' },
-    expression: 'http.request.uri.path eq "/api" or starts_with(http.request.uri.path, "/api/")',
-    action: 'set_cache_settings',
-    action_parameters: { cache: false },
-    minPlan: 'free',
-    category: 'performance',
-  },
-  {
-    id: 'force-https',
-    phase: 'http_request_dynamic_redirect',
-    title: { zh: '强制使用 HTTPS', en: 'Redirect HTTP to HTTPS' },
-    description: { zh: '用 308 跳转保留主机名、请求方法、路径及查询字符串。', en: 'Use a 308 redirect to keep the host, method, path, and query.' },
-    expression: 'not ssl',
-    action: 'redirect',
-    action_parameters: {
-      from_value: {
-        target_url: { expression: 'concat("https://", http.host, http.request.uri.path)' },
-        status_code: 308,
-        preserve_query_string: true,
-      },
-    },
-    minPlan: 'free',
-    category: 'seo',
-    baseline: true,
-  },
-  {
-    id: 'redirect-apex-to-www',
-    phase: 'http_request_dynamic_redirect',
-    title: { zh: '将根域名重定向到 www', en: 'Redirect the apex to www' },
-    description: { zh: '将条件与目标中的 example.com 换成你的域名。', en: 'Replace example.com with your domain in both the match and the destination.' },
-    expression: 'http.host eq "example.com"',
-    action: 'redirect',
-    action_parameters: {
-      from_value: {
-        target_url: { expression: 'concat("https://www.example.com", http.request.uri.path)' },
-        status_code: 301,
-        preserve_query_string: true,
-      },
-    },
-    minPlan: 'free',
-    category: 'seo',
-  },
-  {
-    id: 'https-security-headers',
-    phase: 'http_response_headers_transform',
-    title: { zh: '为 HTTPS 添加安全响应标头', en: 'Set HTTPS security headers' },
-    description: { zh: 'HTTPS 稳定后启用 HSTS，并阻止其他站点嵌入页面。', en: 'Enable HSTS after HTTPS is stable and allow framing only by the same origin.' },
-    expression: 'ssl',
-    action: 'rewrite',
-    action_parameters: {
-      headers: {
-        'strict-transport-security': { operation: 'set', value: 'max-age=31536000' },
-        'x-frame-options': { operation: 'set', value: 'SAMEORIGIN' },
-        'x-content-type-options': { operation: 'set', value: 'nosniff' },
-      },
-    },
-    minPlan: 'free',
-    category: 'security',
-    baseline: true,
-  },
-  {
-    id: 'referrer-policy',
-    phase: 'http_response_headers_transform',
-    title: { zh: '限制跨站 Referer 信息', en: 'Limit cross-site referrer data' },
-    description: { zh: '跨站请求只发送来源站点，不发送原页面路径或参数。', en: 'Send only the origin on cross-site requests and omit the referrer on HTTPS downgrades.' },
-    expression: 'true',
-    action: 'rewrite',
-    action_parameters: { headers: { 'referrer-policy': { operation: 'set', value: 'strict-origin-when-cross-origin' } } },
-    minPlan: 'free',
-    category: 'compliance',
-    baseline: true,
-  },
-  {
-    id: 'automatic-https-rewrites',
-    phase: 'http_config_settings',
-    title: { zh: '自动改写混合内容链接', en: 'Rewrite mixed-content links' },
-    description: { zh: '为 HTTPS 页面改写 Cloudflare 确认可使用 HTTPS 的资源链接。', en: 'On HTTPS pages, upgrade resource links Cloudflare knows can use HTTPS.' },
-    expression: 'ssl',
-    action: 'set_config',
-    action_parameters: { automatic_https_rewrites: true },
-    minPlan: 'free',
-    category: 'security',
-  },
-  {
-    id: 'obfuscate-contact-email',
-    phase: 'http_config_settings',
-    title: { zh: '混淆联系页上的邮箱地址', en: 'Obfuscate contact-page email addresses' },
-    description: { zh: '为联系页面开启 Cloudflare 邮箱混淆，减少自动采集。', en: 'Enable Cloudflare email obfuscation on the contact page to deter automated harvesting.' },
-    expression: 'http.request.uri.path in {"/contact" "/contact/"}',
-    action: 'set_config',
-    action_parameters: { email_obfuscation: true },
-    minPlan: 'free',
-    category: 'compliance',
-  },
-  {
-    id: 'rate-limit-login',
-    phase: 'http_ratelimit',
-    title: { zh: '限制登录请求频率', en: 'Rate-limit login requests' },
-    description: { zh: '同一 IP 在 10 秒内访问 /login 超过 10 次时，拦截 10 秒。可用于免费计划。', en: 'Block requests to /login for 10 seconds after an IP exceeds 10 requests in 10 seconds. Works on Free.' },
-    expression: 'http.request.uri.path eq "/login"',
-    action: 'block',
-    ratelimit: { characteristics: ['cf.colo.id', 'ip.src'], period: 10, requests_per_period: 10, mitigation_timeout: 10 },
-    minPlan: 'free',
-    category: 'security',
-  },
-];
+interface TemplateRow {
+  id: string;
+  name: string;
+  description: string;
+  phase: string;
+  category: string;
+  tags_json: string;
+  rule_json: string;
+  created_by: string | null;
+  created_by_name: string | null;
+  updated_by: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+const SELECT = `SELECT t.*, u.display_name AS created_by_name FROM rule_templates t LEFT JOIN users u ON u.id = t.created_by`;
+
+function parseJson<T>(text: string, fallback: T): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function toTemplate(row: TemplateRow): RuleTemplate {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    phase: row.phase,
+    category: row.category,
+    tags: parseJson<string[]>(row.tags_json, []),
+    rule: parseJson<TemplateRule>(row.rule_json, { description: '', expression: 'true', action: 'log', enabled: true }),
+    createdBy: row.created_by,
+    createdByName: row.created_by_name,
+    updatedBy: row.updated_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** Normalised rule JSON (drops empty optional parts so exports and comparisons stay stable). */
+function ruleJson(rule: TemplateRule): string {
+  const out: Record<string, unknown> = {
+    description: rule.description,
+    expression: rule.expression,
+    action: rule.action,
+    enabled: rule.enabled,
+  };
+  if (rule.action_parameters && Object.keys(rule.action_parameters).length) out.action_parameters = rule.action_parameters;
+  if (rule.ratelimit) out.ratelimit = rule.ratelimit;
+  if (rule.logging) out.logging = rule.logging;
+  return JSON.stringify(out);
+}
+
+function normalizeTags(tags: string[]): string[] {
+  return [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
+}
+
+export function listTemplates(): RuleTemplate[] {
+  return sqlite.query<TemplateRow, []>(`${SELECT} ORDER BY t.phase, t.name COLLATE NOCASE LIMIT 5000`).all().map(toTemplate);
+}
+
+export function getTemplate(id: string): RuleTemplate | null {
+  const row = sqlite.query<TemplateRow, [string]>(`${SELECT} WHERE t.id = ?`).get(id);
+  return row ? toTemplate(row) : null;
+}
+
+function findByName(phase: string, name: string, exceptId?: string): RuleTemplate | null {
+  const row = sqlite
+    .query<TemplateRow, [string, string, string]>(`${SELECT} WHERE t.phase = ? AND t.name = ? COLLATE NOCASE AND t.id != ?`)
+    .get(phase, name, exceptId ?? '');
+  return row ? toTemplate(row) : null;
+}
+
+function conflict(input: TemplateInput): ApiError {
+  return new ApiError(409, `A template named '${input.name}' already exists for ${RULESET_PHASES[input.phase]?.label ?? input.phase}`, {
+    code: 'template_name_taken',
+  });
+}
+
+function insert(input: TemplateInput, userId: string | null, now = Date.now()): RuleTemplate {
+  const id = randomUUID();
+  sqlite
+    .query(`INSERT INTO rule_templates (id, name, description, phase, category, tags_json, rule_json, created_by, updated_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, input.name, input.description, input.phase, input.category, JSON.stringify(normalizeTags(input.tags)),
+      ruleJson(input.rule), userId, userId, now, now);
+  return getTemplate(id)!;
+}
+
+function update(id: string, input: TemplateInput, userId: string | null): RuleTemplate {
+  sqlite
+    .query(`UPDATE rule_templates SET name = ?, description = ?, phase = ?, category = ?, tags_json = ?, rule_json = ?,
+      updated_by = ?, updated_at = ? WHERE id = ?`)
+    .run(input.name, input.description, input.phase, input.category, JSON.stringify(normalizeTags(input.tags)),
+      ruleJson(input.rule), userId, Date.now(), id);
+  return getTemplate(id)!;
+}
+
+async function audit(actor: Actor, action: string, summary: string, status: 'ok' | 'error' = 'ok'): Promise<void> {
+  await recordAudit({
+    actorUserId: actor.userId,
+    actorMcpTokenId: actor.mcpTokenId ?? null,
+    action,
+    targetScope: 'rules:templates',
+    summary,
+    status,
+    ip: actor.ip ?? null,
+  });
+}
+
+const label = (input: { name: string; phase: string }) => `'${input.name}' (${input.phase})`;
+
+export async function createTemplate(input: TemplateInput, actor: Actor): Promise<RuleTemplate> {
+  if (findByName(input.phase, input.name)) throw conflict(input);
+  const template = insert(input, actor.userId);
+  await audit(actor, 'rules.template.create', `Create rule template ${label(template)}`);
+  return template;
+}
+
+export async function updateTemplate(id: string, input: TemplateInput, actor: Actor): Promise<RuleTemplate> {
+  const existing = getTemplate(id);
+  if (!existing) throw new ApiError(404, 'Rule template not found');
+  if (findByName(input.phase, input.name, id)) throw conflict(input);
+  const template = update(id, input, actor.userId);
+  await audit(actor, 'rules.template.update', `Update rule template ${label(existing)}` +
+    (existing.name !== template.name || existing.phase !== template.phase ? ` → ${label(template)}` : ''));
+  return template;
+}
+
+export async function deleteTemplate(id: string, actor: Actor): Promise<void> {
+  const existing = getTemplate(id);
+  if (!existing) throw new ApiError(404, 'Rule template not found');
+  sqlite.query('DELETE FROM rule_templates WHERE id = ?').run(id);
+  await audit(actor, 'rules.template.delete', `Delete rule template ${label(existing)}`);
+}
+
+/** Portable export document (no ids, users or timestamps). */
+export function exportTemplates(ids?: string[]) {
+  const wanted = ids?.length ? new Set(ids) : null;
+  const templates = listTemplates()
+    .filter((template) => !wanted || wanted.has(template.id))
+    .map(({ name, description, phase, category, tags, rule }) => ({ name, description, phase, category, tags, rule }));
+  return { format: 'flarehub.rule-templates', version: 1, exportedAt: new Date().toISOString(), templates };
+}
+
+export interface ImportOutcome {
+  index: number;
+  name: string;
+  phase: string | null;
+  status: 'created' | 'updated' | 'skipped' | 'invalid';
+  id?: string;
+  error?: string;
+}
+
+function uniqueName(phase: string, name: string): string {
+  for (let n = 2; n < 1000; n++) {
+    const candidate = `${name.slice(0, 110)} (${n})`;
+    if (!findByName(phase, candidate)) return candidate;
+  }
+  return `${name.slice(0, 80)} (${randomUUID().slice(0, 8)})`;
+}
+
+/**
+ * Imports an export document (or any list of template objects). Invalid entries are reported and
+ * skipped; name conflicts (same phase + name) are skipped, overwritten or renamed.
+ */
+export async function importTemplates(
+  items: unknown[],
+  onConflict: 'skip' | 'overwrite' | 'rename',
+  actor: Actor
+): Promise<{ results: ImportOutcome[]; created: number; updated: number; skipped: number; invalid: number }> {
+  const results: ImportOutcome[] = [];
+  const run = sqlite.transaction(() => {
+    items.forEach((item, index) => {
+      const parsed = TemplateInputSchema.safeParse(item);
+      const raw = (item && typeof item === 'object' ? item : {}) as { name?: unknown; phase?: unknown };
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        results.push({
+          index,
+          name: typeof raw.name === 'string' ? raw.name.slice(0, 120) : '',
+          phase: typeof raw.phase === 'string' ? raw.phase.slice(0, 64) : null,
+          status: 'invalid',
+          error: issue ? `${issue.path.join('.') || 'template'}: ${issue.message}` : 'Invalid template',
+        });
+        return;
+      }
+      const input = parsed.data;
+      const existing = findByName(input.phase, input.name);
+      if (!existing) {
+        results.push({ index, name: input.name, phase: input.phase, status: 'created', id: insert(input, actor.userId).id });
+      } else if (onConflict === 'overwrite') {
+        results.push({ index, name: input.name, phase: input.phase, status: 'updated', id: update(existing.id, input, actor.userId).id });
+      } else if (onConflict === 'rename') {
+        const renamed = { ...input, name: uniqueName(input.phase, input.name) };
+        results.push({ index, name: renamed.name, phase: input.phase, status: 'created', id: insert(renamed, actor.userId).id });
+      } else {
+        results.push({ index, name: input.name, phase: input.phase, status: 'skipped', id: existing.id });
+      }
+    });
+  });
+  run();
+  const count = (status: ImportOutcome['status']) => results.filter((result) => result.status === status).length;
+  const summary = { created: count('created'), updated: count('updated'), skipped: count('skipped'), invalid: count('invalid') };
+  await audit(actor, 'rules.template.import',
+    `Import ${items.length} rule template(s): ${summary.created} created, ${summary.updated} updated, ${summary.skipped} skipped, ${summary.invalid} invalid`);
+  return { results, ...summary };
+}
+
+// ---------------------------------------------------------------------------------------
+// Ruleset audit (quota, disabled rules, duplicate expressions)
+// ---------------------------------------------------------------------------------------
 
 interface AuditableRuleset {
   phase: string;
@@ -191,17 +285,13 @@ function expressionKey(expression: unknown): string {
   return typeof expression === 'string' ? expression.trim() : '';
 }
 
-const planOrder: PlanId[] = ['free', 'pro', 'business', 'enterprise'];
-
 export function auditZoneRulesets(zonePlan: string, rulesets: AuditableRuleset[]) {
   const plan = normalizePlan(zonePlan);
   const disabledRules: { phase: string; ruleId: string }[] = [];
   const duplicateExpressions: { phase: string; expression: string; ruleIds: string[] }[] = [];
-  const activeRules = new Map<string, AuditableRuleset['rules']>();
   const quota = rulesets.map(({ phase, rules }) => {
     const limit = Object.hasOwn(RULESET_PHASES, phase) ? RULESET_PHASES[phase]!.limits[plan] : null;
     const byExpression = new Map<string, string[]>();
-    activeRules.set(phase, rules.filter((rule) => rule.enabled !== false));
     rules.forEach((rule, i) => {
       const ruleId = [rule.id, rule.ref].find((value): value is string => typeof value === 'string' && value.length > 0) ?? String(i + 1);
       if (rule.enabled === false) disabledRules.push({ phase, ruleId });
@@ -220,15 +310,5 @@ export function auditZoneRulesets(zonePlan: string, rulesets: AuditableRuleset[]
       overQuota: limit !== null && rules.length > limit,
     };
   });
-  const recommendations = RULE_TEMPLATES.filter((template) =>
-    template.baseline &&
-    planOrder.indexOf(template.minPlan) <= planOrder.indexOf(plan) &&
-    !activeRules.get(template.phase)?.some((rule) =>
-      rule.action === template.action && expressionKey(rule.expression) === template.expression &&
-      Object.entries(template.action_parameters ?? {}).every(([key, value]) =>
-        isDeepStrictEqual((rule.action_parameters as Record<string, unknown> | undefined)?.[key], value)
-      )
-    )
-  );
-  return { plan, quota, disabledRules, duplicateExpressions, recommendations };
+  return { plan, quota, disabledRules, duplicateExpressions };
 }

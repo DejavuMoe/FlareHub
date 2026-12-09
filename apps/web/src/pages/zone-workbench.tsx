@@ -12,7 +12,7 @@ import { WORKBENCH_TABS, type WorkbenchTab } from '../lib/navigation';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
-const panels: Record<WorkbenchTab, React.LazyExoticComponent<(props: { zoneId: string }) => React.JSX.Element>> = {
+const panels: Record<WorkbenchTab, React.LazyExoticComponent<(props: { zoneId: string }) => React.ReactNode>> = {
   dns: lazy(() => import('./workbench/dns-tab').then((m) => ({ default: m.DnsTab }))),
   ssl: lazy(() => import('./workbench/ssl-cache-tab').then((m) => ({ default: m.SslCacheTab }))),
   settings: lazy(() => import('./workbench/settings-tab').then((m) => ({ default: m.SettingsTab }))),
