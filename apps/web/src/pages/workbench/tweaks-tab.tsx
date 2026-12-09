@@ -1,13 +1,14 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
-import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { ArrowsClockwiseIcon, BroomIcon, CheckCircleIcon, LightningIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading } from '../../components/ui';
-import { AvailabilityBadge, Panel, PlanBadge, SuccessNote, formatValue } from '../../components/workbench-ui';
-import { cacheApi, hasCapability, queryClient, tweaksApi, type TweakAudit, type TweakValue } from '../../lib/api';
+import { Stat } from '../../components/layout';
+import { AvailabilityBadge, Panel, PlanBadge, formatValue } from '../../components/workbench-ui';
+import { ApiError, cacheApi, hasCapability, queryClient, tweaksApi, type TweakAudit, type TweakValue } from '../../lib/api';
+import { notify } from '../../lib/toast';
 import { usePrincipal } from '../auth';
 
 const tweaksKey = (zoneId: string) => ['zone', zoneId, 'tweaks'] as const;
@@ -70,7 +71,6 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
   const user = usePrincipal();
   const canWrite = hasCapability(user, 'tweaks:write');
   const canPurge = hasCapability(user, 'cache:purge');
-  const [notice, setNotice] = useState('');
   const [purgeSuggested, setPurgeSuggested] = useState(false);
   const [forcing, setForcing] = useState<{ tweak: TweakAudit; value: TweakValue } | null>(null);
   const [confirmPurge, setConfirmPurge] = useState(false);
@@ -78,13 +78,15 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
   const apply = useMutation({
     mutationFn: ({ tweak, value, force }: { tweak: TweakAudit; value: TweakValue; force?: boolean }) =>
       tweaksApi.apply(zoneId, tweak.id, { value, force }),
-    onMutate: () => { setNotice(''); setPurgeSuggested(false); },
+    onMutate: () => setPurgeSuggested(false),
     onSuccess: (result) => {
       setForcing(null);
-      setNotice((result.changed ? t('tweakApplied', { value: formatValue(result.after) }) : t('noChange')) +
-        (result.snapshotId ? ' · ' + t('snapshotRef', { id: result.snapshotId }) : ''));
+      notify.success(result.changed ? t('tweakApplied', { value: formatValue(result.after) }) : t('noChange'),
+        result.snapshotId ? t('snapshotRef', { id: result.snapshotId }) : undefined);
       setPurgeSuggested(result.purgeRecommended);
+      if (result.purgeRecommended) notify.warning(t('purgeRecommendedTitle'), t('purgeRecommendedDescription'));
     },
+    onError: (error) => { if (!(error instanceof ApiError && error.status === 422)) notify.error(t('error'), error instanceof ApiError ? error.detail : undefined); },
     onSettled: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: tweaksKey(zoneId) }),
       queryClient.invalidateQueries({ queryKey: ['zone', zoneId, 'snapshots'] }),
@@ -92,7 +94,7 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
   });
   const purge = useMutation({
     mutationFn: () => cacheApi.purge(zoneId, { purge_everything: true }),
-    onSuccess: () => { setConfirmPurge(false); setPurgeSuggested(false); setNotice(t('purgedEverything')); },
+    onSuccess: () => { setConfirmPurge(false); setPurgeSuggested(false); notify.success(t('purgedEverything')); },
   });
 
   function onApply(tweak: TweakAudit, value: TweakValue) {
@@ -112,30 +114,21 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
       title={t('powerTweaksAudit')}
       description={t('powerTweaksAuditDescription')}
       actions={<>
+        {purgeSuggested && canPurge && <Button size="sm" variant="primary" icon={BroomIcon}
+          onClick={() => { purge.reset(); setConfirmPurge(true); }}>{t('purgeEverything')}</Button>}
         <PlanBadge id={zone.plan} />
         <Button size="sm" icon={ArrowsClockwiseIcon} loading={tweaks.isFetching} onClick={() => void tweaks.refetch()}>{t('refresh')}</Button>
       </>}
     >
       <div className="grid grid-cols-3 gap-3 p-3 sm:px-4">
         {([['tweaksTotal', summary.total], ['tweaksCompliant', summary.compliant], ['tweaksActionable', summary.actionable]] as const).map(([label, value]) =>
-          <div key={label}>
-            <div className="text-xs text-kumo-subtle">{t(label)}</div>
-            <div className="text-2xl font-semibold tabular-nums">{value}</div>
-          </div>)}
+          <Stat key={label} label={t(label)} value={value} />)}
       </div>
       <div className="flex flex-wrap gap-2 border-t border-kumo-line p-3 text-xs sm:px-4">
         <span className="text-kumo-subtle">{t('planMatrix')}:</span>
         {(['available', 'api_only', 'pro_required', 'enterprise_required'] as const).map((value) => <AvailabilityBadge key={value} value={value} />)}
       </div>
     </Panel>
-    <SuccessNote>{notice}</SuccessNote>
-    {!forcing && !confirmPurge && <ErrorNotice error={apply.error ?? purge.error} />}
-    {purgeSuggested && <Banner
-      variant="alert"
-      title={t('purgeRecommendedTitle')}
-      description={t('purgeRecommendedDescription')}
-      action={canPurge && <Button size="sm" icon={BroomIcon} onClick={() => { purge.reset(); setConfirmPurge(true); }}>{t('purgeEverything')}</Button>}
-    />}
     {groups.map(([category, items]) => <section key={category} className="grid gap-2">
       <h2 className="text-sm font-semibold text-kumo-subtle">{t('cat_' + category, { defaultValue: category })}</h2>
       <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">

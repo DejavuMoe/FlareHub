@@ -5,12 +5,14 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Switch } from '@cloudflare/kumo/components/switch';
 import { Table } from '@cloudflare/kumo/components/table';
 import {
-  ArrowsClockwiseIcon, CloudArrowDownIcon, DownloadSimpleIcon, PencilSimpleIcon, PlusIcon, TrashIcon, UploadSimpleIcon,
+  ArrowsClockwiseIcon, CloudArrowDownIcon, DownloadSimpleIcon, FileTextIcon, PencilSimpleIcon, PlusIcon, TrashIcon, UploadSimpleIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
+import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
+import { ClampedCode, PanelError, SearchField, SkeletonRows, Toolbar } from '../../components/layout';
+import { Confirm, DataTable, DateValue, Select } from '../../components/ui';
 import { Panel, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, dnsApi, hasCapability, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput,
@@ -237,30 +239,26 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
         {list.data.revalidating && <Badge variant="info">{t('revalidating')}</Badge>}
       </span>}
       actions={<>
-        <Button size="sm" icon={ArrowsClockwiseIcon} loading={refresh.isPending} onClick={() => refresh.mutate()}>{t('refreshLive')}</Button>
-        <Button size="sm" icon={DownloadSimpleIcon} loading={exporter.isPending && exporter.variables === 'bind'}
-          onClick={() => exporter.mutate('bind')}>{t('exportBind')}</Button>
-        <Button size="sm" icon={CloudArrowDownIcon} loading={exporter.isPending && exporter.variables === 'json'}
-          onClick={() => exporter.mutate('json')}>{t('exportJson')}</Button>
+        <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} loading={refresh.isPending}
+          aria-label={t('refreshLive')} title={t('refreshLive')} onClick={() => refresh.mutate()} />
+        <DropdownMenu>
+          <DropdownMenu.Trigger render={(props) => <Button {...props} size="sm" icon={DownloadSimpleIcon}
+            loading={exporter.isPending}>{t('export')}</Button>} />
+          <DropdownMenu.Content align="end">
+            <DropdownMenu.Item icon={FileTextIcon} onClick={() => exporter.mutate('bind')}>{t('exportBind')}</DropdownMenu.Item>
+            <DropdownMenu.Item icon={CloudArrowDownIcon} onClick={() => exporter.mutate('json')}>{t('exportJson')}</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
         <Button size="sm" icon={UploadSimpleIcon} onClick={() => setImporting(true)}>{t('import')}</Button>
         {canWrite && <Button size="sm" variant="primary" icon={PlusIcon} disabled={editing === 'new'}
           onClick={() => startEdit()}>{t('addRecord')}</Button>}
       </>}
     >
-      <div className="flex flex-wrap items-center gap-3 border-b border-kumo-line p-3 sm:px-4">
-        <div className="min-w-40 flex-1 sm:max-w-80">
-          <Input className="w-full" type="search" aria-label={t('searchRecords')} placeholder={t('searchRecords')}
-            value={search} onChange={(event) => setSearch(event.target.value)} />
-        </div>
-        <Select aria-label={t('recordType')} value={type} onChange={setType} className="w-40"
-          options={[{ value: '', label: t('allTypes') }, ...types.map((item) => ({ value: item, label: item }))]} />
-        {list.data && <span className="ml-auto text-sm text-kumo-subtle">{t('recordCount', { count: filtered.length })}</span>}
-      </div>
-      {canWrite && selectedIds.length > 0 && <div
-        className="flex flex-wrap items-center gap-2 border-b border-kumo-line bg-kumo-info-tint p-2.5 sm:px-4"
+      {canWrite && selectedIds.length > 0 ? <div
+        className="fh-toolbar bg-kumo-info-tint"
         role="toolbar" aria-label={t('batchActions')}
       >
-        <span className="text-sm font-medium">{t('selectedCount', { count: selectedIds.length })}</span>
+        <span className="text-sm font-medium tabular-nums">{t('selectedCount', { count: selectedIds.length })}</span>
         <Button size="sm" disabled={busy} onClick={() => batch.mutate({ action: 'set_proxied', recordIds: selectedIds, proxied: true })}>
           {t('proxyOn')}
         </Button>
@@ -278,17 +276,20 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
           onClick={() => { batch.reset(); setDeleting(records.filter((record) => selected.has(record.id))); }}>
           {t('delete')}
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>{t('clearSelection')}</Button>
-      </div>}
-      <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-        <SuccessNote>{notice}</SuccessNote>
-        {!deleting && <ErrorNotice error={writeError} />}
-      </div>
-      {list.isPending ? <Loading /> : list.isError ? <div className="p-4">
-        <ErrorNotice error={list.error} retry={() => void list.refetch()} />
-      </div> : <DataTable
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>{t('clearSelection')}</Button>
+      </div> : <Toolbar end={list.data && <span className="text-sm text-kumo-subtle tabular-nums">{t('recordCount', { count: filtered.length })}</span>}>
+        <SearchField value={search} onChange={setSearch} placeholder={t('searchRecords')} className="w-full sm:w-80" />
+        <Select aria-label={t('recordType')} value={type} onChange={setType} size="sm" className="w-36"
+          options={[{ value: '', label: t('allTypes') }, ...types.map((item) => ({ value: item, label: item }))]} />
+      </Toolbar>}
+      <SuccessNote>{notice}</SuccessNote>
+      {!deleting && writeError && <PanelError error={writeError} />}
+      {list.isPending ? <SkeletonRows rows={8} columns={6} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
+        : <DataTable
         title={t('dnsRecords')}
         headers={headers}
+        minWidth="60rem"
+        columns={[...(canWrite ? ['w-11'] : []), 'w-24', 'w-[24%]', '', 'w-24', 'w-24', 'w-[13%]', ...(canWrite ? ['w-24'] : [])]}
         empty={filtered.length || editing === 'new' ? undefined : t(records.length ? 'noMatches' : 'dnsEmpty')}
       >
         {editing === 'new' && <EditRow draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
@@ -307,10 +308,10 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
                 })} />
             </Table.Cell>}
             <Table.Cell><Badge variant="outline" className="font-mono">{record.type}</Badge></Table.Cell>
-            <Table.Cell className="max-w-64 font-medium break-all">{record.name}</Table.Cell>
-            <Table.Cell className="max-w-96">
-              <code className="text-xs break-all">{record.content}</code>
-              {record.priority !== undefined && <span className="ml-2 text-xs text-kumo-subtle">{t('priority')} {record.priority}</span>}
+            <Table.Cell><span className="block truncate font-medium" title={record.name}>{record.name}</span></Table.Cell>
+            <Table.Cell>
+              <ClampedCode text={record.content} lines={2} className="text-xs" />
+              {record.priority !== undefined && <span className="text-xs text-kumo-subtle">{t('priority')} {record.priority}</span>}
             </Table.Cell>
             <Table.Cell>
               {PROXIABLE.has(record.type)
@@ -320,7 +321,7 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
                 : <span className="text-xs text-kumo-subtle">{t('dnsOnly')}</span>}
             </Table.Cell>
             <Table.Cell className="whitespace-nowrap">{ttlLabel(record.ttl, t('auto'))}</Table.Cell>
-            <Table.Cell className="max-w-48 text-xs break-words text-kumo-subtle">{record.comment}</Table.Cell>
+            <Table.Cell><span className="block truncate text-xs text-kumo-subtle" title={record.comment ?? undefined}>{record.comment}</span></Table.Cell>
             {canWrite && <Table.Cell>
               <div className="flex justify-end gap-1">
                 <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t('editRecord', { name: record.name })}

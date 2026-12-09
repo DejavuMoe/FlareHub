@@ -4,17 +4,20 @@ import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Switch } from '@cloudflare/kumo/components/switch';
 import { Table } from '@cloudflare/kumo/components/table';
-import { BellIcon, ChecksIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import { Tabs } from '@cloudflare/kumo/components/tabs';
+import { BellIcon, ChatsCircleIcon, CheckIcon, ChecksIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon, TrashIcon, UserCircleIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select, formText } from '../components/ui';
-import { CopyButton, Panel, Segmented, SuccessNote } from '../components/workbench-ui';
+import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
+import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Modal, Select, formText } from '../components/ui';
+import { CopyButton, Panel, Segmented } from '../components/workbench-ui';
 import {
   APPROVAL_EVENT, ApiError, CHANNEL_TYPES, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
   type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type NotificationEvent, type User,
 } from '../lib/api';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
 const channelsKey = ['notifications', 'channels'] as const;
@@ -51,26 +54,27 @@ function Inbox() {
         onClick={() => markRead.mutate(unread.map((item) => item.id))}>{t('markAllRead')}</Button>
     </>}
   >
-    <ErrorNotice error={markRead.error} />
-    {inbox.isPending ? <Loading /> : inbox.isError ? <div className="p-4"><ErrorNotice error={inbox.error} retry={() => void inbox.refetch()} /></div>
-      : <ul className="divide-y divide-kumo-line">
-        {visible.map((item) => <li key={item.id} className={'flex gap-3 px-3 py-3 sm:px-4 ' + (item.readAt ? '' : 'bg-kumo-info-tint/40')}>
-          <BellIcon className={'mt-0.5 shrink-0 ' + (item.readAt ? 'text-kumo-subtle' : 'text-kumo-info')} weight={item.readAt ? 'regular' : 'fill'} aria-hidden />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={'text-left text-sm ' + (item.readAt ? '' : 'font-semibold') + (item.link ? ' text-kumo-link hover:underline' : '')}
-                onClick={() => open(item)}>{item.title}</button>
-              <Badge variant="secondary">{item.type}</Badge>
+    {markRead.error ? <PanelError error={markRead.error} /> : null}
+    {inbox.isPending ? <SkeletonRows rows={4} columns={3} /> : inbox.isError ? <PanelError error={inbox.error} retry={() => void inbox.refetch()} />
+      : !visible.length ? <EmptyState icon={BellIcon} title={t('inboxEmpty')} compact />
+        : <ul className="divide-y divide-kumo-hairline">
+          {visible.map((item) => <li key={item.id} className="grid grid-cols-[auto_1fr_auto] gap-3 px-4 py-3">
+            <span className="mt-1.5 size-2 rounded-full" style={{ background: item.readAt ? 'transparent' : 'var(--color-kumo-brand)' }} aria-hidden />
+            <div className="min-w-0">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <button type="button" className={'min-w-0 truncate text-left text-sm font-medium ' + (item.readAt ? 'text-kumo-strong' : 'text-kumo-default') + (item.link ? ' hover:text-kumo-link' : '')}
+                  onClick={() => open(item)}>{item.title}</button>
+                <Badge variant="secondary">{item.type}</Badge>
+              </div>
+              <p className="mt-1 line-clamp-2 text-xs whitespace-pre-line text-kumo-subtle">{item.body}</p>
             </div>
-            <p className="mt-1 line-clamp-3 text-xs whitespace-pre-line text-kumo-subtle">{item.body}</p>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1 text-xs">
-            <DateValue value={item.createdAt} />
-            {!item.readAt && <Button size="xs" variant="ghost" onClick={() => markRead.mutate([item.id])}>{t('markRead')}</Button>}
-          </div>
-        </li>)}
-        {!visible.length && <li className="p-6 text-center text-sm text-kumo-subtle">{t('inboxEmpty')}</li>}
-      </ul>}
+            <div className="flex w-36 shrink-0 items-start justify-end gap-1 text-xs text-kumo-subtle">
+              <span className="pt-1.5"><DateValue value={item.createdAt} /></span>
+              <Button size="xs" variant="ghost" shape="square" icon={CheckIcon} aria-label={t('markRead')} title={t('markRead')}
+                className={item.readAt ? 'invisible' : ''} onClick={() => markRead.mutate([item.id])} />
+            </div>
+          </li>)}
+        </ul>}
   </Panel>;
 }
 
@@ -180,62 +184,66 @@ function Channels() {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<NotificationChannel | 'new' | null>(null);
   const [deleting, setDeleting] = useState<NotificationChannel | null>(null);
-  const [notice, setNotice] = useState('');
   const channels = useQuery({ queryKey: channelsKey, queryFn: ({ signal }) => notificationsApi.channels(signal) });
   const toggle = useMutation({
     mutationFn: ({ channel, enabled }: { channel: NotificationChannel; enabled: boolean }) => notificationsApi.updateChannel(channel.id, { enabled }),
+    onError: (error) => notify.error(t('error'), error instanceof ApiError ? error.detail : undefined),
     onSettled: () => queryClient.invalidateQueries({ queryKey: channelsKey }),
   });
   const test = useMutation({
     mutationFn: (channel: NotificationChannel) => notificationsApi.testChannel(channel.id),
-    onMutate: () => setNotice(''),
-    onSuccess: () => setNotice(t('testSent')),
+    onSuccess: (_, channel) => notify.success(t('testSent'), channel.name),
+    onError: (error, channel) => notify.error(channel.name, error instanceof ApiError ? error.detail ?? t('error') : t('error')),
   });
   const remove = useMutation({
     mutationFn: (channel: NotificationChannel) => notificationsApi.removeChannel(channel.id),
-    onSuccess: async () => { setDeleting(null); await queryClient.invalidateQueries({ queryKey: channelsKey }); },
+    onSuccess: async (_, channel) => {
+      setDeleting(null);
+      notify.success(t('nt_channelDeleted'), channel.name);
+      await queryClient.invalidateQueries({ queryKey: channelsKey });
+    },
   });
   const list = channels.data?.channels ?? [];
   const origin = window.location.origin;
 
   return <Panel title={t('notificationChannels')} description={t('notificationChannelsDescription')}
     actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addChannel')}</Button>}>
-    <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-      <SuccessNote>{notice}</SuccessNote>
-      <ErrorNotice error={toggle.error ?? test.error} />
-    </div>
-    {channels.isPending ? <Loading /> : channels.isError ? <div className="p-4"><ErrorNotice error={channels.error} retry={() => void channels.refetch()} /></div>
-      : <DataTable title={t('notificationChannels')} headers={[t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), t('actions')]}
-        empty={list.length ? undefined : t('channelsEmpty')}>
+    {channels.isPending ? <SkeletonRows rows={3} columns={5} /> : channels.isError ? <PanelError error={channels.error} retry={() => void channels.refetch()} />
+      : !list.length ? <EmptyState icon={ChatsCircleIcon} title={t('channelsEmpty')}
+        action={<Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addChannel')}</Button>} />
+      : <DataTable title={t('notificationChannels')} minWidth="60rem" columns={['w-[20%]', 'w-28', 'w-[22%]', '', 'w-20', 'w-36']}
+        headers={[t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), <span className="sr-only">{t('actions')}</span>]}>
         {list.map((channel) => {
           const callback = channel.type === 'telegram' || channel.type === 'feishu' ? `${origin}/api/webhooks/${channel.type}/${channel.id}` : '';
           return <Table.Row key={channel.id}>
-            <Table.Cell className="font-medium">{channel.name}<div className="text-xs font-normal text-kumo-subtle"><DateValue value={channel.createdAt} /></div></Table.Cell>
+            <Table.Cell><div className="truncate font-medium" title={channel.name}>{channel.name}</div><div className="text-xs text-kumo-subtle"><DateValue value={channel.createdAt} /></div></Table.Cell>
             <Table.Cell><Badge variant="outline">{t('ch_' + channel.type)}</Badge></Table.Cell>
             <Table.Cell>{channel.events.length ? <div className="flex flex-wrap gap-1">
               {channel.events.map((name) => <Badge key={name} variant={name === DRIFT_EVENT ? 'warning' : 'info'}>
                 {t(EVENT_LABELS[name as NotificationEvent] ?? name, { defaultValue: name })}
               </Badge>)}
             </div> : '—'}</Table.Cell>
-            <Table.Cell>{callback ? <div className="flex items-center gap-1.5">
-              <code className="max-w-56 truncate text-xs" title={callback}>{callback}</code>
+            <Table.Cell>{callback ? <div className="flex min-w-0 items-center gap-1.5">
+              <code className="min-w-0 truncate text-xs" title={callback}>{callback}</code>
               <CopyButton text={callback} size="xs" />
             </div> : '—'}</Table.Cell>
             <Table.Cell><Switch size="sm" aria-label={t('enabled')} checked={channel.enabled} disabled={toggle.isPending}
               onCheckedChange={(enabled) => toggle.mutate({ channel, enabled })} /></Table.Cell>
             <Table.Cell>
-              <div className="flex justify-end gap-1">
+              <div className="flex items-center justify-end gap-1">
                 <Button size="sm" icon={PaperPlaneTiltIcon} loading={test.isPending && test.variables?.id === channel.id}
                   disabled={test.isPending} onClick={() => test.mutate(channel)}>{t('sendTest')}</Button>
-                <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t('edit')} onClick={() => setEditing(channel)} />
-                <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')} onClick={() => { remove.reset(); setDeleting(channel); }} />
+                <RowActions actions={[
+                  { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(channel) },
+                  { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(channel); } },
+                ]} />
               </div>
             </Table.Cell>
           </Table.Row>;
         })}
       </DataTable>}
     {editing && <ChannelDialog channel={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
-      onSaved={() => { setEditing(null); setNotice(t('saved')); }} />}
+      onSaved={() => { setEditing(null); notify.success(t('saved')); }} />}
     {deleting && <Confirm title={t('deleteChannel')} description={t('deleteChannelPrompt', { name: deleting.name })} action={t('delete')}
       busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
   </Panel>;
@@ -257,27 +265,29 @@ function Bindings() {
       userId: formText(form, 'userId'), platform, externalUserId: formText(form, 'externalUserId').trim(),
       displayLabel: formText(form, 'displayLabel').trim() || null,
     }),
-    onSuccess: async () => { setAdding(false); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
+    onSuccess: async () => { setAdding(false); notify.success(t('saved')); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
   });
   const remove = useMutation({
     mutationFn: (binding: ImBinding) => notificationsApi.removeBinding(binding.id),
-    onSuccess: async () => { setDeleting(null); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
+    onSuccess: async () => { setDeleting(null); notify.success(t('removed')); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
   });
   const list = bindings.data?.bindings ?? [];
 
   return <Panel title={t('imBindings')} description={t('imBindingsDescription')}
     actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => { create.reset(); setAdding(true); }}>{t('addBinding')}</Button>}>
-    {bindings.isPending ? <Loading /> : bindings.isError ? <div className="p-4"><ErrorNotice error={bindings.error} retry={() => void bindings.refetch()} /></div>
-      : <DataTable title={t('imBindings')} headers={[t('platform'), t('externalUserId'), t('label'), t('flarehubUser'), t('created'), t('actions')]}
-        empty={list.length ? undefined : t('bindingsEmpty')}>
+    {bindings.isPending ? <SkeletonRows rows={3} columns={5} /> : bindings.isError ? <PanelError error={bindings.error} retry={() => void bindings.refetch()} />
+      : !list.length ? <EmptyState icon={UserCircleIcon} title={t('bindingsEmpty')} />
+      : <DataTable title={t('imBindings')} minWidth="52rem" columns={['w-28', 'w-[20%]', 'w-[18%]', '', 'w-40', 'w-14']}
+        headers={[t('platform'), t('externalUserId'), t('label'), t('flarehubUser'), t('created'), <span className="sr-only">{t('actions')}</span>]}>
         {list.map((binding) => <Table.Row key={binding.id}>
           <Table.Cell><Badge variant="outline">{t('ch_' + binding.platform)}</Badge></Table.Cell>
-          <Table.Cell><code className="text-xs">{binding.externalUserId}</code></Table.Cell>
-          <Table.Cell>{binding.displayLabel ?? '—'}</Table.Cell>
-          <Table.Cell className="text-sm">{userLabel(binding.userId)}</Table.Cell>
-          <Table.Cell><DateValue value={binding.createdAt} /></Table.Cell>
-          <Table.Cell><Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')}
-            onClick={() => { remove.reset(); setDeleting(binding); }} /></Table.Cell>
+          <Table.Cell><code className="block truncate text-xs" title={binding.externalUserId}>{binding.externalUserId}</code></Table.Cell>
+          <Table.Cell><span className="block truncate">{binding.displayLabel ?? '—'}</span></Table.Cell>
+          <Table.Cell><span className="block truncate text-sm" title={userLabel(binding.userId)}>{userLabel(binding.userId)}</span></Table.Cell>
+          <Table.Cell className="text-kumo-subtle"><DateValue value={binding.createdAt} /></Table.Cell>
+          <Table.Cell className="text-right"><RowActions actions={[
+            { label: t('delete'), icon: TrashIcon, danger: true, onSelect: () => { remove.reset(); setDeleting(binding); } },
+          ]} /></Table.Cell>
         </Table.Row>)}
       </DataTable>}
     {adding && <Modal title={t('addBinding')} busy={create.isPending} onClose={() => setAdding(false)}>
@@ -304,10 +314,14 @@ export function NotificationsPage() {
   const { t } = useTranslation();
   const user = usePrincipal();
   const admin = hasCapability(user, 'system:admin');
+  const [tab, setTab] = useState('inbox');
   return <>
-    <PageHeading title={t('notifications')} description={t('notificationsDescription')} />
-    <Inbox />
-    {admin && <Channels />}
-    {admin && <Bindings />}
+    <PageHeader title={t('notifications')} description={t('notificationsDescription')} />
+    {admin && <Tabs value={tab} onValueChange={setTab} variant="underline"
+      tabs={[{ value: 'inbox', label: t('inbox') }, { value: 'channels', label: t('notificationChannels') }, { value: 'bindings', label: t('imBindings') }]}
+      labels={{ scrollStart: t('scrollTabsLeft'), scrollEnd: t('scrollTabsRight') }} />}
+    {(!admin || tab === 'inbox') && <Inbox />}
+    {admin && tab === 'channels' && <Channels />}
+    {admin && tab === 'bindings' && <Bindings />}
   </>;
 }

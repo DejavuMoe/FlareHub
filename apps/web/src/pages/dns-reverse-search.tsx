@@ -9,7 +9,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, ErrorNotice, Loading, PageHeading } from '../components/ui';
+import { ClampedCode, PageHeader, SkeletonRows, Stat } from '../components/layout';
+import { Confirm, DataTable, ErrorNotice } from '../components/ui';
 import { JobStatusBadge, Panel, Segmented } from '../components/workbench-ui';
 import {
   accountsQuery, dnsApi, hasCapability, queryClient, type BulkReplaceExecution, type BulkReplacePreview, type MatchMode,
@@ -103,7 +104,7 @@ export function DnsReverseSearchPage() {
   const executable = previewSelected.filter((change) => change.writable);
 
   return <>
-    <PageHeading title={t('reverseSearch')} description={t('reverseSearchDescription')} />
+    <PageHeader title={t('reverseSearch')} description={t('reverseSearchDescription')} />
     <Panel>
       <form className="grid gap-3 p-3 sm:p-4" onSubmit={submit}>
         <div className="flex flex-wrap items-end gap-3">
@@ -122,18 +123,17 @@ export function DnsReverseSearchPage() {
         </div>
       </form>
     </Panel>
-    {q && (results.isPending ? <Loading /> : results.isError ? <ErrorNotice error={results.error} retry={() => void results.refetch()} /> : <>
+    {q && (results.isPending ? <section className="panel overflow-hidden"><SkeletonRows rows={6} columns={6} /></section> : results.isError ? <ErrorNotice error={results.error} retry={() => void results.refetch()} /> : <>
       <div className="grid grid-cols-3 gap-3">
         {([['matches', results.data.total], ['zones', results.data.zones.length], ['accounts', results.data.accounts.length]] as const).map(([label, value]) =>
-          <div key={label} className="panel p-3">
-            <div className="text-xs text-kumo-subtle">{t(label)}</div>
-            <div className="text-2xl font-semibold tabular-nums">{value}</div>
-          </div>)}
+          <Stat key={label} label={t(label)} value={value.toLocaleString()} />)}
       </div>
       <p className="text-xs text-kumo-subtle">{t('reverseSearchCacheNote')}</p>
       <Panel title={t('searchResults')} actions={selected.size > 0 && <span className="text-sm text-kumo-subtle">{t('selectedCount', { count: selected.size })}</span>}>
         <DataTable
           title={t('searchResults')}
+          minWidth="60rem"
+          columns={['w-11', 'w-[14%]', 'w-[16%]', 'w-24', 'w-[22%]', '', 'w-20']}
           headers={[
             <Checkbox key="all" aria-label={t('selectAll')} checked={allSelected} indeterminate={selected.size > 0 && !allSelected}
               onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => key(row.cfZoneId, row.record.id))) : new Set())} />,
@@ -144,18 +144,18 @@ export function DnsReverseSearchPage() {
           {rows.map((row) => {
             const id = key(row.cfZoneId, row.record.id);
             return <Table.Row key={id}>
-              <Table.Cell className="w-8"><Checkbox aria-label={t('selectRecord', { name: row.record.name })} checked={selected.has(id)}
+              <Table.Cell><Checkbox aria-label={t('selectRecord', { name: row.record.name })} checked={selected.has(id)}
                 onCheckedChange={(checked) => setSelected((current) => {
                   const next = new Set(current);
                   if (checked) next.add(id);
                   else next.delete(id);
                   return next;
                 })} /></Table.Cell>
-              <Table.Cell className="text-xs">{accountName(row.cfAccountId)}</Table.Cell>
-              <Table.Cell><Link to="/zones/$zoneId" params={{ zoneId: row.cfZoneId }} search={{ tab: 'dns' }} className="text-kumo-link">{row.zoneName}</Link></Table.Cell>
+              <Table.Cell><span className="block truncate text-xs text-kumo-strong" title={accountName(row.cfAccountId)}>{accountName(row.cfAccountId)}</span></Table.Cell>
+              <Table.Cell><Link to="/zones/$zoneId" params={{ zoneId: row.cfZoneId }} search={{ tab: 'dns' }} className="block truncate text-kumo-link" title={row.zoneName}>{row.zoneName}</Link></Table.Cell>
               <Table.Cell><Badge variant="outline" className="font-mono">{row.record.type}</Badge></Table.Cell>
-              <Table.Cell className="break-all">{row.record.name}</Table.Cell>
-              <Table.Cell><code className="text-xs break-all">{row.record.content}</code></Table.Cell>
+              <Table.Cell><span className="block truncate" title={row.record.name}>{row.record.name}</span></Table.Cell>
+              <Table.Cell><ClampedCode text={row.record.content} lines={2} className="text-xs" /></Table.Cell>
               <Table.Cell>{row.record.proxied ? t('yes') : t('no')}</Table.Cell>
             </Table.Row>;
           })}
@@ -181,10 +181,10 @@ export function DnsReverseSearchPage() {
                 <tbody>
                   {previewSelected.map((change) => <tr key={key(change.cfZoneId, change.recordId)} className={change.writable ? 'diff-modified' : 'diff-unchanged'}>
                     <td>{change.zoneName}</td>
-                    <td className="break-all">{change.type} {change.name}</td>
-                    <td><code className="text-xs break-all line-through decoration-kumo-danger">{change.before}</code></td>
+                    <td className="wrap-anywhere">{change.type} {change.name}</td>
+                    <td><code className="line-clamp-3 text-xs wrap-anywhere line-through decoration-kumo-danger">{change.before}</code></td>
                     <td><ArrowRightIcon aria-hidden /></td>
-                    <td><code className="text-xs break-all">{change.after}</code></td>
+                    <td><code className="line-clamp-3 text-xs wrap-anywhere">{change.after}</code></td>
                     <td>{change.writable ? <Badge variant="success">{t('writable')}</Badge> : <Badge variant="secondary">{t('readOnly')}</Badge>}</td>
                   </tr>)}
                   {!previewSelected.length && <tr><td colSpan={6} className="text-center text-kumo-subtle">{t('noChangesForSelection')}</td></tr>}
@@ -210,17 +210,18 @@ export function DnsReverseSearchPage() {
         <span className="text-kumo-danger">{t('st_failed')}: <strong>{result.report.failed}</strong></span>
         <span className="text-kumo-subtle">{t('jobId')}: <code className="text-xs">{result.jobId}</code></span>
       </div>
-      <DataTable title={t('bulkResult')} headers={[t('zone'), t('recordId'), t('before'), t('after'), t('status'), t('rollbackSnapshot')]}>
+      <DataTable title={t('bulkResult')} minWidth="56rem" columns={['w-[16%]', 'w-28', '', '', 'w-36', 'w-32']}
+        headers={[t('zone'), t('recordId'), t('before'), t('after'), t('status'), t('rollbackSnapshot')]}>
         {result.items.map((item) => <Table.Row key={item.cfZoneId + item.recordId}>
           <Table.Cell><Link to="/zones/$zoneId" params={{ zoneId: item.cfZoneId }} search={{ tab: 'snapshots' }} className="text-kumo-link">{item.zoneName}</Link></Table.Cell>
           <Table.Cell><code className="text-xs">{item.recordId.slice(0, 12)}</code></Table.Cell>
-          <Table.Cell><code className="text-xs break-all">{item.before}</code></Table.Cell>
-          <Table.Cell><code className="text-xs break-all">{item.after}</code></Table.Cell>
+          <Table.Cell><ClampedCode text={item.before} lines={2} className="text-xs" /></Table.Cell>
+          <Table.Cell><ClampedCode text={item.after} lines={2} className="text-xs" /></Table.Cell>
           <Table.Cell>
             <JobStatusBadge value={item.status} />
-            {item.error && <div className="mt-1 max-w-64 text-xs break-words text-kumo-danger">{item.error}</div>}
+            {item.error && <div className="mt-1 line-clamp-2 text-xs wrap-anywhere text-kumo-danger" title={item.error}>{item.error}</div>}
           </Table.Cell>
-          <Table.Cell>{item.snapshotId ? <code className="text-xs">{item.snapshotId}</code> : '—'}</Table.Cell>
+          <Table.Cell>{item.snapshotId ? <code className="block truncate text-xs" title={item.snapshotId}>{item.snapshotId}</code> : '—'}</Table.Cell>
         </Table.Row>)}
       </DataTable>
     </Panel>}
