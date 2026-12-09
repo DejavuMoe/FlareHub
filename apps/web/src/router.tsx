@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { ErrorNotice, Loading } from './components/ui';
 import { AuthPage, useAuth, usePrincipal } from './pages/auth';
 import { hasCapability } from './lib/api';
-import { DEV_TABS, NETWORK_TABS, parseWorkbenchTab, type DevTab, type NetworkTab, type WorkbenchTab } from './lib/navigation';
+import {
+  DEV_TABS, NETWORK_TABS, parseResourceSearch, parseWorkbenchTab, type DevTab, type NetworkTab, type ResourceSearch, type WorkbenchTab,
+} from './lib/navigation';
 import type { Capability } from '@flarehub/shared';
 import { Suspense, lazy, type ReactNode } from 'react';
 
@@ -138,6 +140,20 @@ const notifications = createRoute({
   path: '/notifications',
   component: lazyRouteComponent(() => import('./pages/notifications'), 'NotificationsPage'),
 });
+// Account-level products: one page each (search: account, item, view, q).
+const resourceSearch = (search: Record<string, unknown>): ResourceSearch => parseResourceSearch(search);
+const workers = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/workers',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/workers'), 'WorkersPage'),
+});
+const pagesProjects = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/pages',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/pages-projects'), 'PagesPage'),
+});
 // V2: Developer Platform, Network & Tunnels, Drift detection
 const devPlatform = createRoute({
   getParentRoute: () => authLayout,
@@ -177,7 +193,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, devPlatform, network, drift, ...legacy,
+    notifications, workers, pagesProjects, devPlatform, network, drift, ...legacy,
   ]),
 ]);
 

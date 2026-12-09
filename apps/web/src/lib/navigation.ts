@@ -49,6 +49,19 @@ export const workspacePages = [
   { to: '/blueprints', label: 'blueprints', icon: NAV_ICONS.blueprints },
 ] as const;
 
+/** Generic search params shared by resource pages: selected account, selected item, sub-view and a filter. */
+export interface ResourceSearch {
+  account?: string;
+  item?: string;
+  view?: string;
+  q?: string;
+}
+
+export function parseResourceSearch(search: Record<string, unknown>): ResourceSearch {
+  const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+  return { account: str(search.account), item: str(search.item), view: str(search.view), q: str(search.q) };
+}
+
 export const DEV_TABS = ['workers', 'pages', 'kv', 'd1', 'r2'] as const;
 export type DevTab = (typeof DEV_TABS)[number];
 export const NETWORK_TABS = ['tunnels', 'email'] as const;
