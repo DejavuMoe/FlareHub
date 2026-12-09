@@ -4,7 +4,7 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
 import { ArrowsClockwiseIcon, BuildingsIcon, CheckCircleIcon, GlobeHemisphereWestIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link, getRouteApi } from '@tanstack/react-router';
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable, DateValue, ErrorNotice, Loading, PageHeading, StatusBadge } from '../components/ui';
@@ -32,6 +32,7 @@ export function ZonesPage() {
 function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: string; selectedAccount?: string }) {
   const { t } = useTranslation();
   const user = usePrincipal();
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [account, setAccount] = useState(selectedAccount ?? '');
   const zones = useQuery(zonesQuery);
@@ -116,8 +117,16 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
         headers={[t('zone'), t('account'), t('plan'), t('status'), t('lastSynced')]}
         empty={filtered.length ? undefined : t(assets.length || selectedZone ? 'noMatches' : canSync ? 'zonesEmpty' : 'zonesEmptyViewer')}
       >
-        {filtered.map((asset) => <Table.Row key={asset.id}>
-          <Table.Cell className="font-medium">{asset.name}</Table.Cell>
+        {filtered.map((asset) => <Table.Row key={asset.id} className="cursor-pointer hover:bg-kumo-tint"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest('a')) return;
+            void navigate({ to: '/zones/$zoneId', params: { zoneId: asset.cfZoneId }, search: { tab: 'dns' } });
+          }}>
+          <Table.Cell className="font-medium">
+            <Link to="/zones/$zoneId" params={{ zoneId: asset.cfZoneId }} search={{ tab: 'dns' }} className="text-kumo-link hover:underline">
+              {asset.name}
+            </Link>
+          </Table.Cell>
           <Table.Cell>{accountNames.get(asset.cfAccountId)}</Table.Cell>
           <Table.Cell><PlanBadge id={asset.planId} name={asset.planName} /></Table.Cell>
           <Table.Cell><StatusBadge value={asset.paused ? 'paused' : asset.status} /></Table.Cell>

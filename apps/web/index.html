@@ -3,7 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>FlareHub</title>
+    <script>
+      // Apply stored theme / density / language before React mounts to avoid a light-mode flash.
+      (function () {
+        var root = document.documentElement;
+        try {
+          var theme = localStorage.getItem('flarehub.theme');
+          var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+          root.setAttribute('data-mode', dark ? 'dark' : 'light');
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          if (localStorage.getItem('flarehub.density') === 'compact') root.setAttribute('data-density', 'compact');
+          var lang = localStorage.getItem('flarehub.language');
+          if (lang === 'en' || lang === 'zh-CN') root.lang = lang;
+        } catch (_) {
+          if (matchMedia('(prefers-color-scheme: dark)').matches) root.setAttribute('data-mode', 'dark');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

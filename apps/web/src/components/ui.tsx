@@ -45,7 +45,7 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
   if (error instanceof ApiError) {
     message = ({
       400: 'invalidRequest', 401: 'unauthorized', 403: 'forbidden',
-      404: 'missing', 409: 'conflict', 422: 'invalidRequest', 429: 'tooMany',
+      404: 'missing', 409: 'conflict', 422: 'invalidRequest', 429: 'tooMany', 502: 'upstreamError',
     } as Record<number, string>)[error.status] ?? 'serverError';
     if (error.code === 'totp_required') message = 'totpRequired';
     if (error.code === 'invalid_totp') message = 'invalidTotp';
@@ -56,12 +56,16 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
   } else if (error instanceof Error && error.message === 'passkeyFailed') {
     message = 'passkeyFailed';
   }
+  const detail = error instanceof ApiError ? error.detail : undefined;
   return (
     <Banner
       role="alert"
       variant="error"
       size="sm"
-      description={t(message)}
+      description={detail ? <>
+        {t(message)}
+        <span className="mt-1 block text-xs break-words opacity-80">{detail}</span>
+      </> : t(message)}
       action={retry && <Button size="sm" onClick={retry}>{t('retry')}</Button>}
     />
   );
@@ -76,7 +80,7 @@ export function Loading() {
 
 export function DataTable({ title, headers, children, empty }: {
   title: string;
-  headers: string[];
+  headers: ReactNode[];
   children?: ReactNode;
   empty?: string;
 }) {
@@ -86,7 +90,7 @@ export function DataTable({ title, headers, children, empty }: {
       <Table className="data-table text-sm" aria-label={title}>
         <Table.Header variant={density === 'compact' ? 'compact' : 'default'}>
           <Table.Row>
-            {headers.map((header) => <Table.Head key={header}>{header}</Table.Head>)}
+            {headers.map((header, index) => <Table.Head key={index}>{header}</Table.Head>)}
           </Table.Row>
         </Table.Header>
         <Table.Body>

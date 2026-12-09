@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@cloudflare/kumo": "latest",
+    "@cloudflare/kumo": "^2.20.0",
     "@flarehub/shared": "workspace:*",
     "@phosphor-icons/react": "^2.1.7",
     "@simplewebauthn/browser": "^13.1.0",

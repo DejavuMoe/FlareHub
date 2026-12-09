@@ -98,7 +98,14 @@ export interface AuditEntry {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, public code?: string) {
+  constructor(
+    public status: number,
+    public code?: string,
+    /** Server-provided (English) error message, shown as secondary detail. */
+    public detail?: string,
+    /** Remaining JSON body fields of the error response (e.g. `requiresConfirmation`, `results`). */
+    public details: Record<string, unknown> = {},
+  ) {
     super(code ?? String(status));
   }
 }
@@ -135,15 +142,17 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
+  /** Return the response body as text instead of parsing JSON. */
+  text?: boolean;
 }
 
-export async function api<T = void>(path: string, { method = 'GET', body, signal }: RequestOptions = {}): Promise<T> {
+export async function api<T = void>(path: string, { method = 'GET', body, signal, text }: RequestOptions = {}): Promise<T> {
   const response = await fetch('/api' + path, {
     method,
     signal,
     credentials: 'same-origin',
     cache: 'no-store',
-    headers: body === undefined ? { Accept: 'application/json' } : {
+    headers: body === undefined ? { Accept: text ? '*/*' : 'application/json' } : {
       Accept: 'application/json',
       'Content-Type': 'application/json',
     },
@@ -164,9 +173,12 @@ export async function api<T = void>(path: string, { method = 'GET', body, signal
     }
     if (path === '/credentials' && error?.verification?.valid === false) code = 'verify_failed';
     if (path === '/auth/bootstrap' && response.status === 403) code = 'setup_token_required';
-    throw new ApiError(response.status, code);
+    const { error: message, ...details } = (error && typeof error === 'object' ? error : {}) as Record<string, unknown>;
+    const detail = !path.startsWith('/auth') && typeof message === 'string' ? message : undefined;
+    throw new ApiError(response.status, code, detail, details);
   }
   if (response.status === 204) return undefined as T;
+  if (text) return response.text() as Promise<T>;
   return response.json() as Promise<T>;
 }
 
@@ -208,4 +220,779 @@ export function endpoint(path: string, id: string) {
 
 export function refreshAssets() {
   return queryClient.invalidateQueries({ queryKey: ['assets'] });
+}
+
+// =======================================================================================
+// V1 workbench API (PR #3 MCP/approvals/notifications, PR #4 zone workbench & engines)
+// =======================================================================================
+
+export type PlanId = 'free' | 'pro' | 'business' | 'enterprise';
+export type RiskLevel = 'L0' | 'L1' | 'L2';
+export type OnOff = 'on' | 'off';
+
+export interface ZoneRef {
+  cfZoneId: string;
+  name: string;
+  plan: PlanId;
+}
+
+/** Per-field result of SSL / cache settings writes. */
+export interface FieldResult {
+  field: string;
+  ok: boolean;
+  changed?: boolean;
+  snapshotId?: string | null;
+  before?: unknown;
+  after?: unknown;
+  error?: string;
+}
+
+function zonePath(zoneId: string, suffix = '') {
+  return endpoint('/zones', zoneId) + suffix;
+}
+
+function qs(params: Record<string, string | number | boolean | undefined | null>) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? '?' + text : '';
+}
+
+// ---------------------------------------------------------------------------------------
+// DNS — /api/zones/:zoneId/dns, /api/dns
+// ---------------------------------------------------------------------------------------
+
+export interface DnsRecord {
+  id: string;
+  type: string;
+  name: string;
+  content: string;
+  proxied?: boolean;
+  proxiable?: boolean;
+  ttl: number;
+  priority?: number;
+  comment?: string | null;
+  tags?: string[];
+  data?: Record<string, unknown>;
+}
+
+export interface DnsRecordInput {
+  type: string;
+  name: string;
+  content?: string;
+  ttl?: number;
+  proxied?: boolean;
+  priority?: number;
+  comment?: string | null;
+  tags?: string[];
+  data?: Record<string, unknown>;
+}
+
+export interface DnsList {
+  zone: ZoneRef;
+  source: 'cache' | 'cloudflare';
+  syncedAt: number | null;
+  revalidating: boolean;
+  records: DnsRecord[];
+}
+
+export type DnsBatchAction = 'set_proxied' | 'set_ttl' | 'delete';
+export interface DnsBatchInput {
+  action: DnsBatchAction;
+  recordIds: string[];
+  proxied?: boolean;
+  ttl?: number;
+}
+export interface DnsBatchResult {
+  snapshotId: string | null;
+  updated: number;
+  deleted: number;
+  skipped: string[];
+}
+
+export type DnsFormat = 'bind' | 'json';
+export interface DnsImportInput {
+  format: DnsFormat;
+  content: string | unknown[] | Record<string, unknown>;
+  removeMissing?: boolean;
+}
+export interface ParsedRecord extends DnsRecordInput {
+  content: string;
+  ttl: number;
+}
+export interface ImportSummary {
+  added: number;
+  modified: number;
+  unchanged: number;
+  removed: number;
+}
+export interface DnsImportPreview {
+  zone: string;
+  removeMissing: boolean;
+  parseErrors: Array<{ line: number; message: string }>;
+  added: ParsedRecord[];
+  modified: Array<{ id: string; before: DnsRecord; after: ParsedRecord; changes: string[] }>;
+  unchanged: DnsRecord[];
+  removed: DnsRecord[];
+  summary: ImportSummary;
+}
+export interface DnsImportResult {
+  applied: boolean;
+  snapshotId: string | null;
+  summary: ImportSummary & { removedApplied?: number };
+  created?: number;
+  updated?: number;
+  deleted?: number;
+}
+
+export type MatchMode = 'exact' | 'contains';
+export interface ReverseSearchResult {
+  query: string;
+  mode: MatchMode;
+  total: number;
+  zones: Array<{ cfZoneId: string; zoneName: string; cfAccountId: string; count: number }>;
+  accounts: string[];
+  results: Array<{
+    cfZoneId: string;
+    cfAccountId: string;
+    zoneName: string;
+    record: { id: string; type: string; name: string; content: string; proxied: boolean; ttl: number };
+  }>;
+  note: string;
+}
+export interface BulkReplaceInput {
+  find: string;
+  replace: string;
+  mode?: MatchMode;
+  types?: string[];
+  zoneIds?: string[];
+}
+export interface ReplacementChange {
+  cfZoneId: string;
+  zoneName: string;
+  recordId: string;
+  type: string;
+  name: string;
+  before: string;
+  after: string;
+  writable: boolean;
+}
+export interface BulkReplacePreview {
+  dryRun: true;
+  find: string;
+  replace: string;
+  mode: MatchMode;
+  total: number;
+  writable: number;
+  zones: number;
+  changes: ReplacementChange[];
+}
+export type BulkItemStatus = 'pending' | 'ok' | 'unchanged' | 'skipped' | 'failed';
+export interface BulkReplaceExecution {
+  jobId: string;
+  status: BulkJobStatus;
+  report: { total: number; ok: number; failed: number; skipped: number };
+  items: Array<{
+    cfZoneId: string;
+    zoneName: string;
+    recordId: string;
+    before: string;
+    after: string;
+    status: BulkItemStatus;
+    error: string | null;
+    snapshotId: string | null;
+  }>;
+}
+
+export const dnsApi = {
+  list: (zoneId: string, opts: { refresh?: boolean; type?: string; q?: string } = {}, signal?: AbortSignal) =>
+    api<DnsList>(zonePath(zoneId, '/dns') + qs({ refresh: opts.refresh ? 'true' : undefined, type: opts.type, q: opts.q }), { signal }),
+  create: (zoneId: string, record: DnsRecordInput) =>
+    api<{ record: DnsRecord | null; snapshotId: string | null }>(zonePath(zoneId, '/dns'), { method: 'POST', body: record }),
+  update: (zoneId: string, recordId: string, patch: Partial<DnsRecordInput>) =>
+    api<{ record: DnsRecord | null; snapshotId: string | null }>(
+      endpoint(zonePath(zoneId, '/dns'), recordId), { method: 'PATCH', body: patch },
+    ),
+  remove: (zoneId: string, recordId: string) =>
+    api<{ deleted: string[]; snapshotId: string | null }>(endpoint(zonePath(zoneId, '/dns'), recordId), { method: 'DELETE' }),
+  batch: (zoneId: string, input: DnsBatchInput) =>
+    api<DnsBatchResult>(zonePath(zoneId, '/dns/batch'), { method: 'POST', body: input }),
+  exportBind: (zoneId: string) => api<string>(zonePath(zoneId, '/dns/export') + qs({ format: 'bind' }), { text: true }),
+  exportJson: (zoneId: string) =>
+    api<{ zone: string; exportedAt: string; records: DnsRecord[] }>(zonePath(zoneId, '/dns/export') + qs({ format: 'json' })),
+  importPreview: (zoneId: string, input: DnsImportInput) =>
+    api<DnsImportPreview>(zonePath(zoneId, '/dns/import/preview'), { method: 'POST', body: input }),
+  importApply: (zoneId: string, input: DnsImportInput) =>
+    api<DnsImportResult>(zonePath(zoneId, '/dns/import/apply'), { method: 'POST', body: input }),
+  reverseSearch: (params: { q: string; mode?: MatchMode; types?: string[]; limit?: number }, signal?: AbortSignal) =>
+    api<ReverseSearchResult>('/dns/reverse-search' + qs({
+      q: params.q, mode: params.mode, types: params.types?.join(','), limit: params.limit,
+    }), { signal }),
+  bulkReplacePreview: (input: BulkReplaceInput) =>
+    api<BulkReplacePreview>('/dns/bulk-replace/preview', { method: 'POST', body: input }),
+  bulkReplaceExecute: (input: BulkReplaceInput & { selection?: Array<{ zoneId: string; recordId: string }> }) =>
+    api<BulkReplaceExecution>('/dns/bulk-replace/execute', { method: 'POST', body: input }),
+};
+
+// ---------------------------------------------------------------------------------------
+// SSL/TLS & Cache — /api/zones/:zoneId/ssl, /api/zones/:zoneId/cache
+// ---------------------------------------------------------------------------------------
+
+export type SslMode = 'off' | 'flexible' | 'full' | 'strict';
+export type TlsVersion = '1.0' | '1.1' | '1.2' | '1.3';
+export interface Hsts {
+  enabled: boolean;
+  max_age: number;
+  include_subdomains: boolean;
+  preload: boolean;
+  nosniff: boolean;
+}
+export interface SslState {
+  zone: ZoneRef;
+  ssl: SslMode | null;
+  universalSsl: boolean;
+  alwaysUseHttps: OnOff | null;
+  minTlsVersion: TlsVersion | null;
+  tls13: 'on' | 'off' | 'zrt' | null;
+  automaticHttpsRewrites: OnOff | null;
+  hsts: Partial<Hsts> | null;
+  ech: OnOff | null;
+}
+export interface SslPatch {
+  ssl?: SslMode;
+  universalSsl?: boolean;
+  alwaysUseHttps?: OnOff;
+  minTlsVersion?: TlsVersion;
+  tls13?: 'on' | 'off' | 'zrt';
+  automaticHttpsRewrites?: OnOff;
+  hsts?: Hsts;
+  ech?: OnOff;
+  confirm?: boolean;
+}
+export type PurgeInput =
+  | { purge_everything: true }
+  | { files: string[] }
+  | { tags: string[] }
+  | { hosts: string[] }
+  | { prefixes: string[] };
+export interface PurgeResult {
+  purged: 'purge_everything' | 'files' | 'tags' | 'hosts' | 'prefixes';
+  count: number | null;
+  id: string | null;
+}
+export interface CacheSettings {
+  zone: ZoneRef;
+  developmentMode: { value: OnOff | null; timeRemaining: number };
+  browserCacheTtl: number | null;
+  cacheLevel: string | null;
+  tieredCache: OnOff | string;
+  smartTieredCache: OnOff | string | null;
+}
+export interface CacheSettingsPatch {
+  developmentMode?: OnOff;
+  browserCacheTtl?: number;
+  tieredCache?: OnOff;
+  smartTieredCache?: OnOff;
+}
+
+export const sslApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<SslState>(zonePath(zoneId, '/ssl'), { signal }),
+  update: (zoneId: string, patch: SslPatch) =>
+    api<{ results: FieldResult[] }>(zonePath(zoneId, '/ssl'), { method: 'PATCH', body: patch }),
+};
+
+export const cacheApi = {
+  purge: (zoneId: string, input: PurgeInput) =>
+    api<PurgeResult>(zonePath(zoneId, '/cache/purge'), { method: 'POST', body: input }),
+  settings: (zoneId: string, signal?: AbortSignal) => api<CacheSettings>(zonePath(zoneId, '/cache/settings'), { signal }),
+  updateSettings: (zoneId: string, patch: CacheSettingsPatch) =>
+    api<{ results: FieldResult[] }>(zonePath(zoneId, '/cache/settings'), { method: 'PATCH', body: patch }),
+};
+
+// ---------------------------------------------------------------------------------------
+// Rulesets — /api/zones/:zoneId/rulesets
+// ---------------------------------------------------------------------------------------
+
+export const RULESET_PHASES = [
+  'http_request_firewall_custom',
+  'http_request_cache_settings',
+  'http_config_settings',
+  'http_request_dynamic_redirect',
+  'http_request_transform',
+  'http_request_late_transform',
+  'http_response_headers_transform',
+  'http_request_origin',
+  'http_ratelimit',
+] as const;
+export type RulesetRule = Record<string, unknown>;
+export interface RulesetPhase {
+  phase: string;
+  label: string;
+  rulesetId?: string | null;
+  used: number | null;
+  limit: number;
+  remaining: number | null;
+  rules: RulesetRule[];
+  error?: string;
+}
+export interface RulesetsResponse {
+  zone: ZoneRef;
+  regexAllowed: boolean;
+  phases: RulesetPhase[];
+}
+export interface RulesetPutResult {
+  phase: string;
+  snapshotId: string | null;
+  changed: boolean;
+  ruleset: { id?: string | null; rules: RulesetRule[]; description?: string };
+  quota: { used: number; limit: number; remaining: number };
+}
+
+export const rulesetsApi = {
+  list: (zoneId: string, phase?: string, signal?: AbortSignal) =>
+    api<RulesetsResponse>(zonePath(zoneId, '/rulesets') + qs({ phase }), { signal }),
+  put: (zoneId: string, phase: string, input: { description?: string; rules: RulesetRule[] }) =>
+    api<RulesetPutResult>(endpoint(zonePath(zoneId, '/rulesets'), phase), { method: 'PUT', body: input }),
+};
+
+// ---------------------------------------------------------------------------------------
+// Analytics — /api/zones/:zoneId/analytics
+// ---------------------------------------------------------------------------------------
+
+export type AnalyticsRange = '24h' | '7d' | '30d' | 'archive';
+export type Granularity = 'hour' | 'day';
+export interface HttpPoint {
+  ts: number;
+  requests: number;
+  cachedRequests: number;
+  bytes: number;
+  cachedBytes: number;
+  threats: number;
+  statusCodes: Record<string, number>;
+}
+export interface DnsPoint {
+  ts: number;
+  queryCount: number;
+  rcodes: Record<string, number>;
+  qtypes: Record<string, number>;
+}
+export interface ArchivePolicy {
+  cfZoneId: string;
+  enabled: boolean;
+  granularity: Granularity;
+  retentionDays: number;
+  lastPulledAt: number | null;
+  lastError: string | null;
+}
+export interface ZoneAnalytics {
+  range: AnalyticsRange;
+  source: 'cloudflare' | 'archive';
+  granularity: Granularity;
+  since: string | null;
+  until: string | null;
+  http: HttpPoint[];
+  dns: DnsPoint[];
+  totals: {
+    requests: number;
+    cachedRequests: number;
+    cacheHitRatio: number;
+    bytes: number;
+    cachedBytes: number;
+    threats: number;
+    dnsQueries: number;
+    statusCodes: Record<string, number>;
+  };
+  notes: string[];
+  policy?: ArchivePolicy;
+}
+
+export const analyticsApi = {
+  get: (zoneId: string, range: AnalyticsRange, signal?: AbortSignal) =>
+    api<ZoneAnalytics>(zonePath(zoneId, '/analytics') + qs({ range }), { signal }),
+  policy: (zoneId: string, signal?: AbortSignal) =>
+    api<{ policy: ArchivePolicy }>(zonePath(zoneId, '/analytics/archive-policy'), { signal }),
+  setPolicy: (zoneId: string, patch: Partial<Pick<ArchivePolicy, 'enabled' | 'granularity' | 'retentionDays'>>) =>
+    api<{ policy: ArchivePolicy }>(zonePath(zoneId, '/analytics/archive-policy'), { method: 'PUT', body: patch }),
+  archiveNow: (zoneId: string) =>
+    api<{ pulled: { http: number; dns: number; pruned: number }; policy: ArchivePolicy }>(
+      zonePath(zoneId, '/analytics/archive-now'), { method: 'POST' },
+    ),
+};
+
+// ---------------------------------------------------------------------------------------
+// Power Tweaks, Blueprints & Bulk jobs
+// ---------------------------------------------------------------------------------------
+
+export type Availability = 'available' | 'api_only' | 'pro_required' | 'enterprise_required';
+export type TweakValue = string | boolean;
+export interface TweakAudit {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  api: string;
+  availability: Availability;
+  current: unknown;
+  recommended: TweakValue | null;
+  compliant: boolean | null;
+  purgeRecommended: boolean;
+  error?: string;
+}
+export interface TweaksResponse {
+  zone: ZoneRef;
+  tweaks: TweakAudit[];
+  summary: { total: number; compliant: number; actionable: number };
+}
+export interface ApplyTweakResult {
+  tweak: string;
+  api: string;
+  target: string;
+  changed: boolean;
+  before: unknown;
+  after: unknown;
+  snapshotId: string | null;
+  purgeRecommended: boolean;
+  request: unknown;
+  purgeHint: string | null;
+}
+
+export type BlueprintValue = string | boolean | number | Record<string, unknown>;
+export interface Blueprint {
+  id: string;
+  name: string;
+  description: string;
+  isBuiltin: boolean;
+  createdBy: string | null;
+  createdAt: number;
+  updatedAt: number;
+  items: Array<{ target: string; value: BlueprintValue; title: string; api: string | null }>;
+}
+export interface DryRunItem {
+  target: string;
+  title: string;
+  api: string;
+  availability: Availability;
+  before: unknown;
+  after: unknown;
+  action: 'change' | 'unchanged' | 'skip' | 'error';
+  reason?: string;
+}
+export interface ZoneDryRun {
+  cfZoneId: string;
+  zoneName: string;
+  cfAccountId: string;
+  plan: PlanId;
+  items: DryRunItem[];
+  changes: number;
+}
+export interface BlueprintDryRun {
+  dryRun: true;
+  blueprint: { id: string; name: string };
+  zones: Array<ZoneDryRun | { cfZoneId: string; error: string }>;
+  summary: { zones: number; accounts: number; changes: number; errors: number };
+}
+export type BulkJobStatus = 'queued' | 'running' | 'completed' | 'completed_with_errors' | 'failed';
+export interface BulkJob {
+  job: {
+    id: string;
+    kind: string;
+    blueprintId: string | null;
+    status: BulkJobStatus;
+    totalItems: number;
+    okItems: number;
+    failedItems: number;
+    skippedItems: number;
+    params: Record<string, unknown>;
+    createdBy: string | null;
+    createdAt: number;
+    startedAt: number | null;
+    finishedAt: number | null;
+  };
+  items: Array<{
+    id: string;
+    cfZoneId: string;
+    zoneName: string;
+    target: string;
+    status: BulkItemStatus;
+    before: unknown;
+    after: unknown;
+    error: string | null;
+    snapshotId: string | null;
+    updatedAt: number;
+  }>;
+}
+
+export const tweaksApi = {
+  list: (zoneId: string, signal?: AbortSignal) => api<TweaksResponse>(zonePath(zoneId, '/tweaks'), { signal }),
+  apply: (zoneId: string, tweakId: string, input: { value?: TweakValue; force?: boolean } = {}) =>
+    api<ApplyTweakResult>(endpoint(zonePath(zoneId, '/tweaks'), tweakId) + '/apply', { method: 'POST', body: input }),
+};
+
+export const blueprintsApi = {
+  list: (signal?: AbortSignal) => api<{ blueprints: Blueprint[] }>('/blueprints', { signal }),
+  get: (id: string, signal?: AbortSignal) => api<{ blueprint: Blueprint }>(endpoint('/blueprints', id), { signal }),
+  create: (input: { name: string; description?: string; items: Array<{ target: string; value: BlueprintValue }> }) =>
+    api<{ blueprint: Blueprint }>('/blueprints', { method: 'POST', body: input }),
+  remove: (id: string) => api<{ ok: true }>(endpoint('/blueprints', id), { method: 'DELETE' }),
+  dryRun: (id: string, zoneIds: string[]) =>
+    api<BlueprintDryRun>(endpoint('/blueprints', id) + '/dry-run', { method: 'POST', body: { zoneIds } }),
+  apply: (id: string, zoneIds: string[]) =>
+    api<{ jobId: string; status: 'queued' }>(endpoint('/blueprints', id) + '/apply', { method: 'POST', body: { zoneIds } }),
+  job: (jobId: string, signal?: AbortSignal) => api<BulkJob>(endpoint('/bulk-jobs', jobId), { signal }),
+};
+
+// ---------------------------------------------------------------------------------------
+// Snapshots — /api/zones/:zoneId/snapshots, /api/snapshots/:id
+// ---------------------------------------------------------------------------------------
+
+export interface Snapshot {
+  id: string;
+  cfZoneId: string;
+  resourceType: string;
+  resourceKey: string | null;
+  summary: string;
+  triggerAuditId: string | null;
+  createdBy: string | null;
+  createdAt: number;
+  state?: unknown;
+}
+export interface DiffEntry {
+  path: string;
+  kind: 'added' | 'removed' | 'changed';
+  before: unknown;
+  after: unknown;
+}
+export interface SnapshotDiff {
+  snapshot: Snapshot;
+  against: { type: 'current' } | { type: 'snapshot'; id: string; createdAt: number };
+  changes: DiffEntry[];
+}
+export interface RollbackResult {
+  rolledBackTo: string;
+  changed: boolean;
+  newSnapshotId: string | null;
+  details: unknown;
+}
+
+export const snapshotsApi = {
+  list: (zoneId: string, limit = 100, signal?: AbortSignal) =>
+    api<{ zone: { cfZoneId: string; name: string }; snapshots: Snapshot[] }>(zonePath(zoneId, '/snapshots') + qs({ limit }), { signal }),
+  get: (id: string, signal?: AbortSignal) => api<{ snapshot: Snapshot }>(endpoint('/snapshots', id), { signal }),
+  diff: (id: string, against = 'current', signal?: AbortSignal) =>
+    api<SnapshotDiff>(endpoint('/snapshots', id) + '/diff' + qs({ against }), { signal }),
+  rollback: (id: string) => api<RollbackResult>(endpoint('/snapshots', id) + '/rollback', { method: 'POST' }),
+};
+
+// ---------------------------------------------------------------------------------------
+// OpenAPI engine — /api/openapi
+// ---------------------------------------------------------------------------------------
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export interface OpenApiMeta {
+  source: string;
+  schemaCommitSha: string | null;
+  syncedAt: number | null;
+  operationCount: number;
+  schemaUrl: string;
+  tags: Array<{ tag: string; count: number }>;
+}
+export interface OperationSummary {
+  operationId: string;
+  method: string;
+  path: string;
+  tag: string;
+  summary: string;
+  riskLevel: RiskLevel;
+}
+export interface OpenApiParameter {
+  name: string;
+  in: 'path' | 'query' | 'header' | 'cookie';
+  required?: boolean;
+  description?: string;
+  schema?: unknown;
+}
+export interface OperationDetail extends OperationSummary {
+  description: string;
+  parameters: OpenApiParameter[];
+  requestBody: unknown;
+  permissions: string[];
+  requiredCapability: Capability;
+}
+export interface OpenApiSearch {
+  query: string | null;
+  tag: string | null;
+  method: string | null;
+  total: number;
+  results: OperationSummary[];
+}
+export interface OpenApiExecuteInput {
+  operationId: string;
+  params?: { path?: Record<string, string | number | boolean>; query?: Record<string, string | number | boolean> };
+  zoneId?: string;
+  accountId?: string;
+  credentialId?: string;
+  body?: unknown;
+  reason?: string;
+}
+interface ExecuteBase {
+  operation: { operationId: string; method: string; path: string; riskLevel: RiskLevel };
+  request: { method: string; path: string; query: Record<string, string | number | boolean> | null };
+  curl: string;
+  status: number;
+  snapshotId: string | null;
+  snapshotError: string | null;
+  durationMs: number;
+}
+export type OpenApiExecuteResult =
+  | (ExecuteBase & { ok: true; result: unknown; resultInfo: unknown; messages: unknown })
+  | (ExecuteBase & { ok: false; errors: Array<{ code: number; message: string }> });
+
+export const openapiApi = {
+  meta: (signal?: AbortSignal) => api<OpenApiMeta>('/openapi/meta', { signal }),
+  search: (params: { q?: string; tag?: string; method?: string; limit?: number; offset?: number }, signal?: AbortSignal) =>
+    api<OpenApiSearch>('/openapi/search' + qs(params), { signal }),
+  operation: (operationId: string, signal?: AbortSignal) =>
+    api<{ operation: OperationDetail }>(endpoint('/openapi/operations', operationId), { signal }),
+  sync: () => api<{ operationCount: number; schemaCommitSha: string | null; durationMs: number; meta: OpenApiMeta }>(
+    '/openapi/sync', { method: 'POST' },
+  ),
+  execute: (input: OpenApiExecuteInput) => api<OpenApiExecuteResult>('/openapi/execute', { method: 'POST', body: input }),
+};
+
+// ---------------------------------------------------------------------------------------
+// MCP tokens, approvals & notifications
+// ---------------------------------------------------------------------------------------
+
+export interface McpGrant {
+  scopeType: ScopeType;
+  scopeId: string | null;
+  capabilities: Capability[];
+}
+export interface McpToken {
+  id: string;
+  name: string;
+  userId: string;
+  tokenPrefix: string;
+  maxRiskLevel: RiskLevel;
+  allowRawOpenapi: boolean;
+  expiresAt: number | null;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+  createdAt: number;
+  grants: McpGrant[];
+  autoApproveL1: boolean;
+}
+export interface CreateMcpTokenInput {
+  name: string;
+  maxRiskLevel?: RiskLevel;
+  scopes?: Array<{ scopeType: 'global'; scopeId?: null } | { scopeType: 'account' | 'zone'; scopeId: string }>;
+  capabilities?: Capability[];
+  allowRawOpenapi?: boolean;
+  autoApproveL1?: boolean;
+  expiresAt?: string | null;
+}
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'executed' | 'failed';
+export interface Approval {
+  id: string;
+  mcpTokenId: string | null;
+  requesterUserId: string | null;
+  cfCredentialId: string | null;
+  cfAccountId: string;
+  cfZoneId: string | null;
+  actionType: string;
+  riskLevel: RiskLevel;
+  reason: string;
+  status: ApprovalStatus;
+  decidedBy: string | null;
+  decidedVia: string | null;
+  decidedAt: number | null;
+  expiresAt: number;
+  createdAt: number;
+  dryRunDiff: unknown;
+  executionResult: unknown;
+}
+export const CHANNEL_TYPES = ['webhook', 'telegram', 'slack', 'discord', 'feishu'] as const;
+export type ChannelType = (typeof CHANNEL_TYPES)[number];
+export const IM_PLATFORMS = ['telegram', 'feishu'] as const;
+export type ImPlatform = (typeof IM_PLATFORMS)[number];
+export const APPROVAL_EVENT = 'approval.pending';
+export interface NotificationChannel {
+  id: string;
+  name: string;
+  type: ChannelType;
+  enabled: boolean;
+  events: string[];
+  createdAt: number;
+}
+export interface ChannelInput {
+  name: string;
+  type: ChannelType;
+  enabled?: boolean;
+  events?: Array<typeof APPROVAL_EVENT>;
+  config: Record<string, unknown>;
+}
+export interface ImBinding {
+  id: string;
+  userId: string;
+  platform: ImPlatform;
+  externalUserId: string;
+  displayLabel: string | null;
+  createdAt: number;
+}
+export interface InAppNotification {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: number | null;
+  createdAt: number;
+}
+
+export const mcpApi = {
+  tokens: (signal?: AbortSignal) => api<{ tokens: McpToken[] }>('/mcp/tokens', { signal }),
+  createToken: (input: CreateMcpTokenInput) => api<McpToken & { token: string }>('/mcp/tokens', { method: 'POST', body: input }),
+  revokeToken: (id: string) => api(endpoint('/mcp/tokens', id), { method: 'DELETE' }),
+  approvals: (params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
+    api<{ approvals: Approval[] }>('/approvals' + qs(params), { signal }),
+  approval: (id: string, signal?: AbortSignal) => api<Approval>(endpoint('/approvals', id), { signal }),
+  approve: (id: string) => api<Approval>(endpoint('/approvals', id) + '/approve', { method: 'POST' }),
+  reject: (id: string) => api<Approval>(endpoint('/approvals', id) + '/reject', { method: 'POST' }),
+};
+
+export const notificationsApi = {
+  channels: (signal?: AbortSignal) => api<{ channels: NotificationChannel[] }>('/notifications/channels', { signal }),
+  createChannel: (input: ChannelInput) =>
+    api<NotificationChannel>('/notifications/channels', { method: 'POST', body: input }),
+  updateChannel: (id: string, patch: Partial<Omit<ChannelInput, 'type'>>) =>
+    api<NotificationChannel>(endpoint('/notifications/channels', id), { method: 'PATCH', body: patch }),
+  removeChannel: (id: string) => api(endpoint('/notifications/channels', id), { method: 'DELETE' }),
+  testChannel: (id: string) => api<{ ok: true }>(endpoint('/notifications/channels', id) + '/test', { method: 'POST' }),
+  bindings: (signal?: AbortSignal) => api<{ bindings: ImBinding[] }>('/notifications/im-bindings', { signal }),
+  createBinding: (input: { userId: string; platform: ImPlatform; externalUserId: string; displayLabel?: string | null }) =>
+    api<ImBinding>('/notifications/im-bindings', { method: 'POST', body: input }),
+  removeBinding: (id: string) => api(endpoint('/notifications/im-bindings', id), { method: 'DELETE' }),
+  inbox: (params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
+    api<{ notifications: InAppNotification[] }>('/notifications/inbox' + qs(params), { signal }),
+  markRead: (id: string) => api(endpoint('/notifications/inbox', id) + '/read', { method: 'POST' }),
+};
+
+export const approvalsQuery = queryOptions({
+  queryKey: ['approvals', 'list'],
+  queryFn: ({ signal }) => mcpApi.approvals({ limit: 100 }, signal),
+  refetchInterval: 30_000,
+});
+
+export const inboxQuery = queryOptions({
+  queryKey: ['notifications', 'inbox'],
+  queryFn: ({ signal }) => notificationsApi.inbox({ limit: 100 }, signal),
+  refetchInterval: 30_000,
+});
+
+/** Cloudflare zone id → cached zone row lookup (zone list is keyed by internal id). */
+export function findZoneByCfId(zones: Zone[] | undefined, cfZoneId: string) {
+  return zones?.find((zone) => zone.cfZoneId === cfZoneId);
 }

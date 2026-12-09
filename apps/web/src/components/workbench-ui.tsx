@@ -1,0 +1,221 @@
+import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
+import { Button } from '@cloudflare/kumo/components/button';
+import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { Availability, BulkItemStatus, BulkJobStatus, DiffEntry, PlanId, RiskLevel } from '../lib/api';
+
+/** A titled bordered section used across workbench tabs. */
+export function Panel({ title, description, actions, children, className = '' }: {
+  title?: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return <section className={'panel overflow-hidden ' + className}>
+    {(title || actions) && <div className="flex flex-wrap items-start justify-between gap-3 border-b border-kumo-line p-3 sm:px-4">
+      <div className="min-w-0">
+        {title && <h2 className="text-base font-semibold">{title}</h2>}
+        {description && <p className="mt-0.5 text-sm text-kumo-subtle">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>}
+    {children}
+  </section>;
+}
+
+/** Label + description on the left, control on the right. */
+export function SettingRow({ label, description, children, warning }: {
+  label: ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+  warning?: ReactNode;
+}) {
+  return <div className="setting-row flex flex-wrap items-center justify-between gap-3 border-b border-kumo-line px-3 last:border-b-0 sm:px-4">
+    <div className="min-w-0 flex-1 basis-64">
+      <div className="text-sm font-medium">{label}</div>
+      {description && <div className="mt-0.5 text-xs text-kumo-subtle">{description}</div>}
+      {warning && <div className="mt-1 text-xs font-medium text-kumo-danger">{warning}</div>}
+    </div>
+    <div className="flex flex-wrap items-center gap-2">{children}</div>
+  </div>;
+}
+
+export function SuccessNote({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return <p role="status" className="text-sm text-kumo-success">{children}</p>;
+}
+
+/** Compact human-readable rendering of an arbitrary JSON value. */
+export function formatValue(value: unknown): string {
+  if (value === undefined) return '—';
+  if (value === null) return 'null';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return JSON.stringify(value);
+}
+
+export function JsonView({ value, className = '' }: { value: unknown; className?: string }) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  return <pre className={'code-block max-h-[28rem] overflow-auto ' + className}>{text ?? 'undefined'}</pre>;
+}
+
+export function useCopy() {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const timer = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  async function copy(text: string) {
+    setFailed(false);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+      setFailed(true);
+    }
+  }
+  return { copy, copied, failed };
+}
+
+export function CopyButton({ text, label, size = 'sm' }: { text: string; label?: string; size?: 'xs' | 'sm' | 'base' }) {
+  const { t } = useTranslation();
+  const { copy, copied, failed } = useCopy();
+  return <Button size={size} icon={copied ? CheckIcon : CopyIcon} onClick={() => void copy(text)}
+    aria-live="polite" title={failed ? t('copyFailed') : undefined}>
+    {copied ? t('copied') : failed ? t('copyFailed') : label ?? t('copy')}
+  </Button>;
+}
+
+export function downloadText(filename: string, content: string, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([content], { type: type + ';charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const riskVariants: Record<RiskLevel, BadgeVariant> = { L0: 'success', L1: 'warning', L2: 'error' };
+export function RiskBadge({ level }: { level: RiskLevel }) {
+  const { t } = useTranslation();
+  return <Badge variant={riskVariants[level]}>{level} · {t('risk' + level)}</Badge>;
+}
+
+const availabilityVariants: Record<Availability, BadgeVariant> = {
+  available: 'success', api_only: 'info', pro_required: 'purple', enterprise_required: 'orange',
+};
+export function AvailabilityBadge({ value }: { value: Availability }) {
+  const { t } = useTranslation();
+  return <Badge variant={availabilityVariants[value]}>{t('avail_' + value)}</Badge>;
+}
+
+const planVariants: Record<string, BadgeVariant> = { free: 'neutral', pro: 'blue', business: 'purple', enterprise: 'orange' };
+export function PlanBadge({ id, name }: { id: string; name?: string }) {
+  const { t } = useTranslation();
+  const plan = /\b(free|pro|business|enterprise)\b/i.exec(id + ' ' + (name ?? ''))?.[1]?.toLowerCase() as PlanId | undefined;
+  return <Badge variant={plan ? planVariants[plan] : 'neutral'}>{plan ? t(plan) : name || id}</Badge>;
+}
+
+const jobVariants: Record<string, BadgeVariant> = {
+  queued: 'secondary', running: 'info', pending: 'secondary', completed: 'success', ok: 'success',
+  unchanged: 'secondary', completed_with_errors: 'warning', skipped: 'warning', failed: 'error',
+  approved: 'info', executed: 'success', rejected: 'error', expired: 'secondary',
+  change: 'info', skip: 'warning', error: 'error',
+};
+export function JobStatusBadge({ value }: { value: BulkJobStatus | BulkItemStatus | string }) {
+  const { t } = useTranslation();
+  return <Badge variant={jobVariants[value] ?? 'secondary'}>{t('st_' + value, { defaultValue: value })}</Badge>;
+}
+
+const diffStyles: Record<DiffEntry['kind'], string> = {
+  added: 'diff-added', removed: 'diff-removed', changed: 'diff-modified',
+};
+
+/** Path-level JSON diff (snapshot diff / approval dry-run). */
+export function DiffList({ changes }: { changes: DiffEntry[] }) {
+  const { t } = useTranslation();
+  if (!changes.length) return <p className="p-3 text-sm text-kumo-subtle">{t('noDifferences')}</p>;
+  return <div className="overflow-x-auto">
+    <table className="diff-table w-full text-sm">
+      <thead>
+        <tr><th>{t('diffPath')}</th><th>{t('diffKind')}</th><th>{t('before')}</th><th>{t('after')}</th></tr>
+      </thead>
+      <tbody>
+        {changes.map((change, index) => <tr key={change.path + index} className={diffStyles[change.kind]}>
+          <td><code className="break-all">{change.path || '/'}</code></td>
+          <td className="whitespace-nowrap">{t('diff_' + change.kind)}</td>
+          <td><code className="break-all">{formatValue(change.before)}</code></td>
+          <td><code className="break-all">{formatValue(change.after)}</code></td>
+        </tr>)}
+      </tbody>
+    </table>
+  </div>;
+}
+
+function isDiffEntries(value: unknown): value is DiffEntry[] {
+  return Array.isArray(value) && value.every((entry) =>
+    entry && typeof entry === 'object' && 'path' in entry && 'kind' in entry);
+}
+
+/** Renders an approval / operation dry-run payload: a diff table when it is one, JSON otherwise. */
+export function DryRunView({ value }: { value: unknown }) {
+  if (isDiffEntries(value)) return <DiffList changes={value} />;
+  if (value && typeof value === 'object' && 'changes' in value && isDiffEntries((value as { changes: unknown }).changes)) {
+    const { changes, ...rest } = value as { changes: DiffEntry[] };
+    return <div className="grid gap-2">
+      <DiffList changes={changes} />
+      {Object.keys(rest).length > 0 && <JsonView value={rest} />}
+    </div>;
+  }
+  return <JsonView value={value} />;
+}
+
+/** Simple segmented control built on native radio semantics. */
+export function Segmented<T extends string>({ value, options, onChange, label }: {
+  value: T;
+  options: ReadonlyArray<{ value: T; label: ReactNode }>;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  return <div role="radiogroup" aria-label={label} className="segmented">
+    {options.map((option) => <button
+      key={option.value} type="button" role="radio" aria-checked={value === option.value}
+      onClick={() => onChange(option.value)}
+    >{option.label}</button>)}
+  </div>;
+}
+
+export function MethodBadge({ method }: { method: string }) {
+  const m = method.toUpperCase();
+  const variant: BadgeVariant = m === 'GET' ? 'success' : m === 'DELETE' ? 'error' : m === 'POST' ? 'info' : 'warning';
+  return <Badge variant={variant} className="font-mono">{m}</Badge>;
+}
+
+export function compactNumber(value: number, locale?: string) {
+  return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+}
+
+export function formatBytes(bytes: number, locale?: string) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value) + ' ' + units[unit];
+}
+
+export function ttlLabel(ttl: number, auto: string) {
+  if (ttl === 1) return auto;
+  if (ttl % 86400 === 0) return `${ttl / 86400}d`;
+  if (ttl % 3600 === 0) return `${ttl / 3600}h`;
+  if (ttl % 60 === 0) return `${ttl / 60}m`;
+  return `${ttl}s`;
+}
