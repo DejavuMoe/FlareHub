@@ -17,6 +17,7 @@ import { CloudflareApiError } from './cloudflare/client';
 import { RateLimitExceededError } from './cloudflare/rate-limiter';
 import { ApiError } from './lib/errors';
 import type { AppEnv } from './lib/http';
+import { mountMcp } from './mcp/mount';
 
 const startedAt = Date.now();
 
@@ -87,6 +88,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/openapi', openapiRoutes)
     .route('/api/snapshots', snapshotRoutes);
 
+  mountMcp(app);
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
   app.get('*', (c) => {

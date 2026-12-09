@@ -3,7 +3,7 @@ dist/
 build/
 .turbo/
 .vite/
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm
