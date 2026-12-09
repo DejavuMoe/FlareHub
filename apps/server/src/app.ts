@@ -15,7 +15,8 @@ import { rulesetRoutes } from './routes/rulesets';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { openapiRoutes } from './routes/openapi';
-import { devPlatformAccountRoutes, zoneWorkerRoutes } from './routes/dev-platform';
+import { computeAccountRoutes, zoneWorkerRoutes } from './routes/compute';
+import { devPlatformAccountRoutes } from './routes/dev-platform';
 import { zoneLifecycleRoutes } from './routes/zone-lifecycle';
 import { networkAccountRoutes, zoneEmailRoutingRoutes } from './routes/network';
 import { CloudflareApiError } from './cloudflare/client';
@@ -92,6 +93,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/workers', zoneWorkerRoutes)
     .route('/api/zones/:zoneId/email-routing', zoneEmailRoutingRoutes)
     // V2 Developer Platform & Network (account scoped)
+    .route('/api/accounts/:accountId', computeAccountRoutes)
     .route('/api/accounts/:accountId', devPlatformAccountRoutes)
     .route('/api/accounts/:accountId', networkAccountRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots

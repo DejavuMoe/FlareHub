@@ -169,7 +169,7 @@ export function redactBinding(raw: unknown): SafeBinding {
 }
 
 /** Pages env vars: `{ NAME: { type, value } }` → names/types with secret values withheld. */
-function redactEnvVars(raw: unknown): Array<{ name: string; type: string; value?: string; redacted?: true }> {
+export function redactEnvVars(raw: unknown): Array<{ name: string; type: string; value?: string; redacted?: true }> {
   if (!raw || typeof raw !== 'object') return [];
   return Object.entries(raw as Record<string, unknown>).map(([name, v]) => {
     const entry = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
@@ -179,11 +179,11 @@ function redactEnvVars(raw: unknown): Array<{ name: string; type: string; value?
   });
 }
 
-function str(v: unknown): string | null {
+export function str(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
 }
 
-function pageInfo(info: CfResultInfo | undefined) {
+export function pageInfo(info: CfResultInfo | undefined) {
   return info
     ? {
         page: info.page ?? null,
@@ -209,7 +209,7 @@ export function setDevPlatformFetch(impl?: FetchLike): void {
   rawFetch = impl ?? ((input, init) => fetch(input, init));
 }
 
-interface RawRequest {
+export interface RawRequest {
   method: string;
   query?: Record<string, string | number | undefined>;
   body?: BodyInit;
@@ -220,7 +220,7 @@ interface RawRequest {
  * Authenticated raw Cloudflare call with the same guarantees as `cfFetch`: rate limiting,
  * strict API URL check, no redirects and sanitized errors.
  */
-async function cfRaw(ctx: AccountContext, path: string, req: RawRequest): Promise<Response> {
+export async function cfRaw(ctx: AccountContext, path: string, req: RawRequest): Promise<Response> {
   const key = rateLimitKeyFor(ctx.auth);
   cfRateLimiter.consume(key, ctx.priority);
   const url = new URL(`${CF_API_BASE}${path}`);
@@ -266,7 +266,7 @@ async function cfRaw(ctx: AccountContext, path: string, req: RawRequest): Promis
 }
 
 /** Reads at most `limit` bytes of a body; reports whether more bytes were available. */
-async function readCapped(res: Response, limit: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+export async function readCapped(res: Response, limit: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
   if (!res.body) return { bytes: new Uint8Array(0), truncated: false };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -334,140 +334,7 @@ export async function auditedWrite<T>(
   }
 }
 
-// =======================================================================================
-// Workers
-// =======================================================================================
-
-export async function listWorkers(ctx: AccountContext) {
-  const res = await cfFetch<unknown[]>(ctx.auth, accountPath(ctx, '/workers/scripts'), { priority: ctx.priority });
-  const scripts = (Array.isArray(res.result) ? res.result : []).map((raw) => {
-    const s = (raw ?? {}) as Record<string, unknown>;
-    return {
-      id: str(s.id) ?? '',
-      etag: str(s.etag),
-      createdOn: str(s.created_on),
-      modifiedOn: str(s.modified_on),
-      usageModel: str(s.usage_model),
-      handlers: Array.isArray(s.handlers) ? s.handlers.filter((h) => typeof h === 'string') : [],
-      compatibilityDate: str(s.compatibility_date),
-      compatibilityFlags: Array.isArray(s.compatibility_flags) ? s.compatibility_flags : [],
-      logpush: typeof s.logpush === 'boolean' ? s.logpush : null,
-      placementMode: str(s.placement_mode) ?? str((s.placement as Record<string, unknown> | undefined)?.mode),
-      hasAssets: typeof s.has_assets === 'boolean' ? s.has_assets : null,
-    };
-  });
-  return { scripts };
-}
-
-export async function getWorkerSettings(ctx: AccountContext, scriptName: string) {
-  const res = await cfFetch<Record<string, unknown>>(
-    ctx.auth,
-    accountPath(ctx, `/workers/scripts/${seg('scriptName', scriptName)}/settings`),
-    { priority: ctx.priority }
-  );
-  const s = res.result ?? {};
-  const bindings = (Array.isArray(s.bindings) ? s.bindings : []).map(redactBinding);
-  return {
-    scriptName,
-    bindings,
-    vars: bindings
-      .filter((b) => b.type === 'plain_text' || b.type === 'json')
-      .map((b) => ({ name: b.name, type: b.type, value: b.type === 'json' ? b.json : b.text })),
-    secrets: bindings.filter((b) => b.redacted).map((b) => ({ name: b.name, type: b.type })),
-    compatibilityDate: str(s.compatibility_date),
-    compatibilityFlags: Array.isArray(s.compatibility_flags) ? s.compatibility_flags : [],
-    usageModel: str(s.usage_model),
-    logpush: typeof s.logpush === 'boolean' ? s.logpush : null,
-    placement: stripSensitive(s.placement ?? null),
-    tailConsumers: stripSensitive(s.tail_consumers ?? []),
-    observability: stripSensitive(s.observability ?? null),
-    limits: stripSensitive(s.limits ?? null),
-  };
-}
-
-export async function listWorkerRoutes(auth: CfAuth, cfZoneId: string) {
-  const res = await cfFetch<unknown[]>(auth, `/zones/${encodeURIComponent(cfZoneId)}/workers/routes`);
-  const routes = (Array.isArray(res.result) ? res.result : []).map((raw) => {
-    const r = (raw ?? {}) as Record<string, unknown>;
-    return { id: str(r.id) ?? '', pattern: str(r.pattern) ?? '', script: str(r.script) };
-  });
-  return { routes };
-}
-
-// =======================================================================================
-// Pages
-// =======================================================================================
-
-export async function listPagesProjects(ctx: AccountContext, page: number, perPage: number) {
-  const res = await cfFetch<unknown[]>(ctx.auth, accountPath(ctx, '/pages/projects'), {
-    priority: ctx.priority,
-    query: { page, per_page: perPage },
-  });
-  const projects = (Array.isArray(res.result) ? res.result : []).map((raw) => {
-    const p = (raw ?? {}) as Record<string, any>;
-    const source = p.source && typeof p.source === 'object' ? p.source : null;
-    const configs = p.deployment_configs ?? {};
-    return {
-      id: str(p.id) ?? '',
-      name: str(p.name) ?? '',
-      subdomain: str(p.subdomain),
-      domains: Array.isArray(p.domains) ? p.domains.filter((d: unknown) => typeof d === 'string') : [],
-      productionBranch: str(p.production_branch),
-      createdOn: str(p.created_on),
-      source: source
-        ? {
-            type: str(source.type),
-            owner: str(source.config?.owner),
-            repoName: str(source.config?.repo_name),
-            productionBranch: str(source.config?.production_branch),
-          }
-        : null,
-      latestDeployment: p.latest_deployment ? summarizeDeployment(p.latest_deployment) : null,
-      envVars: {
-        production: redactEnvVars(configs.production?.env_vars),
-        preview: redactEnvVars(configs.preview?.env_vars),
-      },
-    };
-  });
-  return { projects, resultInfo: pageInfo(res.result_info) };
-}
-
-function summarizeDeployment(raw: unknown) {
-  const d = (raw ?? {}) as Record<string, any>;
-  const trigger = d.deployment_trigger ?? {};
-  return {
-    id: str(d.id) ?? '',
-    shortId: str(d.short_id),
-    environment: str(d.environment),
-    url: str(d.url),
-    createdOn: str(d.created_on),
-    modifiedOn: str(d.modified_on),
-    aliases: Array.isArray(d.aliases) ? d.aliases.filter((a: unknown) => typeof a === 'string') : [],
-    isSkipped: typeof d.is_skipped === 'boolean' ? d.is_skipped : null,
-    latestStage: d.latest_stage
-      ? { name: str(d.latest_stage.name), status: str(d.latest_stage.status), endedOn: str(d.latest_stage.ended_on) }
-      : null,
-    trigger: {
-      type: str(trigger.type),
-      branch: str(trigger.metadata?.branch),
-      commitHash: str(trigger.metadata?.commit_hash),
-      commitMessage: str(trigger.metadata?.commit_message),
-    },
-  };
-}
-
-export async function listPagesDeployments(ctx: AccountContext, projectName: string, page: number, perPage: number) {
-  const res = await cfFetch<unknown[]>(
-    ctx.auth,
-    accountPath(ctx, `/pages/projects/${seg('projectName', projectName)}/deployments`),
-    { priority: ctx.priority, query: { page, per_page: perPage } }
-  );
-  return {
-    projectName,
-    deployments: (Array.isArray(res.result) ? res.result : []).map(summarizeDeployment),
-    resultInfo: pageInfo(res.result_info),
-  };
-}
+// Workers and Pages live in ./compute.
 
 // =======================================================================================
 // KV
