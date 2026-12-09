@@ -222,7 +222,8 @@ function Rollout({ blueprint, canApply, labels, onJob }: {
     actions={<span className="text-sm text-kumo-subtle tabular-nums">{t('bp_zonesSelected', { count: zoneIds.size })}</span>}>
     <div className="grid gap-4 p-4">
       <SearchField value={filter} onChange={setFilter} placeholder={t('bp_filterZones')} className="w-full sm:w-72" />
-      {zones.isPending ? <SkeletonBlock className="h-40" /> : zones.isError ? <ErrorNotice error={zones.error} /> : <div className="grid max-h-72 gap-4 overflow-y-auto pr-1">
+      {zones.isPending ? <SkeletonBlock className="h-40" /> : zones.isError ? <ErrorNotice error={zones.error} /> : <div className="-mx-1.5 grid max-h-72 gap-4 overflow-y-auto px-1.5 py-1">
+        {/* The inset keeps checkbox borders and focus rings inside the scroll container instead of clipped by it. */}
         {grouped.map(([account, accountZones]) => {
           const ids = accountZones.map((zone) => zone.id);
           const all = ids.every((id) => zoneIds.has(id));
@@ -239,8 +240,10 @@ function Rollout({ blueprint, canApply, labels, onJob }: {
       </div>}
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
         {canApply && !dryRun.data && zoneIds.size > 0 && <span className="mr-auto text-xs text-kumo-subtle">{t('bp_previewFirst')}</span>}
-        <Button icon={EyeIcon} disabled={!zoneIds.size} loading={dryRun.isPending} onClick={() => dryRun.mutate()}>{t('bp_preview')}</Button>
+        <Button icon={EyeIcon} disabled={!zoneIds.size} loading={dryRun.isPending}
+          data-tip={zoneIds.size ? undefined : t('bp_selectZonesFirst')} onClick={() => dryRun.mutate()}>{t('bp_preview')}</Button>
         {canApply && <Button variant="primary" icon={PlayIcon} disabled={!zoneIds.size || !dryRun.data}
+          data-tip={!zoneIds.size ? t('bp_selectZonesFirst') : !dryRun.data ? t('bp_previewFirst') : undefined}
           onClick={() => { apply.reset(); setConfirm(true); }}>{t('bp_run')}</Button>}
       </div>
       <ErrorNotice error={dryRun.error} />
@@ -339,11 +342,11 @@ export function BlueprintsPage() {
   </>;
 
   return <>
-    <PageHeader title={t('nav_blueprints')} description={t('bp_description')} actions={createActions} />
+    <PageHeader title={t('nav_blueprints')} description={t('bp_description')} primaryAction={createActions} />
     {list.isPending ? <SplitView list={<SkeletonBlock className="h-64" />}><SkeletonBlock className="h-80" /></SplitView>
       : list.isError ? <ErrorNotice error={list.error} retry={() => void list.refetch()} />
         : !blueprints.length ? <div className="panel">
-          <EmptyState icon={StackIcon} title={t('bp_emptyTitle')} description={t('bp_emptyBody')} action={createActions} />
+          <EmptyState primary icon={StackIcon} title={t('bp_emptyTitle')} description={t('bp_emptyBody')} action={createActions} />
         </div>
           : <SplitView list={<div className="panel overflow-hidden">
             <div className="border-b border-kumo-hairline p-2.5">

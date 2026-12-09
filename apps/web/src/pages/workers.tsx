@@ -161,7 +161,7 @@ function WorkersList({ accountId, query, onQuery, onOpen, creating, onCreate, on
       </Toolbar>
       {workers.isPending ? <SkeletonRows rows={6} columns={5} />
         : workers.isError ? <PanelError error={workers.error} retry={() => void workers.refetch()} />
-          : !all.length ? <EmptyState icon={RocketLaunchIcon} title={t('cmp_noWorkers')} description={t('cmp_noWorkersHint')}
+          : !all.length ? <EmptyState primary icon={RocketLaunchIcon} title={t('cmp_noWorkers')} description={t('cmp_noWorkersHint')}
             action={canWrite && <Button variant="primary" icon={PlusIcon} onClick={onCreate}>{t('cmp_createWorker')}</Button>} />
             : <FixedTable label={t('nav_workers')} columns={columns} empty={list.length ? undefined : t('cmp_noMatches')}>
               {list.map(row)}

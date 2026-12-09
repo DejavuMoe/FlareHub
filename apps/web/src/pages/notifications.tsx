@@ -68,9 +68,9 @@ function Inbox() {
               </div>
               <p className="mt-1 line-clamp-2 text-xs whitespace-pre-line text-kumo-subtle">{item.body}</p>
             </div>
-            <div className="flex w-36 shrink-0 items-start justify-end gap-1 text-xs text-kumo-subtle">
-              <span className="pt-1.5"><DateValue value={item.createdAt} /></span>
-              <Button size="xs" variant="ghost" shape="square" icon={CheckIcon} aria-label={t('markRead')} title={t('markRead')}
+            <div className="flex shrink-0 items-center justify-end gap-1 self-start text-xs whitespace-nowrap text-kumo-subtle">
+              <DateValue value={item.createdAt} />
+              <Button size="sm" variant="ghost" shape="square" icon={CheckIcon} aria-label={t('markRead')}
                 className={item.readAt ? 'invisible' : ''} onClick={() => markRead.mutate([item.id])} />
             </div>
           </li>)}

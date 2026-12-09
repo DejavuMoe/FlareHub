@@ -179,8 +179,8 @@ export const zhCNV2 = {
   driftDetection: "配置漂移检测",
   tab_terraform: "Terraform",
 
-  noAccounts: "没有可用的 Cloudflare 账户，请先添加凭据。",
-  noZonesAvailable: "没有可用的站点，请先添加并同步凭据。",
+  noAccounts: "没有可用的 Cloudflare 账户，请先添加凭证。",
+  noZonesAvailable: "没有可用的站点，请先添加并同步凭证。",
   filter: "筛选",
   settings: "设置",
   details: "详情",

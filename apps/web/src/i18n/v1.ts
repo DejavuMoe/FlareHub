@@ -494,7 +494,7 @@ export const enV1 = {
 };
 
 export const zhCNV1 = {
-  reverseSearch: "跨账号 DNS 反查",
+  reverseSearch: "跨账户 DNS 反查",
   blueprints: "批量模板",
   notifications: "通知中心",
   pendingApprovals: "{{count}} 个待审批",
@@ -787,7 +787,7 @@ export const zhCNV1 = {
   rolledBack: "已回滚",
   rollbackNoChange: "实时状态已与该快照一致。",
 
-  reverseSearchDescription: "在所有已授权的账号与域名中查找 IP、CNAME 目标或 TXT 值，并一键批量替换。",
+  reverseSearchDescription: "在所有已授权的账户与域名中查找 IP、CNAME 目标或 TXT 值，并一键批量替换。",
   searchValue: "要查找的值",
   matchMode: "匹配方式",
   match_contains: "包含",
@@ -849,10 +849,10 @@ export const zhCNV1 = {
   riskyMethodWarning: "{{method}} 会修改资源，系统会尽可能在写入前保存快照。",
   zoneQuickPick: "域名",
   chooseZone: "选择域名…",
-  accountQuickPick: "账号",
-  chooseAccount: "选择账号…",
+  accountQuickPick: "账户",
+  chooseAccount: "选择账户…",
   credential: "凭证",
-  credentialAuto: "自动（使用域名/账号所属凭证）",
+  credentialAuto: "自动（使用域名/账户所属凭证）",
   pathParams: "路径参数",
   queryParams: "查询参数",
   requestBody: "请求体（JSON）",
@@ -904,7 +904,7 @@ export const zhCNV1 = {
   appr_all: "全部",
   autoRefresh30: "每 30 秒自动刷新",
   approvalsEmpty: "当前视图没有审批单。",
-  accountWide: "账号级",
+  accountWide: "账户级",
   aiReason: "AI 操作理由",
   showDryRun: "显示 Dry-Run 差异",
   hideDryRun: "隐藏 Dry-Run 差异",

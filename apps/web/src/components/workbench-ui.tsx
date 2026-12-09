@@ -173,7 +173,31 @@ function isDiffEntries(value: unknown): value is DiffEntry[] {
     entry && typeof entry === 'object' && 'path' in entry && 'kind' in entry);
 }
 
-/** Renders an approval / operation dry-run payload: a diff table when it is one, JSON otherwise. */
+type RequestPreview = { method: string; path: string; before?: unknown; after?: unknown; query?: unknown };
+
+function isRequestPreview(value: unknown): value is RequestPreview {
+  return Boolean(value) && typeof value === 'object' && typeof (value as RequestPreview).method === 'string' && typeof (value as RequestPreview).path === 'string';
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** Field-level changes of a request body against the current state (everything is "added" when there is none). */
+function requestChanges(before: unknown, after: unknown): DiffEntry[] | null {
+  if (!isRecord(after)) return null;
+  const previous = isRecord(before) ? before : {};
+  const changes: DiffEntry[] = [];
+  for (const key of new Set([...Object.keys(previous), ...Object.keys(after)])) {
+    const had = key in previous, has = key in after;
+    if (had && has && JSON.stringify(previous[key]) === JSON.stringify(after[key])) continue;
+    changes.push({ path: key, kind: !had ? 'added' : !has ? 'removed' : 'changed', before: previous[key], after: after[key] } as DiffEntry);
+  }
+  return changes;
+}
+
+/**
+ * Renders an approval / operation dry-run payload so the reviewer reads what will change, not JSON: a diff
+ * table when it is one, "METHOD path" plus the changed fields for a request preview, JSON as the last resort.
+ */
 export function DryRunView({ value }: { value: unknown }) {
   if (isDiffEntries(value)) return <DiffList changes={value} />;
   if (value && typeof value === 'object' && 'changes' in value && isDiffEntries((value as { changes: unknown }).changes)) {
@@ -181,6 +205,15 @@ export function DryRunView({ value }: { value: unknown }) {
     return <div className="grid gap-2">
       <DiffList changes={changes} />
       {Object.keys(rest).length > 0 && <JsonView value={rest} />}
+    </div>;
+  }
+  if (isRequestPreview(value)) {
+    const changes = requestChanges(value.before, value.after);
+    const query = isRecord(value.query) && Object.keys(value.query).length > 0 ? value.query : null;
+    return <div className="grid gap-2">
+      <p className="flex flex-wrap items-center gap-2"><MethodBadge method={value.method} /><code className="text-sm break-all">{value.path}</code></p>
+      {changes ? <DiffList changes={changes} /> : value.after != null && <JsonView value={value.after} />}
+      {query && <JsonView value={query} />}
     </div>;
   }
   return <JsonView value={value} />;
@@ -192,12 +225,17 @@ export function DryRunView({ value }: { value: unknown }) {
  * so it follows wrapping, font loading and language switches).
  * Radio semantics: arrow keys move the selection, only the checked option is in the tab order.
  */
-export function Segmented<T extends string>({ value, options, onChange, label, disabled, fullWidth, className = '' }: {
+export function Segmented<T extends string>({ value, options, onChange, label, disabled, fullWidth, size = 'sm', className = '' }: {
   value: T;
   options: ReadonlyArray<{ value: T; label: ReactNode }>;
   onChange: (value: T) => void;
   label: string;
   disabled?: boolean;
+  /**
+   * Track height, matching the controls it sits next to: `sm` 32px (panel toolbars, next to `size="sm"`
+   * inputs and buttons), `base` 36px (page headers and forms, next to default-size controls).
+   */
+  size?: 'sm' | 'base';
   /** Stretch the track and split it evenly between the options. */
   fullWidth?: boolean;
   className?: string;
@@ -252,7 +290,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
         type="button" role="radio" aria-checked={checked} disabled={disabled}
         tabIndex={index === checkedIndex ? 0 : -1}
         onClick={() => onChange(option.value)}
-        className={(fullWidth ? 'min-w-0 flex-1 truncate ' : '') + 'cursor-pointer rounded-md px-3 py-1 text-[0.8125rem] leading-5 whitespace-nowrap transition-colors duration-200 ease-out '
+        className={(fullWidth ? 'min-w-0 flex-1 truncate ' : '') + 'cursor-pointer rounded-md px-3 ' + (size === 'base' ? 'py-1.5' : 'py-1') + ' text-[0.8125rem] leading-5 whitespace-nowrap transition-colors duration-200 ease-out '
           + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/80 '
           + 'disabled:cursor-not-allowed disabled:opacity-50 '
           + (checked

@@ -269,5 +269,5 @@ export const zhCNV3 = {
   opcat_rules: "规则与重定向",
   opcat_developer: "开发者平台",
   opcat_network: "网络与邮件",
-  opcat_account: "账号与管理",
+  opcat_account: "账户与管理",
 } satisfies Record<keyof typeof enV3, string>;

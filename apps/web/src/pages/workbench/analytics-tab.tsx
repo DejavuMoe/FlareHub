@@ -19,6 +19,13 @@ const RANGES: AnalyticsRange[] = ['24h', '7d', '30d', 'archive'];
 interface Point { ts: number; value: number; secondary?: number }
 
 /** Lightweight responsive SVG time-series chart (bars or line), theme-aware via Kumo tokens. */
+/** Rounds an axis maximum up to 1, 2, 2.5 or 5 × 10ⁿ, so the half-way tick is a round number too. */
+function niceCeil(value: number) {
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate * magnitude >= value) ?? 10;
+  return step * magnitude;
+}
+
 function TimeChart({ title, points, kind, color, secondaryColor, format, granularity, max: fixedMax }: {
   title: string;
   points: Point[];
@@ -36,10 +43,15 @@ function TimeChart({ title, points, kind, color, secondaryColor, format, granula
   const pad = { top: 10, right: 8, bottom: 22, left: 44 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
-  const max = fixedMax ?? Math.max(1, ...points.map((p) => Math.max(p.value, p.secondary ?? 0)));
-  const x = (index: number) => pad.left + (points.length <= 1 ? innerW / 2 : (index / (points.length - 1)) * innerW);
+  const max = fixedMax ?? niceCeil(Math.max(1, ...points.map((p) => Math.max(p.value, p.secondary ?? 0))));
+  // Bars sit in bands inside the plot area (a bar centred on the axis would cover the tick labels); line
+  // points run edge to edge.
+  const band = innerW / Math.max(1, points.length);
+  const x = (index: number) => kind === 'bar'
+    ? pad.left + (index + 0.5) * band
+    : pad.left + (points.length <= 1 ? innerW / 2 : (index / (points.length - 1)) * innerW);
   const y = (value: number) => pad.top + innerH - (value / max) * innerH;
-  const barW = Math.max(1, innerW / Math.max(1, points.length) - 2);
+  const barW = Math.max(1, band - 2);
   const label = (ts: number) => new Date(ts).toLocaleString(i18n.resolvedLanguage,
     granularity === 'hour' ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric' });
   const ticks = [0, 0.5, 1].map((ratio) => ratio * max);

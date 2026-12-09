@@ -131,7 +131,7 @@ function ProjectsList({ accountId, query, onQuery, onOpen, creating, onCreate, o
       </Toolbar>
       {projects.isPending ? <SkeletonRows rows={PAGES_PAGE_SIZE} columns={5} />
         : projects.isError ? <PanelError error={projects.error} retry={() => void projects.refetch()} />
-          : !all.length && page === 1 ? <EmptyState icon={BrowsersIcon} title={t('cmp_noProjects')} description={t('cmp_noProjectsHint')}
+          : !all.length && page === 1 ? <EmptyState primary icon={BrowsersIcon} title={t('cmp_noProjects')} description={t('cmp_noProjectsHint')}
             action={canWrite && <Button variant="primary" icon={PlusIcon} onClick={onCreate}>{t('cmp_createProject')}</Button>} />
             : <FixedTable label={t('nav_pages')} columns={columns} minWidth="60rem" empty={list.length ? undefined : t('cmp_noMatches')}>
               {list.map(row)}
