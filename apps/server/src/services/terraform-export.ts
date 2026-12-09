@@ -44,7 +44,8 @@ function hclAttributes(attributes: Record<string, unknown>, indent: string): str
   return Object.entries(attributes)
     .filter(([, value]) => value !== undefined && value !== null)
     .map(([key, value]) => {
-      const name = /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) ? key : hclString(key);
+      // HCL reads an initial bare `for` key as the start of a for-expression.
+      const name = key !== 'for' && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) ? key : hclString(key);
       return indent + name + ' = ' + hclValue(value, indent) + '\n';
     })
     .join('');

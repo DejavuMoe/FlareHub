@@ -151,7 +151,10 @@ describe('drift monitors and Terraform export', () => {
       if (path === 'rulesets/phases/http_request_cache_settings/entrypoint') return success({
         id: 'cache-ruleset', rules: [
           { id: 'cache-rule', action: 'set_cache_settings', enabled: false, expression: 'true',
-            action_parameters: { cache: true, edge_ttl: { mode: 'override_origin', default: 3600 } } },
+            action_parameters: {
+              cache: true, edge_ttl: { mode: 'override_origin', default: 3600 },
+              cache_key: { custom_key: { header: { contains: { for: ['test-value'] } } } },
+            } },
         ],
       });
       return failure(404, 'Unexpected test request ' + path);
@@ -300,6 +303,7 @@ describe('drift monitors and Terraform export', () => {
     expect(hcl).toContain('resource "cloudflare_ruleset" "http_request_firewall_custom"');
     expect(hcl).toContain('expression = ' + JSON.stringify(wafExpression));
     expect(hcl).toContain('action_parameters = {\n        cache = true');
+    expect(hcl).toContain('"for" = [');
     expect(hcl).toContain('enabled = false');
     expect(hcl).not.toContain('last_updated');
     expect(hcl).not.toContain('http_request_firewall_managed');
