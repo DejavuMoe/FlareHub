@@ -919,6 +919,21 @@ describe('tunnels', () => {
     expect(echoed.status).toBe(422);
     expect(echoed.body.issues.join(' ')).toContain('redacted');
     expect(callsSince(mark).filter((c) => c.method === 'PUT')).toHaveLength(0);
+
+    // The marker is rejected anywhere in the config, not only in ingress services.
+    const nested = await owner.put('/api/accounts/acc-A/tunnels/tun-1/config', {
+      config: {
+        ingress: [{ hostname: 'app.alpha.com', service: 'http://localhost:8080' }, { service: 'http_status:404' }],
+        originRequest: { proxyAddress: 'http://[REDACTED]@proxy.local:3128' },
+        'warp-routing': { enabled: true, note: '[REDACTED]' },
+      },
+    });
+    expect(nested.status).toBe(422);
+    expect(nested.body.issues).toEqual([
+      expect.stringContaining('config.originRequest.proxyAddress'),
+      expect.stringContaining('config.warp-routing.note'),
+    ]);
+    expect(callsSince(mark).filter((c) => c.method === 'PUT')).toHaveLength(0);
   });
 });
 

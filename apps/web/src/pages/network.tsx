@@ -9,7 +9,7 @@ import {
   ArrowDownIcon, ArrowUpIcon, ArrowsClockwiseIcon, FloppyDiskIcon, PencilSimpleIcon, PlusIcon, TrashIcon, WarningIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccountPicker, IsoDate, IssueList, ToneBadge, ZonePicker } from '../components/platform-ui';
@@ -17,7 +17,8 @@ import { Confirm, DataTable, ErrorNotice, FormActions, Loading, Modal, PageHeadi
 import { Panel, SuccessNote } from '../components/workbench-ui';
 import {
   URL_CREDENTIALS_REDACTED, accountsQuery, hasCapability, networkApi, queryClient, zonesQuery,
-  type EmailAction, type EmailMatcher, type EmailRule, type EmailRuleInput, type IngressRule, type Tunnel, type TunnelConfig, type Zone,
+  type EmailAction, type EmailMatcher, type EmailRule, type EmailRuleInput, type IngressRule, type Tunnel, type TunnelConfig, type TunnelConfigBody,
+  type Zone,
 } from '../lib/api';
 import { NETWORK_TABS } from '../lib/navigation';
 import { usePrincipal } from './auth';
@@ -61,6 +62,24 @@ function fromDraft(rule: RuleDraft): IngressRule {
   return out;
 }
 
+/**
+ * Paths of every string (or key) in a tunnel configuration that still carries the `[REDACTED]`
+ * marker. Mirrors the server's full-config guard: masked values anywhere (originRequest,
+ * warp-routing, per-rule options …) would overwrite the real secret if saved back.
+ */
+export function findRedactedPaths(value: unknown, path = 'config', depth = 0): string[] {
+  if (depth > 20) return [];
+  if (typeof value === 'string') return value.includes(URL_CREDENTIALS_REDACTED) ? [path] : [];
+  if (Array.isArray(value)) return value.flatMap((item, i) => findRedactedPaths(item, `${path}[${i}]`, depth + 1));
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).flatMap(([key, item]) => {
+      const child = `${path}.${key}`;
+      return [...(key.includes(URL_CREDENTIALS_REDACTED) ? [child] : []), ...findRedactedPaths(item, child, depth + 1)];
+    });
+  }
+  return [];
+}
+
 interface IngressDraft {
   rules: RuleDraft[];
   catchAll: RuleDraft;
@@ -92,11 +111,17 @@ function IngressEditor({ accountId, tunnel, canWrite }: { accountId: string; tun
   const current = draft ?? loaded;
   const dirty = draft !== null;
 
+  const buildConfig = (next: IngressDraft): TunnelConfigBody => ({
+    ...config.data!.config,
+    ingress: [...next.rules.map(fromDraft), fromDraft(next.catchAll)],
+  });
   const save = useMutation({
-    mutationFn: (next: IngressDraft) => networkApi.updateTunnelConfig(accountId, tunnel.id, {
-      ...config.data!.config,
-      ingress: [...next.rules.map(fromDraft), fromDraft(next.catchAll)],
-    }),
+    mutationFn: (next: IngressDraft) => {
+      const body = buildConfig(next);
+      // Never send a masked value back: it would replace the real secret with the marker.
+      if (findRedactedPaths(body).length) throw new Error('redacted');
+      return networkApi.updateTunnelConfig(accountId, tunnel.id, body);
+    },
     onSuccess: (result) => {
       setConfirming(false);
       setDraft(null);
@@ -122,7 +147,8 @@ function IngressEditor({ accountId, tunnel, canWrite }: { accountId: string; tun
     update({ rules });
   };
   const all = [...current.rules, current.catchAll];
-  const redacted = all.some((rule) => rule.service.includes(URL_CREDENTIALS_REDACTED + '@'));
+  const redactedPaths = findRedactedPaths(buildConfig(current));
+  const redacted = redactedPaths.length > 0;
   const missingService = all.some((rule) => !rule.service.trim());
   const missingHost = current.rules.some((rule) => !rule.hostname.trim() && !rule.path.trim());
   const remoteManaged = tunnel.remoteConfig !== false;
@@ -139,7 +165,11 @@ function IngressEditor({ accountId, tunnel, canWrite }: { accountId: string; tun
       {!remoteManaged && <Banner variant="alert" size="sm" description={t('tunnelLocallyManaged')} />}
       {!canWrite && remoteManaged && <Banner variant="default" size="sm" description={t('tunnelReadOnly')} />}
       {redacted && <Banner variant="alert" size="sm" description={<span className="flex items-start gap-1.5">
-        <WarningIcon className="mt-0.5 shrink-0" aria-hidden />{t('tunnelRedactedWarning', { marker: URL_CREDENTIALS_REDACTED + '@' })}
+        <WarningIcon className="mt-0.5 shrink-0" aria-hidden />
+        <span>
+          {t('tunnelRedactedWarning', { marker: URL_CREDENTIALS_REDACTED })}
+          <span className="mt-1 block font-mono text-xs break-all">{redactedPaths.join(', ')}</span>
+        </span>
       </span>} />}
       {current.addedCatchAll && <Banner variant="alert" size="sm" description={t('catchAllAdded')} />}
       <SuccessNote>{notice}</SuccessNote>
@@ -254,6 +284,20 @@ function describeActions(rule: EmailRule, t: (key: string) => string) {
     : `${t('emailAction_' + (a.type ?? 'unknown'))}: ${a.value.join(', ')}`)).join('; ') || '—';
 }
 
+/**
+ * Whether the single-matcher/single-action editor can represent a rule losslessly. Compound
+ * rules (several matchers or actions) and unknown matcher/action types are never opened in it,
+ * so saving can never silently drop part of a rule.
+ */
+export function isSimpleEmailRule(rule: EmailRule) {
+  if (rule.matchers.length !== 1 || rule.actions.length !== 1) return false;
+  const [matcher] = rule.matchers;
+  const [action] = rule.actions;
+  const matcherOk = matcher!.type === 'all' || (matcher!.type === 'literal' && (matcher!.field ?? 'to') === 'to');
+  const actionOk = action!.type === 'forward' || action!.type === 'drop' || (action!.type === 'worker' && action!.value.length === 1);
+  return matcherOk && actionOk;
+}
+
 function EmailRuleDialog({ zoneId, rule, onClose, onSaved }: { zoneId: string; rule?: EmailRule; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation();
   const firstMatcher = rule?.matchers[0];
@@ -263,9 +307,10 @@ function EmailRuleDialog({ zoneId, rule, onClose, onSaved }: { zoneId: string; r
     firstAction?.type === 'worker' || firstAction?.type === 'drop' ? firstAction.type : 'forward',
   );
   const [enabled, setEnabled] = useState(rule?.enabled ?? true);
-  const complex = (rule?.matchers.length ?? 0) > 1 || (rule?.actions.length ?? 0) > 1;
+  const complex = Boolean(rule && !isSimpleEmailRule(rule));
   const save = useMutation({
     mutationFn: (form: FormData) => {
+      if (complex) throw new Error('compound rule');
       const text = (name: string) => String(form.get(name) ?? '').trim();
       const matchers: EmailMatcher[] = [matcher === 'all' ? { type: 'all' } : { type: 'literal', field: 'to', value: text('to') }];
       const targets = text('target').split(/[\s,;]+/).filter(Boolean);
@@ -283,9 +328,21 @@ function EmailRuleDialog({ zoneId, rule, onClose, onSaved }: { zoneId: string; r
     event.preventDefault();
     save.mutate(new FormData(event.currentTarget));
   }
+  if (complex) {
+    return <Modal title={t('editEmailRule')} onClose={onClose}>
+      <div className="grid gap-4">
+        <Banner variant="alert" size="sm" description={t('emailRuleComplex')} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{t('close')}</Button>
+          <Link to="/openapi" search={{ q: 'email routing rules' }} className="inline-flex items-center text-sm text-kumo-link underline">
+            {t('openOpenapiExplorer')}
+          </Link>
+        </div>
+      </div>
+    </Modal>;
+  }
   return <Modal title={t(rule ? 'editEmailRule' : 'addEmailRule')} busy={save.isPending} onClose={onClose}>
     <form className="grid gap-4" onSubmit={submit}>
-      {complex && <Banner variant="alert" size="sm" description={t('emailRuleComplex')} />}
       <Input label={t('nameOptional')} name="name" maxLength={256} defaultValue={rule?.name ?? ''} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Select label={t('emailMatcher')} value={matcher} onChange={(event) => setMatcher(event.target.value as MatcherKind)}>
@@ -360,13 +417,21 @@ function EmailRoutingPanel({ zone }: { zone: Zone }) {
         <DataTable title={t('emailRules')} headers={[t('name'), t('emailMatcher'), t('emailActionLabel'), t('priority'), t('enabled'), t('actions')]}
           empty={rules.length ? undefined : t('noEmailRules')}>
           {rules.map((rule) => <Table.Row key={rule.id}>
-            <Table.Cell className="font-medium">{rule.name || <span className="text-kumo-subtle">—</span>}</Table.Cell>
+            <Table.Cell className="font-medium">
+              {rule.name || <span className="text-kumo-subtle">—</span>}
+              {!isSimpleEmailRule(rule) && <span className="ml-2" title={t('emailRuleCompoundHint')}>
+                <Badge variant="warning">{t('emailRuleCompound')}</Badge>
+              </span>}
+            </Table.Cell>
             <Table.Cell><code className="text-xs break-all">{describeMatchers(rule, t)}</code></Table.Cell>
             <Table.Cell className="text-xs break-all">{describeActions(rule, t)}</Table.Cell>
             <Table.Cell>{rule.priority ?? '—'}</Table.Cell>
             <Table.Cell>{rule.enabled == null ? '—' : <ToneBadge value={rule.enabled ? 'enabled' : 'disabled'} />}</Table.Cell>
             <Table.Cell>{canWrite && <div className="flex justify-end gap-1">
-              <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t('edit')} onClick={() => setEditing(rule)} />
+              {isSimpleEmailRule(rule)
+                ? <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t('edit')} onClick={() => setEditing(rule)} />
+                : <Link to="/openapi" search={{ q: 'email routing rules' }} title={t('emailRuleCompoundHint')}
+                  className="inline-flex items-center gap-1 px-1 text-xs text-kumo-link underline">{t('editInOpenapi')}</Link>}
               <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')} onClick={() => { remove.reset(); setDeleting(rule); }} />
             </div>}</Table.Cell>
           </Table.Row>)}
