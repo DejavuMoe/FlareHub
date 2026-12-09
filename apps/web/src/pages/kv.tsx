@@ -6,7 +6,7 @@ import { Input } from '@cloudflare/kumo/components/input';
 import {
   ArrowsClockwiseIcon, DownloadSimpleIcon, EyeIcon, KeyIcon, PencilSimpleIcon, PlusIcon, TextAlignLeftIcon, TrashIcon, TreeStructureIcon,
 } from '@phosphor-icons/react';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, type InfiniteData } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +19,7 @@ import {
   Bytes, CodeField, DURATION_FACTORS, DurationInput, FixedTable, LoadMore, SelectAll, Truncate, byteLength, fromLocalInput, parseJsonObject,
   toLocalInput, triggerDownload, useCanWriteStorage, useDebounced, type DurationUnit,
 } from '../components/storage-ui';
-import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../components/ui';
+import { ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton, JsonView, Segmented } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
 import {
@@ -27,6 +27,7 @@ import {
   type KvKey, type KvNamespace, type KvPutInput,
 } from '../lib/api-storage';
 import { notify } from '../lib/toast';
+import { deleteWithUndo } from '../lib/undo';
 
 const route = getRouteApi('/_app/kv');
 const KEY_PAGE_SIZE = 100;
@@ -306,9 +307,7 @@ function KeyDetail({ accountId, namespace, keyItem, canWrite, onClose, onEdit, o
 type KeyDialog =
   | { kind: 'view'; key: KvKey }
   | { kind: 'edit'; key: KvKey; value: string }
-  | { kind: 'add' }
-  | { kind: 'delete'; key: KvKey }
-  | { kind: 'bulk' };
+  | { kind: 'add' };
 
 function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
   accountId: string;
@@ -332,27 +331,27 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
     getNextPageParam: (last) => last.cursor ?? undefined,
   });
   const list = keys.data?.pages.flatMap((page) => page.keys) ?? [];
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: storageKeys.kv(accountId, namespace.id) });
 
-  const removeOne = useMutation({
-    mutationFn: (key: string) => storageApi.kvDelete(accountId, namespace.id, key),
-    onSuccess: async (result) => {
-      setDialog(null);
-      setSelected((current) => { const next = new Set(current); next.delete(result.key); return next; });
-      notify.success(t('sto_kvKeyDeleted'), result.key);
-      await invalidate();
-    },
-  });
-  const removeMany = useMutation({
-    mutationFn: (names: string[]) => storageApi.kvBulkDelete(accountId, namespace.id, names),
-    onSuccess: async (result) => {
-      setDialog(null);
-      setSelected(new Set());
-      notify.success(t('sto_kvKeysDeleted', { count: result.deleted }));
-      if (result.unsuccessfulKeys.length) notify.warning(t('sto_kvKeysFailed', { count: result.unsuccessfulKeys.length }), result.unsuccessfulKeys.slice(0, 5).join(', '));
-      await invalidate();
-    },
-  });
+  /**
+   * Undo instead of confirm: the keys leave the list at once and the request is only sent when the undo
+   * window has passed, so "Undo" never has to restore a value.
+   */
+  const removeKeys = (names: string[]) => {
+    const gone = new Set(names);
+    setDialog(null);
+    setSelected((current) => { const next = new Set(current); for (const name of names) next.delete(name); return next; });
+    deleteWithUndo<InfiniteData<{ keys: KvKey[]; cursor: string | null }>>({
+      queryKey: storageKeys.kv(accountId, namespace.id, 'keys', prefix),
+      hide: (data) => ({ ...data, pages: data.pages.map((page) => ({ ...page, keys: page.keys.filter((key) => !gone.has(key.name)) })) }),
+      message: names.length === 1 ? t('ux_deleted', { name: names[0] }) : t('ux_deletedCount', { count: names.length }),
+      commit: async () => {
+        if (names.length === 1) return storageApi.kvDelete(accountId, namespace.id, names[0]!);
+        const result = await storageApi.kvBulkDelete(accountId, namespace.id, names);
+        if (result.unsuccessfulKeys.length) notify.warning(t('sto_kvKeysFailed', { count: result.unsuccessfulKeys.length }), result.unsuccessfulKeys.slice(0, 5).join(', '));
+      },
+      invalidate: [storageKeys.kv(accountId, namespace.id)],
+    });
+  };
 
   const toggle = (name: string, on: boolean) => setSelected((current) => {
     const next = new Set(current);
@@ -365,9 +364,12 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
   return <Panel title={t('sto_kvKeys')} description={t('sto_kvKeysHint')}
     actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('sto_kvAddKey')}</Button>}>
     <Toolbar end={<>
-      {canWrite && <Button size="sm" variant="destructive" icon={TrashIcon} disabled={!count} onClick={() => { removeMany.reset(); setDialog({ kind: 'bulk' }); }}>
-        {t('sto_deleteSelected')}<span className="inline-block min-w-[2ch] text-right tabular-nums">{count || ''}</span>
-      </Button>}
+      {/* Appears with a selection; the toolbar's right edge (refresh) never moves. */}
+      {canWrite && count > 0 && <>
+        <span className="text-sm text-kumo-subtle">{t('selectedCount', { count })}</span>
+        <Button size="sm" variant="secondary-destructive" icon={TrashIcon} onClick={() => removeKeys([...selected])}>{t('delete')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>{t('clearSelection')}</Button>
+      </>}
       <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} loading={keys.isFetching && !keys.isFetchingNextPage}
         onClick={() => void keys.refetch()} />
     </>}>
@@ -383,8 +385,8 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
           { header: t('sto_metadata'), width: '28%' },
           { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
         ]} empty={list.length ? undefined : <EmptyState compact icon={KeyIcon}
-          title={t(prefix ? 'sto_kvNoKeysPrefix' : 'sto_kvNoKeys')} description={prefix ? t('sto_kvNoKeysPrefixHint', { prefix }) : undefined}
-          action={canWrite && !prefix ? <Button size="sm" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('sto_kvAddKey')}</Button> : undefined} />}>
+          title={t(prefix ? 'sto_kvNoKeysPrefix' : 'sto_kvNoKeys')} description={prefix ? t('sto_kvNoKeysPrefixHint', { prefix }) : t('ux_kvNoKeysHint')}
+          action={prefix ? <Button size="sm" onClick={() => setInput('')}>{t('ux_clearFilters')}</Button> : undefined} />}>
           {list.map((item) => {
             const meta = metadataText(item.metadata);
             return <tr key={item.name} data-selected={selected.has(item.name) || undefined}>
@@ -402,7 +404,7 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
                 <RowActions actions={[
                   { label: t('view'), icon: EyeIcon, onSelect: () => setDialog({ kind: 'view', key: item }) },
                   { label: t('sto_download'), icon: DownloadSimpleIcon, onSelect: () => triggerDownload(storageApi.kvDownloadUrl(accountId, namespace.id, item.name)) },
-                  canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { removeOne.reset(); setDialog({ kind: 'delete', key: item }); } },
+                  canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => removeKeys([item.name]) },
                 ]} />
               </td>
             </tr>;
@@ -414,19 +416,11 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
     {dialog?.kind === 'view' && <KeyDetail accountId={accountId} namespace={namespace} keyItem={dialog.key} canWrite={canWrite}
       onClose={() => setDialog(null)}
       onEdit={(value) => setDialog({ kind: 'edit', key: dialog.key, value })}
-      onDelete={() => { removeOne.reset(); setDialog({ kind: 'delete', key: dialog.key }); }} />}
+      onDelete={() => removeKeys([dialog.key.name])} />}
     {(dialog?.kind === 'add' || dialog?.kind === 'edit') && <KeyEditor accountId={accountId} namespace={namespace}
       editing={dialog.kind === 'edit'}
       initial={dialog.kind === 'edit' ? draftFor(dialog.key, dialog.value) : { ...draftFor(), key: prefix }}
       onClose={() => setDialog(null)} onSaved={() => setDialog(null)} />}
-    {dialog?.kind === 'delete' && <Confirm title={t('sto_kvDeleteKeyTitle')}
-      description={t('sto_kvDeleteKeyPrompt', { key: dialog.key.name, namespace: namespace.title })}
-      action={t('delete')} busy={removeOne.isPending} error={removeOne.error}
-      onClose={() => setDialog(null)} onConfirm={() => removeOne.mutate(dialog.key.name)} />}
-    {dialog?.kind === 'bulk' && <Confirm title={t('sto_kvBulkDeleteTitle', { count })}
-      description={t('sto_kvBulkDeletePrompt', { count, namespace: namespace.title, sample: [...selected].slice(0, 5).join('\n') })}
-      action={t('sto_deleteCount', { count })} busy={removeMany.isPending} error={removeMany.error}
-      onClose={() => setDialog(null)} onConfirm={() => removeMany.mutate([...selected])} />}
   </Panel>;
 }
 

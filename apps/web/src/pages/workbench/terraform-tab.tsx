@@ -2,12 +2,13 @@ import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
-import { DownloadSimpleIcon, FileCodeIcon } from '@phosphor-icons/react';
+import { ArrowsClockwiseIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DateValue, ErrorNotice, Loading } from '../../components/ui';
 import { CopyButton, Panel, downloadText } from '../../components/workbench-ui';
+import { hotkey } from '../../lib/hotkeys';
 import { TERRAFORM_SECTIONS, findZoneByCfId, terraformApi, zonesQuery, type TerraformSection } from '../../lib/api';
 
 /** `cloudflare-<zone>.tf` with anything outside a conservative filename alphabet replaced. */
@@ -20,12 +21,12 @@ export function TerraformTab({ zoneId }: { zoneId: string }) {
   const zones = useQuery(zonesQuery);
   const zoneName = findZoneByCfId(zones.data?.zones, zoneId)?.name ?? zoneId;
   const [sections, setSections] = useState<TerraformSection[]>([...TERRAFORM_SECTIONS]);
-  const [requested, setRequested] = useState(false);
   const ordered = TERRAFORM_SECTIONS.filter((section) => sections.includes(section));
   const exported = useQuery({
     queryKey: ['zone', zoneId, 'terraform', ordered.join(',')],
     queryFn: ({ signal }) => terraformApi.export(zoneId, ordered, signal),
-    enabled: requested && ordered.length > 0,
+    // Read-only and cheap: the tab shows the HCL right away instead of an empty panel behind a button.
+    enabled: ordered.length > 0,
     staleTime: 60_000,
     retry: false,
   });
@@ -37,9 +38,9 @@ export function TerraformTab({ zoneId }: { zoneId: string }) {
 
   return <>
     <Panel title={t('terraformExport')} description={t('terraformDescription')}
-      actions={<Button variant="primary" icon={FileCodeIcon} disabled={!ordered.length} loading={exported.isFetching}
-        onClick={() => { if (requested) void exported.refetch(); else setRequested(true); }}>
-        {t(requested ? 'regenerate' : 'generateHcl')}
+      actions={<Button size="sm" icon={ArrowsClockwiseIcon} disabled={!ordered.length} loading={exported.isFetching}
+        {...hotkey('r')} onClick={() => void exported.refetch()}>
+        {t('regenerate')}
       </Button>}>
       <fieldset className="flex flex-wrap gap-x-6 gap-y-2 p-3 sm:px-4">
         <legend className="sr-only">{t('terraformSections')}</legend>
@@ -48,7 +49,7 @@ export function TerraformTab({ zoneId }: { zoneId: string }) {
       </fieldset>
       {!ordered.length && <div className="px-3 pb-3 sm:px-4"><Banner variant="alert" size="sm" description={t('terraformPickSection')} /></div>}
     </Panel>
-    {requested && ordered.length > 0 && <Panel
+    {ordered.length > 0 && <Panel
       title={<span className="flex flex-wrap items-center gap-2">
         <code>{terraformFilename(zoneName)}</code>
         {data && <Badge variant="info">{t('resourceCount', { count: data.resourceCount })}</Badge>}

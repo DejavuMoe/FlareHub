@@ -21,6 +21,7 @@ import {
   blueprintsApi, driftApi, findZoneByCfId, hasCapability, queryClient, zonesQuery,
   type DriftMonitor, type DriftReconcileResult, type DriftRun,
 } from '../lib/api';
+import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
@@ -222,8 +223,8 @@ export function DriftPage() {
   return <>
     <PageHeader title={t('driftDetection')} description={t('driftDescription')}
       actions={<Button variant="ghost" shape="square" icon={ArrowsClockwiseIcon} loading={monitors.isFetching}
-        aria-label={t('refresh')} onClick={() => void monitors.refetch()} />}
-      primaryAction={canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button>} />
+        aria-label={t('refresh')} {...hotkey('r')} onClick={() => void monitors.refetch()} />}
+      primaryAction={canWrite && <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button>} />
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label={t('driftMonitors')} icon={PulseIcon} value={monitors.data ? list.length : '—'} />
       <Stat label={t('enabled')} icon={CheckCircleIcon} value={monitors.data ? list.filter((m) => m.enabled).length : '—'} />
@@ -234,7 +235,7 @@ export function DriftPage() {
       {check.error ? <PanelError error={check.error} /> : null}
       {monitors.isPending ? <SkeletonRows rows={4} columns={6} /> : monitors.isError ? <PanelError error={monitors.error} retry={() => void monitors.refetch()} />
         : !list.length ? <EmptyState primary icon={PulseIcon} title={t('noDriftMonitors')} description={t('dr_emptyHint')}
-          action={canWrite ? <Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button> : undefined} />
+          action={canWrite ? <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button> : undefined} />
         : <DataTable title={t('driftMonitors')} minWidth="64rem"
           columns={['w-11', '', 'w-[18%]', 'w-28', 'w-36', 'w-40', 'w-20', 'w-40']}
           headers={[<span className="sr-only">{t('runHistory')}</span>, t('name'), t('zone'), t('interval'), t('status'), t('lastChecked'), t('enabled'), <span className="sr-only">{t('actions')}</span>]}>

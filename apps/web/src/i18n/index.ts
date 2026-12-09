@@ -9,6 +9,7 @@ import { enCompute, zhCNCompute } from './compute';
 import { enNetwork, zhCNNetwork } from './network';
 import { enRules, zhCNRules } from './rules';
 import { enStorage, zhCNStorage } from './storage';
+import { enUx, zhCNUx } from './ux';
 
 const en = {
   initialSyncFailed: "The credential was saved, but its initial sync failed. Use Sync to try again.",
@@ -120,7 +121,6 @@ const en = {
   noMatches: "No results found.",
   zoneCount: "{{count}} zones",
   zoneCount_one: "{{count}} zone",
-  clearFilter: "Clear filter",
   active: "Active",
   pending: "Pending",
   initializing: "Initializing",
@@ -375,7 +375,6 @@ const zhCN = {
   noMatches: "没有匹配结果。",
   zoneCount: "{{count}} 个域名",
   zoneCount_one: "{{count}} 个域名",
-  clearFilter: "清除筛选",
   active: "正常",
   pending: "待处理",
   initializing: "初始化中",
@@ -536,13 +535,13 @@ export default i18next.use(initReactI18next).init({
     en: {
       translation: {
         ...en, ...enV1, ...enV2, ...enV3, ...enV4,
-        ...enBlueprints, ...enCompute, ...enNetwork, ...enRules, ...enStorage,
+        ...enBlueprints, ...enCompute, ...enNetwork, ...enRules, ...enStorage, ...enUx,
       },
     },
     'zh-CN': {
       translation: {
         ...zhCN, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-        ...zhCNBlueprints, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNStorage,
+        ...zhCNBlueprints, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNStorage, ...zhCNUx,
       },
     },
   },

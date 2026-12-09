@@ -150,10 +150,17 @@ interface RequestOptions {
   text?: boolean;
 }
 
+/**
+ * Request-wide switches. `keepalive` lets requests outlive the page; it is raised only while deferred
+ * deletes are flushed on page close (see lib/undo).
+ */
+export const transport = { keepalive: false };
+
 export async function api<T = void>(path: string, { method = 'GET', body, signal, text }: RequestOptions = {}): Promise<T> {
   const response = await fetch('/api' + path, {
     method,
     signal,
+    keepalive: transport.keepalive || undefined,
     credentials: 'same-origin',
     cache: 'no-store',
     headers: body === undefined ? { Accept: text ? '*/*' : 'application/json' } : {

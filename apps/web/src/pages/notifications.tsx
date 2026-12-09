@@ -17,6 +17,7 @@ import {
   APPROVAL_EVENT, ApiError, CHANNEL_TYPES, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
   type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type NotificationEvent, type User,
 } from '../lib/api';
+import { optimistic } from '../lib/optimistic';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
@@ -26,6 +27,7 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   [DRIFT_EVENT]: 'eventDriftDetected',
 };
 const bindingsKey = ['notifications', 'im-bindings'] as const;
+type InboxData = { notifications: InAppNotification[] };
 
 function Inbox() {
   const { t } = useTranslation();
@@ -34,7 +36,10 @@ function Inbox() {
   const inbox = useQuery(inboxQuery);
   const markRead = useMutation({
     mutationFn: (ids: string[]) => Promise.all(ids.map((id) => notificationsApi.markRead(id))),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: inboxQuery.queryKey }),
+    // Reading is instant: the dot clears now, the request follows.
+    ...optimistic<InboxData, string[]>(inboxQuery.queryKey, (data, ids) => ({
+      ...data, notifications: data.notifications.map((item) => ids.includes(item.id) && !item.readAt ? { ...item, readAt: Date.now() } : item),
+    })),
   });
   const items = inbox.data?.notifications ?? [];
   const unread = items.filter((item) => !item.readAt);
@@ -209,8 +214,7 @@ function Channels() {
   return <Panel title={t('notificationChannels')} description={t('notificationChannelsDescription')}
     actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addChannel')}</Button>}>
     {channels.isPending ? <SkeletonRows rows={3} columns={5} /> : channels.isError ? <PanelError error={channels.error} retry={() => void channels.refetch()} />
-      : !list.length ? <EmptyState icon={ChatsCircleIcon} title={t('channelsEmpty')}
-        action={<Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addChannel')}</Button>} />
+      : !list.length ? <EmptyState icon={ChatsCircleIcon} title={t('channelsEmpty')} description={t('ux_channelsEmptyHint')} />
       : <DataTable title={t('notificationChannels')} minWidth="60rem" columns={['w-[20%]', 'w-28', 'w-[22%]', '', 'w-20', 'w-36']}
         headers={[t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), <span className="sr-only">{t('actions')}</span>]}>
         {list.map((channel) => {
