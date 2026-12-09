@@ -5,22 +5,26 @@ import { Dialog } from '@cloudflare/kumo/components/dialog';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Select as KumoSelect } from '@cloudflare/kumo/components/select';
 import { Table } from '@cloudflare/kumo/components/table';
-import { SpinnerGapIcon } from '@phosphor-icons/react';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../lib/api';
 import { useDensity } from '../lib/preferences';
 
-export function PageHeading({ title, description, actions }: {
-  title: string;
-  description: string;
+/** Page title block. Same markup as `PageHeader` in components/layout (kept here for existing pages). */
+export function PageHeading({ title, description, actions, meta }: {
+  title: ReactNode;
+  description?: ReactNode;
   actions?: ReactNode;
+  meta?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="text-[1.9rem] leading-tight font-semibold tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-kumo-subtle">{description}</p>
+    <header className="fh-page-header">
+      <div className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h1 className="fh-page-title break-words">{title}</h1>
+          {meta}
+        </div>
+        {description && <p className="fh-page-description">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -61,23 +65,35 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
   );
 }
 
-export function Loading() {
+/**
+ * Loading placeholder: skeleton lines with a stable minimum height (no spinner), so content does not collapse
+ * and spring back, and every loading state across the app looks the same.
+ */
+export function Loading({ className = 'min-h-32' }: { className?: string }) {
   const { t } = useTranslation();
-  return <p role="status" className="flex items-center gap-2 p-4 text-sm text-kumo-subtle">
-    <SpinnerGapIcon className="animate-spin" size={17} aria-hidden />{t('loading')}
-  </p>;
+  return <div role="status" aria-label={t('loading')} className={'grid content-start gap-3 p-4 ' + className}>
+    {[68, 92, 54].map((width, index) => <span key={index} className="fh-skeleton h-3.5" style={{ width: `${width}%` }} />)}
+  </div>;
 }
 
-export function DataTable({ title, headers, children, empty }: {
+/**
+ * Table with the app's table styling. Pass `columns` (one width class per column, `''` = flexible) for a fixed
+ * column plan: cells then never grow with their content, long values truncate instead of blowing up rows.
+ */
+export function DataTable({ title, headers, children, empty, columns, minWidth = '48rem' }: {
   title: string;
   headers: ReactNode[];
   children?: ReactNode;
   empty?: string;
+  columns?: string[];
+  minWidth?: string;
 }) {
   const { density } = useDensity();
   return (
     <div className="overflow-x-auto">
-      <Table className="data-table text-sm" aria-label={title}>
+      <Table className={'data-table text-sm' + (columns ? ' table-fixed' : '')} aria-label={title}
+        style={columns ? { minWidth } : undefined}>
+        {columns && <colgroup>{columns.map((width, index) => <col key={index} className={width || undefined} />)}</colgroup>}
         <Table.Header variant={density === 'compact' ? 'compact' : 'default'}>
           <Table.Row>
             {headers.map((header, index) => <Table.Head key={index}>{header}</Table.Head>)}
@@ -86,7 +102,7 @@ export function DataTable({ title, headers, children, empty }: {
         <Table.Body>
           {children}
           {empty && <Table.Row>
-            <Table.Cell colSpan={headers.length} className="text-center text-kumo-subtle">
+            <Table.Cell colSpan={headers.length} className="py-10 text-center text-kumo-subtle">
               {empty}
             </Table.Cell>
           </Table.Row>}
@@ -218,17 +234,28 @@ export function TotpInput({ required = false }: { required?: boolean }) {
   />;
 }
 
-export function Modal({ title, children, onClose, busy, wide }: {
+/**
+ * Dialog sizes: `lg` 512px (default, simple forms), `xl` 768px (multi-section forms), `full` up to 72rem
+ * (editors, pickers with a preview pane). `wide` is kept as an alias of `xl`.
+ */
+export type ModalSize = 'base' | 'lg' | 'xl' | 'full';
+
+export function Modal({ title, description, children, onClose, busy, wide, size }: {
   title: string;
+  description?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   busy?: boolean;
   wide?: boolean;
+  size?: ModalSize;
 }) {
+  const resolved = size ?? (wide ? 'xl' : 'lg');
   return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <Dialog size={wide ? 'lg' : 'base'} className="max-h-[90dvh] overflow-y-auto p-5">
-      <Dialog.Title className="mb-4 text-lg font-semibold">{title}</Dialog.Title>
-      {children}
+    <Dialog size={resolved === 'full' ? 'xl' : resolved}
+      className={'max-h-[90dvh] overflow-y-auto p-6' + (resolved === 'full' ? ' sm:w-[min(72rem,calc(100vw-4rem))]' : '')}>
+      <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
+      {description ? <Dialog.Description className="mt-1 text-sm text-kumo-subtle">{description}</Dialog.Description> : null}
+      <div className="mt-5">{children}</div>
     </Dialog>
   </Dialog.Root>;
 }
@@ -258,9 +285,9 @@ export function Confirm({ title, description, action, onClose, onConfirm, busy, 
 }) {
   const { t } = useTranslation();
   return <Dialog.Root role="alertdialog" open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <Dialog className="grid gap-4 p-5">
-      <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
-      <Dialog.Description className="whitespace-pre-line break-words">{description}</Dialog.Description>
+    <Dialog className="grid gap-4 p-6">
+      <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
+      <Dialog.Description className="text-sm whitespace-pre-line break-words">{description}</Dialog.Description>
       <ErrorNotice error={error} />
       <div className="flex justify-end gap-2">
         <Button onClick={onClose} disabled={busy}>{t('cancel')}</Button>
