@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@import "@cloudflare/kumo/styles/tailwind";
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+
+@layer base {
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background: var(--color-kumo-base);
+    color: var(--color-kumo-default);
+    font-family: system-ui, sans-serif;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-kumo-focus);
+    outline-offset: 2px;
+  }
+
+  kbd {
+    display: inline-flex;
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 5px;
+    padding: 0 5px;
+    font: inherit;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+}
+
+@layer components {
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    text-decoration: none;
+  }
+
+  .nav-link:hover {
+    background: var(--color-kumo-tint);
+  }
+
+  .nav-link[aria-current="page"] {
+    background: var(--color-kumo-info-tint);
+    color: var(--color-kumo-info);
+    font-weight: 600;
+  }
+
+  .panel {
+    background: var(--color-kumo-base);
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 0.75rem;
+  }
+
+  .native-select {
+    width: 100%;
+    min-height: 2.25rem;
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 0.5rem;
+    background: var(--color-kumo-base);
+    color: var(--color-kumo-default);
+    padding: 0 0.65rem;
+  }
+}
+
+.data-table :is(th, td) {
+  padding: 0.825rem 1rem;
+}
+
+[data-density="compact"] .data-table :is(th, td) {
+  padding: 0.4rem 0.75rem;
+}
