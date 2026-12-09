@@ -32,6 +32,7 @@ const capabilityKeys: Record<Capability, string> = {
   'bulk:execute': 'capBulk', 'openapi:read': 'capOpenapi', 'openapi:execute_write': 'capOpenapiWrite',
   'mcp:token_manage': 'capMcp', 'approval:decide': 'capApproval',
   'credential:manage': 'capCredentials', 'system:admin': 'capSystem',
+  'zone:manage': 'capZoneManage',
 };
 const usersKey = ['rbac', 'users'];
 const rolesKey = ['rbac', 'roles'];
