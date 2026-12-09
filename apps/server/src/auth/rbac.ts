@@ -56,6 +56,15 @@ export async function loadPrincipal(userId: string): Promise<AuthPrincipal | nul
 }
 
 /**
+ * System-wide capabilities that only make sense globally: a binding scoped to an account or
+ * zone never grants them (otherwise a zone-scoped Admin could manage users or credentials).
+ */
+export const GLOBAL_ONLY_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
+  'system:admin',
+  'credential:manage',
+]);
+
+/**
  * Evaluates whether a principal holds a capability within an optional account/zone scope.
  */
 export function hasCapability(
@@ -69,6 +78,7 @@ export function hasCapability(
     if (!b.capabilities.has(capability)) continue;
 
     if (b.scopeType === 'global') return true;
+    if (GLOBAL_ONLY_CAPABILITIES.has(capability)) continue;
     if (!target) {
       // Capability check without a specific resource (e.g. listing allowed items)
       return true;

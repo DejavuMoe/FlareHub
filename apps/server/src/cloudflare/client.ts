@@ -1,0 +1,259 @@
+import type { CfAuthType } from '@flarehub/shared';
+import { sha256Hex } from '../crypto/vault';
+import {
+  cfRateLimiter,
+  rateLimitKeyForCredential,
+  RateLimitExceededError,
+  type RequestPriority,
+} from './rate-limiter';
+
+export const CF_API_BASE = (
+  process.env.FLAREHUB_CF_API_BASE || 'https://api.cloudflare.com/client/v4'
+).replace(/\/+$/, '');
+
+const DEFAULT_TIMEOUT_MS = 20_000;
+
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+let fetchImpl: FetchLike = (input, init) => fetch(input, init);
+
+/** Overrides the HTTP transport used for Cloudflare calls (tests / offline mode). */
+export function setCloudflareFetch(impl?: FetchLike): void {
+  fetchImpl = impl ?? ((input, init) => fetch(input, init));
+}
+
+/** Decrypted credential material needed to call Cloudflare. */
+export interface CfAuth {
+  /** Stored credential id; used as the rate-limit identity. Absent for ad-hoc verification. */
+  credentialId?: string;
+  authType: CfAuthType;
+  secret: string;
+  accountId?: string | null;
+  email?: string | null;
+}
+
+export interface CfApiMessage {
+  code: number;
+  message: string;
+}
+
+export interface CfResultInfo {
+  page?: number;
+  per_page?: number;
+  total_pages?: number;
+  count?: number;
+  total_count?: number;
+}
+
+export interface CfEnvelope<T> {
+  success: boolean;
+  errors: CfApiMessage[];
+  messages: CfApiMessage[];
+  result: T;
+  result_info?: CfResultInfo;
+}
+
+export class CloudflareApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly errors: CfApiMessage[] = []
+  ) {
+    super(message);
+    this.name = 'CloudflareApiError';
+  }
+}
+
+export interface CfFetchOptions {
+  method?: string;
+  query?: Record<string, string | number | boolean | undefined | null>;
+  body?: unknown;
+  priority?: RequestPriority;
+  timeoutMs?: number;
+}
+
+export function rateLimitKeyFor(auth: CfAuth): string {
+  if (auth.credentialId) return rateLimitKeyForCredential(auth.credentialId);
+  return `adhoc:${sha256Hex(`${auth.authType}:${auth.email ?? ''}:${auth.secret}`).slice(0, 16)}`;
+}
+
+export function buildAuthHeaders(auth: CfAuth): Record<string, string> {
+  if (auth.authType === 'global_key') {
+    if (!auth.email) throw new Error('Global API Key requires the Cloudflare account email');
+    return { 'X-Auth-Email': auth.email, 'X-Auth-Key': auth.secret };
+  }
+  return { Authorization: `Bearer ${auth.secret}` };
+}
+
+function buildUrl(path: string, query?: CfFetchOptions['query']): string {
+  const url = new URL(`${CF_API_BASE}${path.startsWith('/') ? path : `/${path}`}`);
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
+    }
+  }
+  return url.toString();
+}
+
+function describeErrors(errors: CfApiMessage[], fallback: string): string {
+  if (!errors.length) return fallback;
+  return errors.map((e) => `${e.code}: ${e.message}`).join('; ');
+}
+
+/**
+ * Authenticated Cloudflare REST v4 call. Enforces the per-identity rate limiter, parses the
+ * standard `{ success, errors, messages, result }` envelope and throws CloudflareApiError on
+ * failure.
+ */
+export async function cfFetch<T = unknown>(
+  auth: CfAuth,
+  path: string,
+  opts: CfFetchOptions = {}
+): Promise<CfEnvelope<T>> {
+  const key = rateLimitKeyFor(auth);
+  cfRateLimiter.consume(key, opts.priority ?? 'interactive');
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...buildAuthHeaders(auth),
+  };
+  let body: string | undefined;
+  if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(opts.body);
+  }
+
+  let res: Response;
+  try {
+    res = await fetchImpl(buildUrl(path, opts.query), {
+      method: opts.method ?? 'GET',
+      headers,
+      body,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new CloudflareApiError(`Cloudflare request failed: ${reason}`, 0);
+  }
+
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get('retry-after'));
+    cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
+  }
+
+  let envelope: CfEnvelope<T> | null = null;
+  try {
+    envelope = (await res.json()) as CfEnvelope<T>;
+  } catch {
+    envelope = null;
+  }
+
+  if (!envelope || typeof envelope !== 'object') {
+    throw new CloudflareApiError(`Cloudflare returned a non-JSON response (HTTP ${res.status})`, res.status);
+  }
+
+  const errors = Array.isArray(envelope.errors) ? envelope.errors : [];
+  if (!res.ok || envelope.success === false) {
+    throw new CloudflareApiError(describeErrors(errors, `HTTP ${res.status}`), res.status, errors);
+  }
+
+  return {
+    success: true,
+    errors,
+    messages: Array.isArray(envelope.messages) ? envelope.messages : [],
+    result: envelope.result,
+    result_info: envelope.result_info,
+  };
+}
+
+/** Fetches every page of a paginated list endpoint. */
+export async function cfFetchAll<T>(
+  auth: CfAuth,
+  path: string,
+  opts: CfFetchOptions & { perPage?: number; maxPages?: number } = {}
+): Promise<T[]> {
+  const perPage = opts.perPage ?? 50;
+  const maxPages = opts.maxPages ?? 200;
+  const all: T[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await cfFetch<T[]>(auth, path, {
+      ...opts,
+      query: { ...opts.query, page, per_page: perPage },
+    });
+    const items = Array.isArray(res.result) ? res.result : [];
+    all.push(...items);
+    const totalPages = res.result_info?.total_pages;
+    if (totalPages !== undefined ? page >= totalPages : items.length < perPage) break;
+  }
+  return all;
+}
+
+export interface VerifyResult {
+  valid: boolean;
+  /** Token status reported by Cloudflare (`active`, `disabled`, `expired`), or `active` for global keys. */
+  status?: string;
+  tokenId?: string;
+  expiresOn?: string | null;
+  email?: string;
+  error?: string;
+  httpStatus?: number;
+}
+
+interface TokenVerifyResult {
+  id: string;
+  status: string;
+  expires_on?: string | null;
+  not_before?: string | null;
+}
+
+/**
+ * Verifies a credential using the endpoint that matches its type:
+ * - user_token    → GET /user/tokens/verify
+ * - account_token → GET /accounts/{account_id}/tokens/verify
+ * - global_key    → GET /user (X-Auth-Email + X-Auth-Key)
+ */
+export async function verifyCredential(auth: CfAuth): Promise<VerifyResult> {
+  try {
+    switch (auth.authType) {
+      case 'user_token': {
+        const res = await cfFetch<TokenVerifyResult>(auth, '/user/tokens/verify');
+        return tokenVerdict(res.result);
+      }
+      case 'account_token': {
+        if (!auth.accountId) return { valid: false, error: 'Account API Token requires an Account ID' };
+        const res = await cfFetch<TokenVerifyResult>(
+          auth,
+          `/accounts/${encodeURIComponent(auth.accountId)}/tokens/verify`
+        );
+        return tokenVerdict(res.result);
+      }
+      case 'global_key': {
+        if (!auth.email) return { valid: false, error: 'Global API Key requires the Cloudflare account email' };
+        const res = await cfFetch<{ id: string; email: string }>(auth, '/user');
+        return { valid: true, status: 'active', email: res.result?.email, tokenId: res.result?.id };
+      }
+      default:
+        return { valid: false, error: `Unsupported auth type: ${String(auth.authType)}` };
+    }
+  } catch (err) {
+    if (err instanceof CloudflareApiError) {
+      return { valid: false, error: err.message, httpStatus: err.status };
+    }
+    if (err instanceof RateLimitExceededError) {
+      return { valid: false, error: err.message, httpStatus: 429 };
+    }
+    throw err;
+  }
+}
+
+function tokenVerdict(result: TokenVerifyResult | undefined): VerifyResult {
+  if (!result) return { valid: false, error: 'Empty verification result' };
+  const valid = result.status === 'active';
+  return {
+    valid,
+    status: result.status,
+    tokenId: result.id,
+    expiresOn: result.expires_on ?? null,
+    error: valid ? undefined : `Token status is '${result.status}'`,
+  };
+}
