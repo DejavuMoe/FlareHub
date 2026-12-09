@@ -12,12 +12,16 @@ import { useTranslation } from 'react-i18next';
 import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select, formText } from '../components/ui';
 import { CopyButton, Panel, Segmented, SuccessNote } from '../components/workbench-ui';
 import {
-  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, IM_PLATFORMS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
-  type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type User,
+  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
+  type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type NotificationEvent, type User,
 } from '../lib/api';
 import { usePrincipal } from './auth';
 
 const channelsKey = ['notifications', 'channels'] as const;
+const EVENT_LABELS: Record<NotificationEvent, string> = {
+  [APPROVAL_EVENT]: 'eventApprovalPending',
+  [DRIFT_EVENT]: 'eventDriftDetected',
+};
 const bindingsKey = ['notifications', 'im-bindings'] as const;
 
 function Inbox() {
@@ -79,7 +83,9 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationCh
   const [longPolling, setLongPolling] = useState(true);
   const editing = Boolean(channel);
   const [replaceConfig, setReplaceConfig] = useState(!editing);
-  const [approvalEvent, setApprovalEvent] = useState(channel ? channel.events.includes(APPROVAL_EVENT) : true);
+  const [events, setEvents] = useState<NotificationEvent[]>(
+    channel ? NOTIFICATION_EVENTS.filter((event) => channel.events.includes(event)) : [APPROVAL_EVENT],
+  );
   const save = useMutation({
     mutationFn: async (form: FormData) => {
       const text = (name: string) => formText(form, name).trim();
@@ -102,7 +108,6 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationCh
         config = { webhookUrl: text('webhookUrl'), secret: optional('secret') };
       }
       config = Object.fromEntries(Object.entries(config).filter(([, value]) => value !== undefined));
-      const events = approvalEvent ? [APPROVAL_EVENT] as Array<typeof APPROVAL_EVENT> : [];
       const keepConfig = editing && !replaceConfig;
       if (channel) {
         return notificationsApi.updateChannel(channel.id, { name: text('name'), events, ...(keepConfig ? {} : { config }) });
@@ -126,7 +131,12 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationCh
       {!editing && <Select label={t('channelType')} value={type} onChange={(event) => setType(event.target.value as ChannelType)}>
         {CHANNEL_TYPES.map((value) => <option key={value} value={value}>{t('ch_' + value)}</option>)}
       </Select>}
-      <Checkbox label={t('eventApprovalPending')} checked={approvalEvent} onCheckedChange={(checked) => setApprovalEvent(Boolean(checked))} />
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-sm font-medium">{t('events')}</legend>
+        {NOTIFICATION_EVENTS.map((name) => <Checkbox key={name} label={t(EVENT_LABELS[name])} checked={events.includes(name)}
+          onCheckedChange={(checked) => setEvents((prev) => NOTIFICATION_EVENTS.filter((item) =>
+            item === name ? Boolean(checked) : prev.includes(item)))} />)}
+      </fieldset>
       {editing && <Checkbox label={t('replaceConfig')} checked={replaceConfig} onCheckedChange={(checked) => setReplaceConfig(Boolean(checked))} />}
       {replaceConfig && <fieldset className="grid gap-3 rounded-lg border border-kumo-line p-3">
         <legend className="px-1 text-sm font-medium">{t('channelConfig')}</legend>
@@ -203,7 +213,11 @@ function Channels() {
           return <Table.Row key={channel.id}>
             <Table.Cell className="font-medium">{channel.name}<div className="text-xs font-normal text-kumo-subtle"><DateValue value={channel.createdAt} /></div></Table.Cell>
             <Table.Cell><Badge variant="outline">{t('ch_' + channel.type)}</Badge></Table.Cell>
-            <Table.Cell className="text-xs">{channel.events.length ? channel.events.join(', ') : '—'}</Table.Cell>
+            <Table.Cell>{channel.events.length ? <div className="flex flex-wrap gap-1">
+              {channel.events.map((name) => <Badge key={name} variant={name === DRIFT_EVENT ? 'warning' : 'info'}>
+                {t(EVENT_LABELS[name as NotificationEvent] ?? name, { defaultValue: name })}
+              </Badge>)}
+            </div> : '—'}</Table.Cell>
             <Table.Cell>{callback ? <div className="flex items-center gap-1.5">
               <code className="max-w-56 truncate text-xs" title={callback}>{callback}</code>
               <CopyButton text={callback} size="xs" />

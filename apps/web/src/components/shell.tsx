@@ -3,7 +3,7 @@ import { CommandPalette } from '@cloudflare/kumo/components/command-palette';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import {
   ArrowSquareOutIcon, BellIcon, BuildingsIcon, CaretDownIcon, ChartLineIcon, ClockCounterClockwiseIcon, CloudIcon, CodeIcon,
-  GlobeHemisphereWestIcon, KeyIcon, ListBulletsIcon, ListIcon, LockIcon, MagnifyingGlassIcon, PlugsConnectedIcon, RowsIcon,
+  CubeIcon, FileCodeIcon, GitDiffIcon, GlobeHemisphereWestIcon, ShareNetworkIcon, KeyIcon, ListBulletsIcon, ListIcon, LockIcon, MagnifyingGlassIcon, PlugsConnectedIcon, RowsIcon,
   SealCheckIcon, ShieldCheckIcon, SignOutIcon, SlidersHorizontalIcon, StackIcon, SunIcon, UsersThreeIcon, WrenchIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -14,7 +14,7 @@ import {
   api, approvalsQuery, blueprintsApi, clearSession, findZoneByCfId, hasCapability, inboxQuery, openapiApi, zonesQuery,
   type AssetMatch, type Principal,
 } from '../lib/api';
-import { WORKBENCH_TABS, integrationPages, workspacePages, type WorkbenchTab } from '../lib/navigation';
+import { WORKBENCH_TABS, integrationPages, platformPages, workspacePages, type WorkbenchTab } from '../lib/navigation';
 import { themes, useDensity, useTheme } from '../lib/preferences';
 import { LanguageButton } from '../pages/auth';
 import { Brand, ErrorNotice } from './ui';
@@ -30,7 +30,7 @@ type PaletteItem = {
 
 const TAB_ICONS: Record<WorkbenchTab, ReactNode> = {
   dns: <CloudIcon />, ssl: <LockIcon />, rulesets: <ShieldCheckIcon />,
-  tweaks: <WrenchIcon />, analytics: <ChartLineIcon />, snapshots: <ClockCounterClockwiseIcon />,
+  tweaks: <WrenchIcon />, analytics: <ChartLineIcon />, snapshots: <ClockCounterClockwiseIcon />, terraform: <FileCodeIcon />,
 };
 
 function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => void; user: Principal }) {
@@ -75,6 +75,9 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
     { id: 'cmd:reverse', title: t('reverseSearch'), description: t('cmdReverse'), icon: <MagnifyingGlassIcon />, href: '/dns/reverse-search',
       go: () => void navigate({ to: '/dns/reverse-search', search: current ? { q: current } : {} }) },
     { id: 'cmd:blueprints', title: t('blueprints'), description: t('cmdBlueprints'), icon: <StackIcon />, href: '/blueprints', go: () => void navigate({ to: '/blueprints', search: {} }) },
+    { id: 'cmd:dev', title: t('devPlatform'), description: t('cmdDevPlatform'), icon: <CubeIcon />, href: '/dev', go: () => void navigate({ to: '/dev', search: {} }) },
+    { id: 'cmd:network', title: t('networkTunnels'), description: t('cmdNetwork'), icon: <ShareNetworkIcon />, href: '/network', go: () => void navigate({ to: '/network', search: {} }) },
+    { id: 'cmd:drift', title: t('driftDetection'), description: t('cmdDrift'), icon: <GitDiffIcon />, href: '/drift', go: () => void navigate({ to: '/drift' }) },
     ...(canOpenapi ? [{ id: 'cmd:openapi', title: t('openapi'), description: t('cmdOpenapi'), icon: <CodeIcon />, href: '/openapi',
       go: () => void navigate({ to: '/openapi', search: current ? { q: current } : {} }) }] : []),
     { id: 'cmd:approvals', title: t('approvalQueue'), description: t('cmdApprovals'), icon: <SealCheckIcon />, href: '/integrations/mcp?tab=approvals',
@@ -209,7 +212,7 @@ export function Shell({ user }: { user: Principal }) {
     { to: '/settings/security', label: 'security', icon: ShieldCheckIcon, show: true },
   ] as const;
   const integrationLinks = integrationPages.filter((page) => page.to !== '/openapi' || hasCapability(user, 'openapi:read'));
-  const links = [...adminLinks, ...workspacePages, ...integrationLinks];
+  const links = [...adminLinks, ...workspacePages, ...platformPages, ...integrationLinks];
   const current = links.find((link) => link.to === pathname);
   const closeNav = () => setNavOpen(false);
   const approvals = useQuery(approvalsQuery);
@@ -240,6 +243,14 @@ export function Shell({ user }: { user: Principal }) {
               <GlobeHemisphereWestIcon size={17} aria-hidden />{t('zones')}
             </Link>
             {workspacePages.map(({ to, label, icon: Icon }) => (
+              <Link key={to} to={to} className="nav-link" onClick={closeNav}>
+                <Icon size={17} aria-hidden />{t(label)}
+              </Link>
+            ))}
+          </div>
+          <div>
+            <p className="px-3 pb-1 text-xs font-medium text-kumo-subtle">{t('platformGroup')}</p>
+            {platformPages.map(({ to, label, icon: Icon }) => (
               <Link key={to} to={to} className="nav-link" onClick={closeNav}>
                 <Icon size={17} aria-hidden />{t(label)}
               </Link>

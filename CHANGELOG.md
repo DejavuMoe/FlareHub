@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.2.0]
+
+FlareHub V2：开发者平台、网络与隧道、配置漂移检测和 Terraform 导出。
+
+### 开发者平台（#8、#10）
+
+- 新增 `/dev` 页面，按账号浏览 Workers、Pages、KV、D1 和 R2。Worker 设置页显示兼容日期、标志和绑定，密钥类绑定只显示名称和类型。可按站点列出 Worker 路由。
+- Pages 显示项目、来源仓库、生产分支和最近部署及阶段状态。
+- KV 支持按前缀搜索键、分页、预览值（最多 64 KiB，二进制以 Base64 显示）。写入和删除前需确认，写入需要 `openapi:execute_write` 权限并记录审计。
+- D1 列出数据库和表／视图结构，提供只读 SQL 控制台。只接受单条 `SELECT`、`PRAGMA`、`EXPLAIN` 或 `WITH` 语句，最多返回 1000 行。被拒绝的语句不会发往 Cloudflare，并记为 denied 审计。
+- R2 支持按名称筛选存储桶，并查看自定义域的所有权、SSL 和最低 TLS 状态。
+
+### 网络与隧道（#8、#10）
+
+- 新增 `/network` 页面。Cloudflare Tunnel 列表显示状态、连接数和接入机房。入口规则可增删和排序，并固定保留兜底规则。保存前需确认，服务端会按 `cloudflared` 规则校验，并在写入前把原入口规则摘要记入审计日志（不是完整配置备份）。
+- 服务地址中的 `user:password@` 读取时会替换为 `[REDACTED]@`。整份隧道配置（包括 `originRequest`、`warp-routing` 等字段）中只要还有 `[REDACTED]` 占位符，界面就禁止保存，服务端也会返回 422，脱敏值不会被写回。
+- 电子邮件路由显示站点的路由状态和规则，支持新建、编辑和删除（删除需确认），并列出账号的目标地址。包含多个匹配条件或操作的复合规则不会在简易编辑器中打开，而是引导到 OpenAPI Explorer，避免内容被截断。隧道和邮件规则写入需要 `dns:write` 权限。
+
+### 配置漂移检测与 Terraform（#9、#10）
+
+- 新增 `/drift` 页面，可按蓝图和站点创建漂移监控并设置检查间隔，列表显示 `clean`、`drifted`、`error` 或 `never` 状态。支持立即检查、确认后修复和展开检查历史，历史逐项列出期望值与实际值。
+- 服务端入口启动漂移调度器，按间隔自动检查已启用的监控，并使用后台 Cloudflare 限流配额。发现漂移时写入站内通知，并推送到订阅了 `drift.detected` 的通知渠道。通知页可选择 `drift.detected` 和 `approval.pending` 事件。
+- 修复会在每项写入前创建快照，写入后重新检查并保存结果。
+- 站点工作台新增 Terraform 标签页，可选择 DNS、站点设置、Bot Management 和 Rulesets，生成 `cloudflare/cloudflare` v5 的 HCL，显示资源数，支持复制和下载 `cloudflare-<zone>.tf`。
+
+### 界面
+
+- 侧栏新增「平台」分组，`⌘K` / `Ctrl+K` 新增开发者平台、网络与隧道和漂移检测命令。新页面均按路由懒加载，支持中英双语、亮色／暗色／跟随系统主题和紧凑密度。
+
+### 修复（#7）
+
+- SQLite 测试套件不再依赖执行顺序，CI 中不再出现 `Database has closed`。
+- README 和部署指南补充用 SSH `-L` 隧道临时接入本地 AI／MCP 的方法。
+
 ## v0.1.0
 
 FlareHub 的首个公开版本，采用 Apache-2.0 许可。
