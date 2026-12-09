@@ -246,6 +246,8 @@ export async function cfFetchAll<T>(
 
 export interface VerifyResult {
   valid: boolean;
+  authType?: CfAuthType;
+  accountId?: string;
   /** Token status reported by Cloudflare (`active`, `disabled`, `expired`), or `active` for global keys. */
   status?: string;
   tokenId?: string;
@@ -262,26 +264,58 @@ interface TokenVerifyResult {
   not_before?: string | null;
 }
 
-/**
- * Verifies a credential using the endpoint that matches its type:
- * - user_token    → GET /user/tokens/verify
- * - account_token → GET /accounts/{account_id}/tokens/verify
- * - global_key    → GET /user (X-Auth-Email + X-Auth-Key)
- */
+const ACCOUNT_ID_HINT =
+  'Could not discover the Cloudflare Account ID. Select Account API Token and paste the Account ID shown on the Cloudflare token creation screen.';
+
+async function discoverAccountId(auth: CfAuth, perPage: number): Promise<string> {
+  let accounts: CfEnvelope<{ id: string }[]>;
+  try {
+    accounts = await cfFetch(auth, '/accounts', { query: { per_page: perPage } });
+  } catch (err) {
+    if (!(err instanceof CloudflareApiError)) throw err;
+    // The API can enforce the documented minimum page size of five.
+    if (perPage === 1 && err.status === 400) return discoverAccountId(auth, 5);
+    if (err.status === 403) throw new CloudflareApiError(`${ACCOUNT_ID_HINT} ${err.message}`, err.status, err.errors);
+    throw err;
+  }
+  const accountId = Array.isArray(accounts.result)
+    ? accounts.result.find((account) => typeof account?.id === 'string' && account.id.trim())?.id.trim()
+    : undefined;
+  if (!accountId) throw new CloudflareApiError(ACCOUNT_ID_HINT, 400);
+  return accountId;
+}
+
+async function verifyAccountToken(auth: CfAuth, accountId: string): Promise<VerifyResult> {
+  const authType = 'account_token';
+  const res = await cfFetch<TokenVerifyResult>(
+    { ...auth, authType, accountId },
+    `/accounts/${encodeURIComponent(accountId)}/tokens/verify`
+  );
+  const verdict = tokenVerdict(res.result);
+  return verdict.valid ? { ...verdict, authType, accountId } : verdict;
+}
+
 export async function verifyCredential(auth: CfAuth): Promise<VerifyResult> {
   try {
     switch (auth.authType) {
       case 'user_token': {
-        const res = await cfFetch<TokenVerifyResult>(auth, '/user/tokens/verify');
-        return tokenVerdict(res.result);
+        try {
+          const res = await cfFetch<TokenVerifyResult>(auth, '/user/tokens/verify');
+          return tokenVerdict(res.result);
+        } catch (err) {
+          if (
+            !(err instanceof CloudflareApiError) ||
+            (err.status !== 401 && !err.errors.some(({ code }) => code === 1000 || code === 9109))
+          ) {
+            throw err;
+          }
+        }
+        const accountId = await discoverAccountId(auth, 1);
+        return await verifyAccountToken(auth, accountId);
       }
       case 'account_token': {
-        if (!auth.accountId) return { valid: false, error: 'Account API Token requires an Account ID' };
-        const res = await cfFetch<TokenVerifyResult>(
-          auth,
-          `/accounts/${encodeURIComponent(auth.accountId)}/tokens/verify`
-        );
-        return tokenVerdict(res.result);
+        const accountId = auth.accountId || (await discoverAccountId(auth, 5));
+        return await verifyAccountToken(auth, accountId);
       }
       case 'global_key': {
         if (!auth.email) return { valid: false, error: 'Global API Key requires the Cloudflare account email' };
@@ -293,6 +327,13 @@ export async function verifyCredential(auth: CfAuth): Promise<VerifyResult> {
     }
   } catch (err) {
     if (err instanceof CloudflareApiError) {
+      if (auth.authType === 'global_key' && err.errors.some(({ code }) => code === 6003)) {
+        return {
+          valid: false,
+          error: 'Cloudflare 6003: For an API token, choose Account API Token or User API Token. Global API Key requires the key and its Cloudflare account email.',
+          httpStatus: err.status,
+        };
+      }
       return { valid: false, error: sanitizeUpstreamMessage(err.message, [auth.secret]), httpStatus: err.status };
     }
     if (err instanceof RateLimitExceededError) {

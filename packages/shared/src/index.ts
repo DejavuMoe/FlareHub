@@ -102,13 +102,6 @@ export const CreateCredentialSchema = z
     expiresAt: z.string().datetime().nullable().optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.authType === 'account_token' && !val.accountIdHint) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['accountIdHint'],
-        message: 'Account API Token requires Account ID for verification',
-      });
-    }
     if (val.authType === 'global_key' && !val.emailHint) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

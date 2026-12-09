@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1]
+
+- Account API Token 省略 Account ID 时会自动探测。填在 User API Token 选项里的账户令牌可自动识别并保存正确的凭证类型和 Account ID。探测需要账户读取权限，也可以填写手动获取的 Account ID。
+- Global API Key 验证遇到 Cloudflare `6003` 时，提示 API Token 应使用的凭证类型。
+- `compose.yml` 默认拉取 GHCR 上的 `v0.2.1` 镜像，仅在宿主机 `127.0.0.1:3456` 发布端口。每个 `v*` Git 标签同时发布版本标签和 `latest`。
+- 新建的 SQLite 数据库及其 WAL、共享内存文件使用 `0600`。部署指南补充了 Linux 数据目录权限、容器 UID 映射和镜像升级步骤。
+
 ## [0.2.0]
 
 FlareHub V2：开发者平台、网络与隧道、配置漂移检测和 Terraform 导出。
