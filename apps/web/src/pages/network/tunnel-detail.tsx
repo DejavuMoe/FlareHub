@@ -109,7 +109,7 @@ export function TunnelDetail({ accountId, tunnelId, view, onView, onInstall, onR
     ]} />
 
     {!data ? <SkeletonBlock className="h-64 rounded-xl" />
-      : view === 'overview' ? <TunnelOverview accountId={accountId} tunnel={data} canWrite={writable} onInstall={() => onInstall(data)} onView={onView} />
+      : view === 'overview' ? <TunnelOverview accountId={accountId} tunnel={data} onView={onView} />
         : view === 'hostnames' ? <PublicHostnamesTab accountId={accountId} tunnel={data} canWrite={writable} />
           : view === 'routes' ? <PrivateNetworksTab accountId={accountId} tunnel={data} canWrite={writable} />
             : <ConnectorsTab accountId={accountId} tunnel={data} canWrite={writable} />}
@@ -124,11 +124,9 @@ function StatValue({ loading, children }: { loading: boolean; children: ReactNod
   return loading ? <span className="fh-skeleton inline-block h-6 w-10 align-middle" /> : <>{children}</>;
 }
 
-function TunnelOverview({ accountId, tunnel, canWrite, onInstall, onView }: {
+function TunnelOverview({ accountId, tunnel, onView }: {
   accountId: string;
   tunnel: Tunnel;
-  canWrite: boolean;
-  onInstall: () => void;
   onView: (view: TunnelView) => void;
 }) {
   const { t } = useTranslation();
@@ -149,8 +147,8 @@ function TunnelOverview({ accountId, tunnel, canWrite, onInstall, onView }: {
   const idle = !deleted && connectors.isSuccess && connectorList.length === 0;
 
   return <div className="grid gap-4">
-    {idle && <Banner variant="default" title={t('net_noConnectorsTitle')} description={t('net_noConnectorsHint')}
-      action={canWrite && <Button size="sm" variant="primary" icon={DownloadSimpleIcon} onClick={onInstall}>{t('net_installConnector')}</Button>} />}
+    {/* The install button lives in the page header; the banner only explains why nothing is connected. */}
+    {idle && <Banner variant="default" title={t('net_noConnectorsTitle')} description={t('net_noConnectorsHint')} />}
     {local && <Banner variant="alert" size="sm" description={t('net_locallyManagedHint')} />}
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

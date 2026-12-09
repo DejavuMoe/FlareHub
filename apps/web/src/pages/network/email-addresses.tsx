@@ -84,8 +84,7 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
     {addresses.isError ? <PanelError error={addresses.error} retry={() => void addresses.refetch()} />
       : <NetTable label={t('net_destinationAddresses')} columns={columns} loading={addresses.isPending}
         empty={!list.length ? (needle ? <EmptyState compact title={t('net_noAddressMatch', { query })} />
-          : <EmptyState compact icon={EnvelopeSimpleIcon} title={t('net_noAddresses')} description={t('net_noAddressesHint')}
-            action={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addAddress')}</Button>} />) : undefined}>
+          : <EmptyState compact icon={EnvelopeSimpleIcon} title={t('net_noAddresses')} description={t('net_noAddressesHint')} />) : undefined}>
         {list.map((address) => {
           const used = usage.get(address.email.toLowerCase()) ?? 0;
           return <Table.Row key={address.id}>

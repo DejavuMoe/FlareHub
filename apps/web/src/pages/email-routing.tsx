@@ -48,10 +48,10 @@ function EmailRoutingConsole({ zone, view, onView }: { zone: Zone; view: EmailVi
     <NetDetailHeader back={null} title={zone.name}
       meta={<EmailStatusBadge settings={routing.data?.settings} />}
       description={zone.accountName ?? undefined}
-      actions={<Button size="sm" icon={ArrowsClockwiseIcon} loading={refreshing} onClick={() => {
+      actions={<Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} loading={refreshing} onClick={() => {
         void queryClient.invalidateQueries({ queryKey: netKeys.email(zone.cfZoneId) });
         void queryClient.invalidateQueries({ queryKey: netKeys.addresses(zone.cfAccountId) });
-      }}>{t('refresh')}</Button>} />
+      }} />} />
     <Tabs variant="underline" value={view} onValueChange={(next) => onView(next as EmailView)} tabs={[
       { value: 'overview', label: t('net_tabOverview') },
       { value: 'rules', label: t('net_tabRoutingRules') },

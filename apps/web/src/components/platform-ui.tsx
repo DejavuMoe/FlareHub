@@ -28,7 +28,10 @@ export function useAccountSelection(requested: string | undefined) {
   return { accounts, list, accountId, account: list.find((item) => item.cfAccountId === accountId) };
 }
 
-/** Compact account switcher for page headers. Remembers the choice across account-level pages. */
+/**
+ * Account switcher for page headers. Default-size like the header buttons next to it, so the row has one
+ * height. Remembers the choice across account-level pages.
+ */
 export function AccountSwitcher({ value, onChange, list, disabled }: {
   value: string | undefined;
   onChange: (accountId: string) => void;
@@ -36,7 +39,7 @@ export function AccountSwitcher({ value, onChange, list, disabled }: {
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  return <Select aria-label={t('account')} size="sm" className="w-56 max-w-full" value={value ?? ''} disabled={disabled || !list.length}
+  return <Select aria-label={t('account')} className="w-56 max-w-full" value={value ?? ''} disabled={disabled || !list.length}
     placeholder={t('chooseAccount')}
     onChange={(next) => {
       try { localStorage.setItem(ACCOUNT_KEY, next); } catch { /* storage unavailable */ }
@@ -54,15 +57,15 @@ export function AccountPage({ title, description, account, onAccount, actions, c
   description?: ReactNode;
   account: string | undefined;
   onAccount: (accountId: string) => void;
-  /** Extra header actions (primary "Create …" button), rendered left of the switcher. */
+  /** The page's primary "Create …" button, right of the switcher; hidden while an empty state offers it. */
   actions?: (accountId: string) => ReactNode;
   children: (accountId: string) => ReactNode;
 }) {
   const { t } = useTranslation();
   const { accounts, list, accountId } = useAccountSelection(account);
   return <>
-    <PageHeader title={title} description={description}
-      actions={<>{accountId && actions?.(accountId)}<AccountSwitcher value={accountId} list={list} onChange={onAccount} /></>} />
+    <PageHeader title={title} description={description} primaryAction={accountId && actions?.(accountId)}
+      actions={<AccountSwitcher value={accountId} list={list} onChange={onAccount} />} />
     {accounts.isPending ? <SkeletonBlock className="h-64 rounded-xl" />
       : accounts.isError ? <ErrorNotice error={accounts.error} retry={() => void accounts.refetch()} />
         : !accountId ? <div className="panel"><EmptyState icon={BuildingsIcon} title={t('noAccounts')} description={t('noAccountsHint')} /></div>
@@ -90,7 +93,7 @@ export function AccountPicker({ value, onChange }: { value: string | undefined; 
 }
 
 /**
- * Zone selector. `compact` renders the header variant (no label, small); otherwise a labelled form field.
+ * Zone selector. `compact` renders the page-header variant (no label, fixed width); otherwise a labelled form field.
  * Falls back to the first visible zone when the value is missing.
  */
 export function ZonePicker({ value, onChange, accountId, compact }: {
@@ -118,7 +121,7 @@ export function ZonePicker({ value, onChange, accountId, compact }: {
     if (next) onChange(next);
   };
   return compact
-    ? <Select aria-label={t('zone')} size="sm" className="w-56 max-w-full" value={current ? current.cfZoneId : ''} disabled={!list.length}
+    ? <Select aria-label={t('zone')} className="w-56 max-w-full" value={current ? current.cfZoneId : ''} disabled={!list.length}
       placeholder={zones.isPending ? t('loading') : t('choose')} onChange={change} options={options} />
     : <Select label={t('zone')} value={current ? current.cfZoneId : ''} disabled={!list.length}
       placeholder={zones.isPending ? t('loading') : t('choose')} onChange={change} options={options} />;

@@ -12,22 +12,43 @@ import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import { Input } from '@cloudflare/kumo/components/input';
 import { ArrowLeftIcon, DotsThreeIcon, type Icon } from '@phosphor-icons/react';
 import { Link, type LinkProps } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from './ui';
 import { ErrorNotice } from './ui';
 
 export { Panel } from './workbench-ui';
 
+/*
+ * One call to action at a time. While a page-level empty state offers the page's primary action ("Create
+ * namespace" in the middle of an empty page), the header hides its copy of that action instead of showing
+ * the same button twice. `EmptyState primary` announces itself here; `PageHeader primaryAction` listens.
+ */
+const emptyCta = { count: 0, listeners: new Set<() => void>() };
+function changeEmptyCta(delta: number) {
+  emptyCta.count += delta;
+  for (const listener of emptyCta.listeners) listener();
+}
+function useEmptyCta() {
+  return useSyncExternalStore((listener) => {
+    emptyCta.listeners.add(listener);
+    return () => { emptyCta.listeners.delete(listener); };
+  }, () => emptyCta.count > 0);
+}
+
 /** Page title block: optional back link, title (+ inline badges), description, right-aligned actions. */
-export function PageHeader({ title, description, actions, meta, back }: {
+export function PageHeader({ title, description, actions, primaryAction, meta, back }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  /** The page's main "create" action. Hidden while an empty state on the page offers it (`EmptyState primary`). */
+  primaryAction?: ReactNode;
   /** Badges shown on the title line (plan, status …). */
   meta?: ReactNode;
   back?: { label: string } & Pick<LinkProps, 'to' | 'params' | 'search'>;
 }) {
+  const offeredBelow = useEmptyCta();
+  const primary = offeredBelow ? null : primaryAction;
   return <header className="fh-page-header">
     <div className="min-w-0">
       {back && <Link to={back.to} params={back.params as never} search={back.search as never} className="fh-back-link">
@@ -39,7 +60,7 @@ export function PageHeader({ title, description, actions, meta, back }: {
       </div>
       {description && <p className="fh-page-description">{description}</p>}
     </div>
-    {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    {(actions || primary) && <div className="flex flex-wrap items-center gap-2">{actions}{primary}</div>}
   </header>;
 }
 
@@ -63,14 +84,28 @@ export function SearchField({ value, onChange, placeholder, label, className = '
     value={value} onChange={(event) => onChange(event.target.value)} />;
 }
 
-/** Empty / zero state inside a panel or page. */
-export function EmptyState({ icon: IconComponent, title, description, action, compact }: {
+/**
+ * Empty / zero state inside a panel or page.
+ *
+ * `action` must not repeat a button that is visible right above it (a panel header's "Add"): say what the
+ * panel is for and let that button do the work. A page-level empty state is the exception — pass `primary`
+ * and the page header gives up its copy of the action while this one is on screen.
+ */
+export function EmptyState({ icon: IconComponent, title, description, action, compact, primary }: {
   icon?: Icon;
   title: string;
   description?: ReactNode;
   action?: ReactNode;
   compact?: boolean;
+  /** This empty state carries the page's primary action (see `PageHeader primaryAction`). */
+  primary?: boolean;
 }) {
+  const offers = Boolean(primary && action);
+  useEffect(() => {
+    if (!offers) return;
+    changeEmptyCta(1);
+    return () => changeEmptyCta(-1);
+  }, [offers]);
   return <div className={'fh-empty' + (compact ? ' py-8' : '')}>
     {IconComponent && <span className="fh-empty-icon"><IconComponent size={20} aria-hidden /></span>}
     <p className="fh-empty-title">{title}</p>
@@ -154,12 +189,12 @@ export type RowAction = {
 };
 
 /** Kebab menu for per-row actions. Keeps every row the same width regardless of how many actions apply. */
-export function RowActions({ actions, label }: { actions: Array<RowAction | false | null | undefined>; label?: string }) {
+export function RowActions({ actions, label, size = 'sm' }: { actions: Array<RowAction | false | null | undefined>; label?: string; size?: 'sm' | 'base' }) {
   const { t } = useTranslation();
   const list = actions.filter((action): action is RowAction => Boolean(action));
   if (!list.length) return <span className="inline-block size-8" aria-hidden />;
   return <DropdownMenu>
-    <DropdownMenu.Trigger render={(props) => <Button {...props} size="sm" variant="ghost" shape="square" icon={DotsThreeIcon}
+    <DropdownMenu.Trigger render={(props) => <Button {...props} size={size} variant={size === 'base' ? 'secondary' : 'ghost'} shape="square" icon={DotsThreeIcon}
       aria-label={label ?? t('moreActions')} onClick={(event) => { event.stopPropagation(); props.onClick?.(event); }} />} />
     <DropdownMenu.Content align="end">
       {list.map((action, index) => <div key={action.label + index} className="contents">

@@ -216,11 +216,7 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
             <Banner variant="alert" size="sm" description={t('rul_regexRulesNotice', { count: regexRules })} />
           </div>}
           {current.rules.length === 0
-            ? <EmptyState icon={ShieldCheckIcon} title={t('rul_emptyTitle')} description={t(canWrite ? 'rul_emptyDescription' : 'rul_emptyReadOnly')}
-              action={canWrite ? <>
-                <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => { setSeed(undefined); setSearch({ view: current.phase, item: 'new' }, false); }}>{t('rul_addRule')}</Button>
-                <Button size="sm" icon={BooksIcon} onClick={() => setLibraryOpen(true)}>{t('rul_fromTemplate')}</Button>
-              </> : undefined} />
+            ? <EmptyState icon={ShieldCheckIcon} title={t('rul_emptyTitle')} description={t(canWrite ? 'rul_emptyDescription' : 'rul_emptyReadOnly')} />
             : rows.length === 0
               ? <EmptyState compact icon={MagnifyingGlassIcon} title={t('noMatches')} description={t('rul_filterEmpty')} />
               : <RulesTable rows={rows} total={current.rules.length} regexAllowed={regexAllowed} canWrite={canWrite} busyRuleId={busyRuleId}

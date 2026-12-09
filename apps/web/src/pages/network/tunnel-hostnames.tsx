@@ -15,7 +15,7 @@ import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, Section, SkeletonBlock } from '../../components/layout';
 import {
-  BadgeSlot, DialogActions, DotBadge, NetTable, Truncated, notifyError, useDnsOutcomeToast,
+  DialogActions, DotBadge, NetTable, Truncated, notifyError, useDnsOutcomeToast,
 } from '../../components/network-ui';
 import { IssueList } from '../../components/platform-ui';
 import { ErrorNotice, Modal, Select } from '../../components/ui';
@@ -301,8 +301,7 @@ export function PublicHostnamesTab({ accountId, tunnel, canWrite }: { accountId:
     {!remote && <div className="px-4 pt-3"><Banner variant="alert" size="sm" description={t('net_locallyManagedHint')} /></div>}
     {config.isError ? <PanelError error={config.error} retry={() => void config.refetch()} />
       : <NetTable label={t('net_publicHostnames')} columns={columns} loading={config.isPending}
-        empty={!rules.length && !catchAll ? <EmptyState compact icon={GlobeIcon} title={t('net_noHostnames')} description={t('net_noHostnamesHint')}
-          action={editable && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addHostname')}</Button>} /> : undefined}>
+        empty={!rules.length && !catchAll ? <EmptyState compact icon={GlobeIcon} title={t('net_noHostnames')} description={t('net_noHostnamesHint')} /> : undefined}>
         {rules.map((rule, index) => {
           const summary = originSummary(rule.originRequest, t);
           const host = (rule.hostname ?? '').toLowerCase();

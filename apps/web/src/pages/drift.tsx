@@ -221,10 +221,9 @@ export function DriftPage() {
 
   return <>
     <PageHeader title={t('driftDetection')} description={t('driftDescription')}
-      actions={<>
-        <Button icon={ArrowsClockwiseIcon} loading={monitors.isFetching} onClick={() => void monitors.refetch()}>{t('refresh')}</Button>
-        {canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button>}
-      </>} />
+      actions={<Button variant="ghost" shape="square" icon={ArrowsClockwiseIcon} loading={monitors.isFetching}
+        aria-label={t('refresh')} onClick={() => void monitors.refetch()} />}
+      primaryAction={canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button>} />
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label={t('driftMonitors')} icon={PulseIcon} value={monitors.data ? list.length : '—'} />
       <Stat label={t('enabled')} icon={CheckCircleIcon} value={monitors.data ? list.filter((m) => m.enabled).length : '—'} />
@@ -234,7 +233,7 @@ export function DriftPage() {
     <Panel title={t('driftMonitors')} description={t('driftSchedulerHint')}>
       {check.error ? <PanelError error={check.error} /> : null}
       {monitors.isPending ? <SkeletonRows rows={4} columns={6} /> : monitors.isError ? <PanelError error={monitors.error} retry={() => void monitors.refetch()} />
-        : !list.length ? <EmptyState icon={PulseIcon} title={t('noDriftMonitors')} description={t('dr_emptyHint')}
+        : !list.length ? <EmptyState primary icon={PulseIcon} title={t('noDriftMonitors')} description={t('dr_emptyHint')}
           action={canWrite ? <Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button> : undefined} />
         : <DataTable title={t('driftMonitors')} minWidth="64rem"
           columns={['w-11', '', 'w-[18%]', 'w-28', 'w-36', 'w-40', 'w-20', 'w-40']}

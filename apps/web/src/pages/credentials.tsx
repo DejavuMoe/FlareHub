@@ -253,13 +253,13 @@ export function CredentialsPage() {
     <PageHeader
       title={t('credentials')}
       description={t('credentialsDescription')}
-      actions={<Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('addCredential')}</Button>}
+      primaryAction={<Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('addCredential')}</Button>}
     />
     <Egress />
     {incompleteSync && <Banner variant="alert" description={t('initialSyncFailed')} />}
     <section className="panel overflow-hidden">
       {list.isPending ? <SkeletonRows rows={3} columns={5} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
-        : !credentials.length ? <EmptyState icon={KeyIcon} title={t('cr_emptyTitle')} description={t('credentialEmpty')}
+        : !credentials.length ? <EmptyState primary icon={KeyIcon} title={t('cr_emptyTitle')} description={t('credentialEmpty')}
           action={<Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('addCredential')}</Button>} />
           : <DataTable
             title={t('credentials')}

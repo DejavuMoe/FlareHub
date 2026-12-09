@@ -112,7 +112,7 @@ function TunnelList({ accountId, query, canWrite, onQuery, onCreate, onDialog }:
       : <NetTable label={t('nav_tunnels')} columns={columns} loading={tunnels.isPending}
         empty={!rows.length ? (needle
           ? <EmptyState compact title={t('net_noTunnelMatch', { query })} />
-          : <EmptyState icon={PlugsConnectedIcon} title={t('net_noTunnels')} description={t('net_noTunnelsHint')}
+          : <EmptyState primary icon={PlugsConnectedIcon} title={t('net_noTunnels')} description={t('net_noTunnelsHint')}
             action={canWrite && <Button variant="primary" icon={PlusIcon} onClick={onCreate}>{t('net_createTunnel')}</Button>} />) : undefined}>
         {rows.map((tunnel) => {
           const deleted = Boolean(tunnel.deletedAt);

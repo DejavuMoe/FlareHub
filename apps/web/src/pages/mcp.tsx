@@ -200,8 +200,7 @@ function TokensPanel() {
       <code className="text-xs">{mcpUrl()}</code><CopyButton text={mcpUrl()} size="xs" /></span>}
       actions={canCreate && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('createMcpToken')}</Button>}>
       {tokens.isPending ? <SkeletonRows rows={3} columns={6} /> : tokens.isError ? <PanelError error={tokens.error} retry={() => void tokens.refetch()} />
-        : !list.length ? <EmptyState icon={KeyIcon} title={t('mcpTokensEmpty')} description={t('mcp_emptyHint')}
-          action={canCreate ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('createMcpToken')}</Button> : undefined} />
+        : !list.length ? <EmptyState icon={KeyIcon} title={t('mcpTokensEmpty')} description={t('mcp_emptyHint')} />
           : <DataTable title={t('mcpTokens')} minWidth="60rem" columns={['w-[22%]', 'w-36', '', 'w-36', 'w-36', 'w-24', 'w-14']}
             headers={[t('name'), t('maxRiskLevel'), t('tokenScopes'), t('lastUsed'), t('expires'), t('status'), <span className="sr-only">{t('actions')}</span>]}>
             {list.map((token) => {

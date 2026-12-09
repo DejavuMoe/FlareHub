@@ -265,7 +265,7 @@ function D1Console({ accountId, creating, onCreating }: { accountId: string; cre
   return <>
     {databases.isPending ? <SplitView list={<SkeletonBlock className="h-72 rounded-xl" />}><SkeletonBlock className="h-28 rounded-xl" /><SkeletonBlock className="h-96 rounded-xl" /></SplitView>
       : databases.isError ? <ErrorNotice error={databases.error} retry={() => void databases.refetch()} />
-        : !list.length ? <div className="panel"><EmptyState icon={DatabaseIcon} title={t('sto_d1NoDatabases')} description={t('sto_d1NoDatabasesHint')} action={createButton} /></div>
+        : !list.length ? <div className="panel"><EmptyState primary icon={DatabaseIcon} title={t('sto_d1NoDatabases')} description={t('sto_d1NoDatabasesHint')} action={createButton} /></div>
           : <SplitView list={<div className="panel overflow-hidden">
             <div className="border-b border-kumo-hairline p-2.5">
               <SearchField className="w-full" value={filter} onChange={setFilter} placeholder={t('sto_d1SearchDatabases')} />
