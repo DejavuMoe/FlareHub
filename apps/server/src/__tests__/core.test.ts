@@ -15,7 +15,19 @@ delete process.env.FLAREHUB_DB_PATH;
 delete process.env.FLAREHUB_MASTER_KEY;
 delete process.env.FLAREHUB_MASTER_KEY_FILE;
 
-const { initDatabase, sqlite } = await import('../db');
+// Bun shares one module registry across test files: `config` / `db` may already be loaded by
+// another suite (whose database it closed), so repoint config and open our own isolated DB.
+const { config } = await import('../config');
+config.dataDir = dataDir;
+config.dbPath = join(dataDir, 'flarehub.db');
+config.masterKeyPath = join(dataDir, 'master.key');
+config.webDistDir = join(dataDir, 'no-web-dist');
+
+const dbModule = await import('../db');
+dbModule.openDatabase(config.dbPath);
+const { initDatabase } = dbModule;
+// Live accessor: `openDatabase` swaps the handle, so never cache it.
+const sqlite = () => dbModule.sqlite;
 const { createApp } = await import('../app');
 const { decryptSecret } = await import('../crypto/vault');
 const { setCloudflareFetch } = await import('../cloudflare/client');
@@ -176,7 +188,7 @@ let viewerId = '';
 afterAll(() => {
   setCloudflareFetch();
   try {
-    sqlite.close();
+    sqlite().close();
   } catch {
     // ignore
   }
@@ -227,7 +239,7 @@ describe('owner bootstrap & sessions', () => {
       expect(wrongHeader.status).toBe(403);
       const wrongBody = await new Client().post('/api/auth/bootstrap', { ...OWNER, setupToken: 'nope' });
       expect(wrongBody.status).toBe(403);
-      expect(sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM users').get()!.n).toBe(0);
+      expect(sqlite().query<{ n: number }, []>('SELECT COUNT(*) AS n FROM users').get()!.n).toBe(0);
     } finally {
       delete process.env.FLAREHUB_SETUP_TOKEN;
     }
@@ -241,7 +253,7 @@ describe('owner bootstrap & sessions', () => {
     expect(res.body.user.email).toBe('owner@example.com');
     expect(res.body.user.bindings[0]).toMatchObject({ roleId: BUILTIN_ROLE_IDS.OWNER, scopeType: 'global' });
 
-    const row = sqlite.query<{ password_hash: string }, []>('SELECT password_hash FROM users').get();
+    const row = sqlite().query<{ password_hash: string }, []>('SELECT password_hash FROM users').get();
     expect(row!.password_hash.startsWith('$argon2id$')).toBe(true);
 
     const status = await owner.get('/api/auth/status');
@@ -280,7 +292,7 @@ describe('TOTP 2FA', () => {
     secret = setup.body.secret;
     expect(setup.body.otpauthUrl).toStartWith('otpauth://totp/');
 
-    const row = sqlite
+    const row = sqlite()
       .query<{ id: string; totp_secret_enc: string }, []>('SELECT id, totp_secret_enc FROM users WHERE is_owner = 1')
       .get()!;
     expect(row.totp_secret_enc.startsWith('enc:v1:')).toBe(true);
@@ -378,13 +390,13 @@ describe('credential vault & Cloudflare sync', () => {
     expect(verify.body.verification.valid).toBe(false);
     expect(JSON.stringify(verify.body)).not.toContain(LEAKY_TOKEN);
 
-    const row = sqlite
+    const row = sqlite()
       .query<{ last_error: string }, [string]>('SELECT last_error FROM cf_credentials WHERE id = ?')
       .get(id)!;
     expect(row.last_error).not.toContain(LEAKY_TOKEN);
     expect(row.last_error.length).toBeLessThanOrEqual(320);
 
-    const audit = sqlite.query<{ summary: string }, []>('SELECT summary FROM audit_logs').all();
+    const audit = sqlite().query<{ summary: string }, []>('SELECT summary FROM audit_logs').all();
     expect(audit.some((a) => a.summary.includes(LEAKY_TOKEN))).toBe(false);
 
     expect((await owner.del(`/api/credentials/${id}`)).status).toBe(200);
@@ -419,7 +431,7 @@ describe('credential vault & Cloudflare sync', () => {
     expect(JSON.stringify(res.body)).not.toContain(USER_TOKEN);
     credentialId = res.body.credential.id;
 
-    const row = sqlite
+    const row = sqlite()
       .query<{ encrypted_secret: string }, [string]>('SELECT encrypted_secret FROM cf_credentials WHERE id = ?')
       .get(credentialId)!;
     expect(row.encrypted_secret.startsWith('enc:v1:')).toBe(true);
@@ -428,8 +440,8 @@ describe('credential vault & Cloudflare sync', () => {
     // AAD binds the ciphertext to its row id.
     expect(() => decryptSecret(row.encrypted_secret, 'cf_cred:another-id')).toThrow();
 
-    const zoneCount = sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_zones').get()!.n;
-    const ftsCount = sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_assets_fts').get()!.n;
+    const zoneCount = sqlite().query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_zones').get()!.n;
+    const ftsCount = sqlite().query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_assets_fts').get()!.n;
     expect(zoneCount).toBe(3);
     expect(ftsCount).toBe(5); // 2 accounts + 3 zones
   });
@@ -462,7 +474,7 @@ describe('credential vault & Cloudflare sync', () => {
     const sync = await owner.post(`/api/credentials/${credentialId}/sync`);
     expect(sync.status).toBe(200);
     expect(sync.body.sync).toMatchObject({ accounts: 2, zones: 3 });
-    expect(sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_assets_fts').get()!.n).toBe(5);
+    expect(sqlite().query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_assets_fts').get()!.n).toBe(5);
   });
 
   test('credentials of the same Cloudflare identity share one rate-limit bucket', async () => {
@@ -597,11 +609,11 @@ describe('RBAC enforcement', () => {
 
   test('search applies RBAC scope before LIMIT', async () => {
     // 600 better-ranked hits in an account the Operator cannot see.
-    const insert = sqlite.prepare(
+    const insert = sqlite().prepare(
       `INSERT INTO cf_assets_fts (asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle, content)
        VALUES ('zone', ?, 'acc-noise', ?, ?, 'noise', 'example example example')`
     );
-    sqlite.transaction(() => {
+    sqlite().transaction(() => {
       for (let i = 0; i < 600; i++) insert.run(`noise-${i}`, `noise-zone-${i}`, `example${i}.example`);
     })();
     try {
@@ -613,7 +625,7 @@ describe('RBAC enforcement', () => {
       expect(all.body.results).toHaveLength(5);
       expect(all.body.results.some((r: any) => r.cfAccountId === 'acc-noise')).toBe(true);
     } finally {
-      sqlite.run(`DELETE FROM cf_assets_fts WHERE cf_account_id = 'acc-noise'`);
+      sqlite().run(`DELETE FROM cf_assets_fts WHERE cf_account_id = 'acc-noise'`);
     }
   });
 

@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     ports:
       - "3456:3456"
+    # Safest when no public exposure is needed: use "127.0.0.1:3456:3456" and reach it via
+    # `ssh -N -L 3456:127.0.0.1:3456 user@your-server` (see docs/DEPLOYMENT.md).
     volumes:
       - ./data:/app/data
     environment:

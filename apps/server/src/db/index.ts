@@ -39,6 +39,12 @@ export function openDatabase(path: string = config.dbPath): void {
  * Idempotent: safe to run on every server startup.
  */
 export function initDatabase(): void {
+  // Resilience: if the shared handle was closed (e.g. by another test suite's teardown), reopen it.
+  try {
+    sqlite.query('SELECT 1').get();
+  } catch {
+    openDatabase();
+  }
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,

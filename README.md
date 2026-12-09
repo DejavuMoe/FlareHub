@@ -69,6 +69,20 @@ bearer_token_env_var = "FLAREHUB_MCP_TOKEN"
 
 参见 [Codex MCP 文档](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)。
 
+### 推荐：用 SSH `-L` 隧道临时接入本地 AI
+
+只在需要让本地 AI（Claude Code / Codex）查看或操作 Cloudflare 时才接入，不必把 FlareHub 暴露到公网。
+
+1. 服务器上只监听本机：把 Compose 端口写成 `127.0.0.1:3456:3456`（无需公网访问时最安全）。
+2. 需要时在本地打开隧道：
+
+```bash
+ssh -N -L 3456:127.0.0.1:3456 user@your-server
+```
+
+3. 把 Claude Code / Codex 的 MCP 地址指向 `http://127.0.0.1:3456/mcp`，携带 `Bearer fhmcp_...` Token。
+4. 任务完成后按 `Ctrl+C` 关闭隧道，攻击面随之归零。
+
 ## 本地开发
 
 安装 [mise](https://mise.jdx.dev/) 和 Node.js 24，在仓库根目录执行：
