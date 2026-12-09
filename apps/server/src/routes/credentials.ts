@@ -106,6 +106,13 @@ const CreateQuerySchema = z.object({
   skipVerify: z.enum(['true', 'false']).optional(),
 });
 const EgressQuerySchema = z.object({ force: z.enum(['true', 'false']).optional() });
+const UpdateCredentialSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    /** Replacement secret (token rotation). Verified with Cloudflare before it is stored. */
+    secret: z.string().trim().min(8).max(500).optional(),
+  })
+  .refine((body) => body.name !== undefined || body.secret !== undefined, 'Nothing to update');
 
 export const credentialRoutes = new Hono<AppEnv>()
   .use(requireAuth, requireCapability('credential:manage'))
@@ -213,6 +220,63 @@ export const credentialRoutes = new Hono<AppEnv>()
 
     const row = await getCredentialRow(id);
     return c.json({ credential: row ? serializeOne(row) : null, verification, sync, syncError }, 201);
+  })
+
+  .patch('/:id', jsonBody(UpdateCredentialSchema), async (c) => {
+    const principal = c.get('principal');
+    const row = await getCredentialRow(c.req.param('id'));
+    if (!row) return c.json({ error: 'Credential not found' }, 404);
+    const body = c.req.valid('json');
+    const now = Date.now();
+    const changes: Partial<typeof cfCredentials.$inferInsert> = { updatedAt: now };
+    const parts: string[] = [];
+    if (body.name !== undefined && body.name !== row.name) {
+      changes.name = body.name;
+      parts.push(`renamed to '${body.name}'`);
+    }
+    if (body.secret !== undefined) {
+      const auth: CfAuth = { ...credentialToAuth(row), secret: body.secret };
+      const verification = await verifyCredential(auth);
+      if (!verification.valid) {
+        const reason = safeError(verification.error ?? 'invalid', body.secret);
+        await recordAudit({
+          actorUserId: principal.userId,
+          action: 'credential.update',
+          targetScope: 'global',
+          summary: `Credential '${row.name}': replacement secret rejected by Cloudflare: ${reason}`,
+          status: 'error',
+          cfStatusCode: verification.httpStatus ?? null,
+          ip: clientIp(c),
+        });
+        return c.json({ error: `Cloudflare rejected the new secret: ${reason}`, verification: { ...verification, error: reason } }, 400);
+      }
+      Object.assign(changes, {
+        encryptedSecret: encryptCredentialSecret(row.id, body.secret),
+        authType: verification.authType,
+        accountIdHint: verification.accountId ?? row.accountIdHint,
+        status: 'active',
+        lastVerifiedAt: now,
+        lastError: null,
+        expiresAt: parseExpiry(null, verification.expiresOn),
+      });
+      parts.push('secret replaced');
+    }
+    if (parts.length) {
+      await db.update(cfCredentials).set(changes).where(eq(cfCredentials.id, row.id));
+      const updated = await getCredentialRow(row.id);
+      const originalRateLimitKey = rateLimitKeyForCredentialRow(row);
+      if (updated && originalRateLimitKey !== rateLimitKeyForCredentialRow(updated)) resetPrivateBucket(originalRateLimitKey);
+      await recordAudit({
+        actorUserId: principal.userId,
+        action: 'credential.update',
+        targetScope: 'global',
+        summary: `Credential '${row.name}' ${parts.join(', ')}`,
+        status: 'ok',
+        ip: clientIp(c),
+      });
+    }
+    const updated = await getCredentialRow(row.id);
+    return c.json({ credential: updated ? serializeOne(updated) : null });
   })
 
   .post('/:id/verify', async (c) => {

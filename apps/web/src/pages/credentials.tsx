@@ -4,23 +4,26 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Collapsible } from '@cloudflare/kumo/components/collapsible';
 import { Input } from '@cloudflare/kumo/components/input';
 import { LayerCard } from '@cloudflare/kumo/components/layer-card';
-import { Meter } from '@cloudflare/kumo/components/meter';
 import { Table } from '@cloudflare/kumo/components/table';
 import { CF_AUTH_TYPES, CreateCredentialSchema } from '@flarehub/shared';
 import {
-  ArrowClockwiseIcon, ArrowSquareOutIcon, BookOpenTextIcon, CaretDownIcon, GlobeSimpleIcon, PlusIcon,
+  ArrowClockwiseIcon, ArrowSquareOutIcon, BookOpenTextIcon, CaretDownIcon, GlobeSimpleIcon, KeyIcon, PencilSimpleIcon,
+  PlusIcon, SealCheckIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
+import { QuotaBar } from '../components/rules-ui';
 import {
-  Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading,
-  Modal, PageHeading, StatusBadge, formText,
+  Confirm, DataTable, DateValue, ErrorNotice, FormActions,
+  Modal, StatusBadge, formText,
 } from '../components/ui';
 import { CopyButton, Segmented } from '../components/workbench-ui';
 import {
   api, ApiError, credentialsQuery, endpoint, queryClient, refreshAssets, type Credential,
 } from '../lib/api';
+import { notify } from '../lib/toast';
 
 type EgressAddresses = { ipv4: string | null; ipv6: string | null };
 const egressQuery = {
@@ -33,7 +36,9 @@ const RESTRICT_TOKENS_DOCS = 'https://developers.cloudflare.com/fundamentals/api
 function EgressAddressList() {
   const { t } = useTranslation();
   const addresses = useQuery(egressQuery);
-  if (addresses.isPending) return <p role="status" className="text-sm text-kumo-subtle">{t('loading')}</p>;
+  if (addresses.isPending) return <div role="status" aria-label={t('loading')} className="flex gap-2">
+    <span className="fh-skeleton h-8 w-48" /><span className="fh-skeleton h-8 w-64" />
+  </div>;
   if (addresses.isError) return <div className="flex flex-wrap items-center gap-2 text-sm text-kumo-subtle">
     <span>{t('egressFailed')}</span>
     <Button size="sm" variant="secondary" onClick={() => void addresses.refetch()}>{t('retry')}</Button>
@@ -174,12 +179,43 @@ function CredentialDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
 
 type Operation = { id: string; action: 'verify' | 'sync' | 'delete' };
 
+/** Rename a credential or paste a rotated token; the new secret is verified with Cloudflare before it is stored. */
+function EditCredentialDialog({ credential, onClose }: { credential: Credential; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(credential.name);
+  const [secret, setSecret] = useState('');
+  const save = useMutation({
+    mutationFn: () => api<{ credential: Credential }>(endpoint('/credentials', credential.id), {
+      method: 'PATCH',
+      body: { ...(name.trim() !== credential.name ? { name: name.trim() } : {}), ...(secret.trim() ? { secret: secret.trim() } : {}) },
+    }),
+    onSuccess: async () => {
+      notify.success(t(secret.trim() ? 'cr_secretReplaced' : 'saved'), name.trim());
+      onClose();
+      await queryClient.invalidateQueries({ queryKey: credentialsQuery.queryKey });
+    },
+  });
+  const changed = (name.trim() && name.trim() !== credential.name) || secret.trim().length >= 8;
+  return <Modal title={t('cr_editTitle')} busy={save.isPending} onClose={onClose}>
+    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (changed) save.mutate(); }}>
+      <Input label={t('credentialName')} value={name} required maxLength={100} onChange={(event) => setName(event.target.value)} />
+      <Input label={t(credential.authType === 'global_key' ? 'cr_newGlobalKey' : 'cr_newToken')} type="password" autoComplete="off"
+        value={secret} minLength={8} description={t('cr_newSecretHint')} onChange={(event) => setSecret(event.target.value)} />
+      <ErrorNotice error={save.error} />
+      <div className="flex justify-end gap-2">
+        <Button type="button" onClick={onClose} disabled={save.isPending}>{t('cancel')}</Button>
+        <Button type="submit" variant="primary" loading={save.isPending} disabled={!changed}>{t('save')}</Button>
+      </div>
+    </form>
+  </Modal>;
+}
+
 export function CredentialsPage() {
   const { t } = useTranslation();
   const list = useQuery({ ...credentialsQuery, refetchInterval: 30_000 });
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Credential>();
   const [deleting, setDeleting] = useState<Credential>();
-  const [notice, setNotice] = useState('');
   const [incompleteSync, setIncompleteSync] = useState(false);
   const update = useMutation({
     mutationFn: async ({ id, action }: Operation) => {
@@ -195,13 +231,13 @@ export function CredentialsPage() {
         await api(path + '/sync', { method: 'POST' });
       }
     },
-    onMutate: () => {
-      setNotice('');
-      setIncompleteSync(false);
-    },
+    onMutate: () => setIncompleteSync(false),
     onSuccess: (_, { action }) => {
-      setNotice(action === 'verify' ? 'verified' : action === 'sync' ? 'synced' : 'removed');
+      notify.success(t(action === 'verify' ? 'verified' : action === 'sync' ? 'synced' : 'removed'));
       setDeleting(undefined);
+    },
+    onError: (error, { action }) => {
+      if (action !== 'delete') notify.error(t(action === 'verify' ? 'verifyFailed' : 'syncFailed'), error instanceof ApiError ? error.detail : undefined);
     },
     onSettled: async (_, __, operation) => {
       await Promise.all([
@@ -211,62 +247,69 @@ export function CredentialsPage() {
     },
   });
   const credentials = list.data?.credentials ?? [];
+  const busyId = update.isPending ? update.variables?.id : undefined;
 
   return <>
-    <PageHeading
+    <PageHeader
       title={t('credentials')}
       description={t('credentialsDescription')}
       actions={<Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('addCredential')}</Button>}
     />
     <Egress />
-    {notice && <p role="status" className="text-sm text-kumo-success">{t(notice)}</p>}
     {incompleteSync && <Banner variant="alert" description={t('initialSyncFailed')} />}
-    {!deleting && <ErrorNotice error={update.error} />}
     <section className="panel overflow-hidden">
-      {list.isPending ? <Loading /> : list.isError ? <div className="p-4">
-        <ErrorNotice error={list.error} retry={() => void list.refetch()} />
-      </div> : <DataTable
-        title={t('credentials')}
-        headers={[t('name'), t('status'), t('lastVerified'), t('rateLimit'), t('actions')]}
-        empty={credentials.length ? undefined : t('credentialEmpty')}
-      >
-        {credentials.map((credential) => {
-          const rate = credential.rateLimit;
-          return <Table.Row key={credential.id}>
-            <Table.Cell>
-              <div className="font-medium">{credential.name}</div>
-              <div className="text-xs text-kumo-subtle">{t(credential.authType)}</div>
-            </Table.Cell>
-            <Table.Cell><StatusBadge value={credential.status} /></Table.Cell>
-            <Table.Cell><DateValue value={credential.lastVerifiedAt} /></Table.Cell>
-            <Table.Cell>
-              {rate ? <Meter
-                className="min-w-36"
-                label={t('rateLimit')}
-                value={Math.min(100, rate.used / rate.limit * 100)}
-                customValue={t('rateLimitUsage', { used: rate.used, limit: rate.limit })}
-                indicatorClassName={rate.warning ? 'bg-kumo-warning' : undefined}
-              /> : <span className="text-xs text-kumo-subtle">{t('rateLimitUnavailable')}</span>}
-            </Table.Cell>
-            <Table.Cell>
-              <div className="flex justify-end gap-2">
-                <Button size="sm" disabled={update.isPending} onClick={() => update.mutate({ id: credential.id, action: 'verify' })}>{t('verify')}</Button>
-                <Button size="sm" icon={ArrowClockwiseIcon} disabled={update.isPending}
-                  onClick={() => update.mutate({ id: credential.id, action: 'sync' })}>{t('sync')}</Button>
-                <Button size="sm" variant="secondary-destructive" disabled={update.isPending}
-                  onClick={() => { update.reset(); setDeleting(credential); }}>{t('delete')}</Button>
-              </div>
-            </Table.Cell>
-          </Table.Row>;
-        })}
-      </DataTable>}
+      {list.isPending ? <SkeletonRows rows={3} columns={5} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
+        : !credentials.length ? <EmptyState icon={KeyIcon} title={t('cr_emptyTitle')} description={t('credentialEmpty')}
+          action={<Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('addCredential')}</Button>} />
+          : <DataTable
+            title={t('credentials')}
+            minWidth="64rem"
+            columns={['', 'w-44', 'w-28', 'w-44', 'w-44', 'w-32']}
+            headers={[t('name'), t('cr_assets'), t('status'), t('lastVerified'), t('rateLimit'), <span className="sr-only">{t('actions')}</span>]}
+          >
+            {credentials.map((credential) => {
+              const rate = credential.rateLimit;
+              return <Table.Row key={credential.id}>
+                <Table.Cell>
+                  <div className="truncate font-medium" title={credential.name}>{credential.name}</div>
+                  <div className="truncate text-xs text-kumo-subtle">{t(credential.authType)}</div>
+                  {credential.lastError && credential.status !== 'active' && <div className="truncate text-xs text-kumo-danger" title={credential.lastError}>{credential.lastError}</div>}
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap text-sm tabular-nums text-kumo-strong">
+                  {t('cr_assetCount', { accounts: credential.accountCount ?? 0, zones: credential.zoneCount ?? 0 })}
+                </Table.Cell>
+                <Table.Cell><StatusBadge value={credential.status} /></Table.Cell>
+                <Table.Cell className="text-kumo-subtle"><DateValue value={credential.lastVerifiedAt} /></Table.Cell>
+                <Table.Cell>
+                  {rate ? <div className="grid gap-1.5" title={t('rateLimit')}>
+                    <span className={'text-xs tabular-nums ' + (rate.warning ? 'text-kumo-warning' : 'text-kumo-strong')}>
+                      {t('rateLimitUsage', { used: rate.used, limit: rate.limit })}
+                    </span>
+                    <QuotaBar used={rate.used} limit={rate.limit} label={t('rateLimit')} />
+                  </div> : <span className="text-xs text-kumo-subtle">{t('rateLimitUnavailable')}</span>}
+                </Table.Cell>
+                <Table.Cell>
+                  <div className="flex items-center justify-end gap-1">
+                    <Button size="sm" icon={ArrowClockwiseIcon} loading={busyId === credential.id && update.variables?.action === 'sync'}
+                      disabled={update.isPending} onClick={() => update.mutate({ id: credential.id, action: 'sync' })}>{t('sync')}</Button>
+                    <RowActions actions={[
+                      { label: t('verify'), icon: SealCheckIcon, disabled: update.isPending, onSelect: () => update.mutate({ id: credential.id, action: 'verify' }) },
+                      { label: t('cr_edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(credential) },
+                      { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { update.reset(); setDeleting(credential); } },
+                    ]} />
+                  </div>
+                </Table.Cell>
+              </Table.Row>;
+            })}
+          </DataTable>}
     </section>
     {adding && <CredentialDialog onClose={() => setAdding(false)} onAdded={(syncFailed) => {
       update.reset();
       setAdding(false);
-      setNotice('saved');
+      notify.success(t('saved'));
       setIncompleteSync(syncFailed);
     }} />}
+    {editing && <EditCredentialDialog credential={editing} onClose={() => setEditing(undefined)} />}
     {deleting && <Confirm
       title={t('deleteCredential')} description={t('deleteCredentialPrompt', { name: deleting.name })}
       action={t('delete')} onClose={() => { update.reset(); setDeleting(undefined); }}

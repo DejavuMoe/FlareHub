@@ -2,20 +2,72 @@ import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
-import { FingerprintIcon, ShieldCheckIcon } from '@phosphor-icons/react';
+import { FingerprintIcon, LockKeyIcon, PlusIcon, ShieldCheckIcon, TrashIcon } from '@phosphor-icons/react';
 import {
   browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
 import {
-  Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading, TotpInput, formText,
+  Confirm, DataTable, DateValue, ErrorNotice, FormActions, Modal, TotpInput, formText,
 } from '../components/ui';
-import { api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
+import { ApiError, api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
 const passkeysKey = ['auth', 'passkeys'];
+
+function PasswordDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const change = useMutation({
+    mutationFn: (form: FormData) => {
+      const currentPassword = formText(form, 'currentPassword');
+      const newPassword = formText(form, 'newPassword');
+      if (newPassword !== formText(form, 'confirmPassword')) throw new ApiError(400, 'password_mismatch', t('sec_mismatch'));
+      return api('/auth/password', { method: 'POST', body: { currentPassword, newPassword } });
+    },
+    onSuccess: () => {
+      notify.success(t('sec_passwordChanged'), t('sec_otherSessions'));
+      onClose();
+    },
+  });
+  return <Modal title={t('sec_changePassword')} onClose={onClose} busy={change.isPending}>
+    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); change.mutate(new FormData(event.currentTarget)); }}>
+      <Input label={t('sec_currentPassword')} name="currentPassword" type="password" autoComplete="current-password" required />
+      <Input label={t('sec_newPassword')} name="newPassword" type="password" autoComplete="new-password" required minLength={10}
+        description={t('passwordHint')} />
+      <Input label={t('sec_confirmPassword')} name="confirmPassword" type="password" autoComplete="new-password" required minLength={10} />
+      <ErrorNotice error={change.error} />
+      <FormActions submit={t('sec_changePassword')} onClose={onClose} busy={change.isPending} />
+    </form>
+  </Modal>;
+}
+
+/** One security factor: icon, title (+ status badge), description, action on the right; optional body below. */
+function FactorCard({ icon: IconComponent, title, badge, description, action, children }: {
+  icon: typeof ShieldCheckIcon;
+  title: string;
+  badge?: ReactNode;
+  description: string;
+  action: ReactNode;
+  children?: ReactNode;
+}) {
+  return <section className="panel overflow-hidden">
+    <div className="flex flex-wrap items-start justify-between gap-4 p-5">
+      <div className="flex min-w-0 flex-1 basis-80 items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-kumo-recessed text-kumo-strong"><IconComponent size={18} aria-hidden /></span>
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-2 font-semibold">{title}{badge}</h2>
+          <p className="mt-1 text-sm text-kumo-subtle">{description}</p>
+        </div>
+      </div>
+      {action}
+    </div>
+    {children}
+  </section>;
+}
 
 function TotpDialog({ enabled, onClose }: { enabled: boolean; onClose: () => void }) {
   const { t } = useTranslation();
@@ -29,6 +81,7 @@ function TotpDialog({ enabled, onClose }: { enabled: boolean; onClose: () => voi
       method: 'POST', body: { code },
     }),
     onSuccess: async () => {
+      notify.success(t(enabled ? 'sec_totpDisabled' : 'sec_totpEnabled'));
       await queryClient.invalidateQueries({ queryKey: authQuery.queryKey });
       onClose();
     },
@@ -75,6 +128,7 @@ function PasskeyDialog({ onClose }: { onClose: () => void }) {
       await api('/auth/passkey/register/verify', { method: 'POST', body: { response, name } });
     },
     onSuccess: async () => {
+      notify.success(t('sec_passkeyAdded'));
       await queryClient.invalidateQueries({ queryKey: passkeysKey });
       onClose();
     },
@@ -95,6 +149,7 @@ function PasskeyDialog({ onClose }: { onClose: () => void }) {
 export function SecurityPage() {
   const { t } = useTranslation();
   const user = usePrincipal();
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [totpOpen, setTotpOpen] = useState(false);
   const [passkeyOpen, setPasskeyOpen] = useState(false);
   const [removing, setRemoving] = useState<Passkey>();
@@ -105,61 +160,41 @@ export function SecurityPage() {
   const remove = useMutation({
     mutationFn: (id: string) => api(endpoint('/auth/passkeys', id), { method: 'DELETE' }),
     onSuccess: async () => {
+      notify.success(t('sec_passkeyRemoved'));
       await queryClient.invalidateQueries({ queryKey: passkeysKey });
       setRemoving(undefined);
     },
   });
   const supportsPasskeys = browserSupportsWebAuthn();
+  const list = passkeys.data?.passkeys ?? [];
 
   return <>
-    <PageHeading title={t('security')} description={t('securityDescription')} />
-    <section className="panel flex flex-wrap items-start justify-between gap-4 p-5">
-      <div className="flex items-start gap-3">
-        <ShieldCheckIcon size={21} className="mt-0.5 text-kumo-info" aria-hidden />
-        <div>
-          <h2 className="flex flex-wrap items-center gap-2 font-semibold">
-            {t('totp')}
-            <Badge variant={user.totpEnabled ? 'success' : 'neutral'}>{t(user.totpEnabled ? 'enabled' : 'disabled')}</Badge>
-          </h2>
-          <p className="mt-1 text-sm text-kumo-subtle">{t('totpDescription')}</p>
-        </div>
+    <PageHeader title={t('security')} description={t('securityDescription')} />
+    <FactorCard icon={LockKeyIcon} title={t('password')} description={t('sec_passwordDescription')}
+      action={<Button onClick={() => setPasswordOpen(true)}>{t('sec_changePassword')}</Button>} />
+    <FactorCard icon={ShieldCheckIcon} title={t('totp')} description={t('totpDescription')}
+      badge={<Badge variant={user.totpEnabled ? 'success' : 'neutral'}>{t(user.totpEnabled ? 'enabled' : 'disabled')}</Badge>}
+      action={<Button variant={user.totpEnabled ? 'secondary' : 'primary'} onClick={() => setTotpOpen(true)}>{t(user.totpEnabled ? 'disableTotp' : 'enableTotp')}</Button>} />
+    <FactorCard icon={FingerprintIcon} title={t('passkeys')} description={t('passkeysDescription')}
+      badge={passkeys.data && <Badge variant={list.length ? 'success' : 'neutral'}>{list.length}</Badge>}
+      action={<Button icon={PlusIcon} disabled={!supportsPasskeys} title={!supportsPasskeys ? t('passkeyUnsupported') : undefined}
+        onClick={() => setPasskeyOpen(true)}>{t('addPasskey')}</Button>}>
+      <div className="border-t border-kumo-hairline">
+        {passkeys.isPending ? <SkeletonRows rows={2} columns={3} /> : passkeys.isError ? <PanelError error={passkeys.error} retry={() => void passkeys.refetch()} />
+          : !list.length ? <EmptyState icon={FingerprintIcon} title={t('emptyPasskeys')} compact />
+            : <DataTable title={t('passkeys')} minWidth="32rem" columns={['', 'w-48', 'w-14']}
+              headers={[t('name'), t('created'), <span className="sr-only">{t('actions')}</span>]}>
+              {list.map((passkey) => <Table.Row key={passkey.id}>
+                <Table.Cell><span className="block truncate font-medium">{passkey.name}</span></Table.Cell>
+                <Table.Cell className="text-kumo-subtle"><DateValue value={passkey.createdAt} /></Table.Cell>
+                <Table.Cell className="text-right">
+                  <RowActions actions={[{ label: t('remove'), icon: TrashIcon, danger: true, onSelect: () => { remove.reset(); setRemoving(passkey); } }]} />
+                </Table.Cell>
+              </Table.Row>)}
+            </DataTable>}
       </div>
-      <Button onClick={() => setTotpOpen(true)}>{t(user.totpEnabled ? 'disableTotp' : 'enableTotp')}</Button>
-    </section>
-    <section className="panel overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-4 p-5">
-        <div className="flex items-start gap-3">
-          <FingerprintIcon size={21} className="mt-0.5 text-kumo-info" aria-hidden />
-          <div>
-            <h2 className="font-semibold">{t('passkeys')}</h2>
-            <p className="mt-1 text-sm text-kumo-subtle">{t('passkeysDescription')}</p>
-          </div>
-        </div>
-        <Button
-          disabled={!supportsPasskeys}
-          title={!supportsPasskeys ? t('passkeyUnsupported') : undefined}
-          onClick={() => setPasskeyOpen(true)}
-        >{t('addPasskey')}</Button>
-      </div>
-      {passkeys.isPending ? <Loading /> : passkeys.isError ? <div className="p-4">
-        <ErrorNotice error={passkeys.error} retry={() => void passkeys.refetch()} />
-      </div> : <DataTable
-        title={t('passkeys')}
-        headers={[t('name'), t('timestamp'), t('actions')]}
-        empty={passkeys.data.passkeys.length ? undefined : t('emptyPasskeys')}
-      >
-        {passkeys.data.passkeys.map((passkey) => <Table.Row key={passkey.id}>
-          <Table.Cell>{passkey.name}</Table.Cell>
-          <Table.Cell><DateValue value={passkey.createdAt} /></Table.Cell>
-          <Table.Cell className="text-right">
-            <Button size="sm" variant="secondary-destructive" onClick={() => {
-              remove.reset();
-              setRemoving(passkey);
-            }}>{t('remove')}</Button>
-          </Table.Cell>
-        </Table.Row>)}
-      </DataTable>}
-    </section>
+    </FactorCard>
+    {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
     {totpOpen && <TotpDialog enabled={user.totpEnabled} onClose={() => setTotpOpen(false)} />}
     {passkeyOpen && <PasskeyDialog onClose={() => setPasskeyOpen(false)} />}
     {removing && <Confirm

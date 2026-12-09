@@ -166,6 +166,38 @@ export const rbacRoutes = new Hono<AppEnv>()
     return c.json({ role: serializeRole(role) }, 201);
   })
 
+  .put('/roles/:id', jsonBody(CreateRoleSchema), async (c) => {
+    const principal = c.get('principal');
+    const id = c.req.param('id');
+    const body = c.req.valid('json');
+    const role = db.select().from(roles).where(eq(roles.id, id)).get();
+    if (!role) return c.json({ error: 'Role not found' }, 404);
+    if (role.isBuiltin) return c.json({ error: 'Built-in roles cannot be edited' }, 403);
+    const name = body.name.trim();
+    const clash = db.select({ id: roles.id }).from(roles).where(eq(roles.name, name)).get();
+    if (clash && clash.id !== id) return c.json({ error: `A role named '${name}' already exists` }, 409);
+    const capabilities = [...new Set(body.capabilities)];
+    await db
+      .update(roles)
+      .set({ name, description: body.description?.trim() ?? '', capabilitiesJson: JSON.stringify(capabilities) })
+      .where(eq(roles.id, id));
+    const before = new Set(JSON.parse(role.capabilitiesJson) as Capability[]);
+    const added = capabilities.filter((cap) => !before.has(cap));
+    const removed = [...before].filter((cap) => !capabilities.includes(cap));
+    await recordAudit({
+      actorUserId: principal.userId,
+      action: 'rbac.role.update',
+      targetScope: 'global',
+      summary: `Role '${role.name}' updated${name !== role.name ? `, renamed to '${name}'` : ''}${
+        added.length ? `; added ${added.join(', ')}` : ''}${removed.length ? `; removed ${removed.join(', ')}` : ''}`,
+      status: 'ok',
+      ip: clientIp(c),
+    });
+    const usage = db.select({ n: count() }).from(userRoleBindings).where(eq(userRoleBindings.roleId, id)).get();
+    const updated = db.select().from(roles).where(eq(roles.id, id)).get()!;
+    return c.json({ role: serializeRole(updated, usage?.n ?? 0) });
+  })
+
   .delete('/roles/:id', async (c) => {
     const principal = c.get('principal');
     const id = c.req.param('id');

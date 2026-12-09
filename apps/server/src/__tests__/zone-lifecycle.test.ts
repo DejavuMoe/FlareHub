@@ -193,3 +193,27 @@ describe('zone lifecycle', () => {
     expect(audit('zone.delete')).toHaveLength(1);
   });
 });
+
+describe('credential update', () => {
+  test('renames a credential and verifies a replacement secret before storing it', async () => {
+    const list = await owner.get('/api/credentials');
+    const id = list.body.credentials[0].id as string;
+    expect((await operator.patch(`/api/credentials/${id}`, { name: 'Nope' })).status).toBe(403);
+    expect((await owner.patch(`/api/credentials/${id}`, {})).status).toBe(400);
+
+    const renamed = await owner.patch(`/api/credentials/${id}`, { name: 'Primary account' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.credential.name).toBe('Primary account');
+
+    const rejected = await owner.patch(`/api/credentials/${id}`, { secret: 'not-the-right-token-123' });
+    expect(rejected.status).toBe(400);
+    expect(JSON.stringify(rejected.body)).not.toContain('not-the-right-token-123');
+    // The old secret still works.
+    expect((await owner.post(`/api/credentials/${id}/verify`)).body.verification.valid).toBe(true);
+
+    const rotated = await owner.patch(`/api/credentials/${id}`, { secret: TOKEN });
+    expect(rotated.status).toBe(200);
+    expect(rotated.body.credential.status).toBe('active');
+    expect(audit('credential.update').map((row) => row.status)).toEqual(['ok', 'error', 'ok']);
+  });
+});
