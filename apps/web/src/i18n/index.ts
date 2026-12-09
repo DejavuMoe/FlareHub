@@ -5,6 +5,7 @@ import { enV2, zhCNV2 } from './v2';
 import { enV3, zhCNV3 } from './v3';
 import { enV4, zhCNV4 } from './v4';
 import { enBlueprints, zhCNBlueprints } from './blueprints';
+import { enRules, zhCNRules } from './rules';
 
 const en = {
   initialSyncFailed: "The credential was saved, but its initial sync failed. Use Sync to try again.",
@@ -532,13 +533,13 @@ export default i18next.use(initReactI18next).init({
     en: {
       translation: {
         ...en, ...enV1, ...enV2, ...enV3, ...enV4,
-        ...enBlueprints,
+        ...enBlueprints, ...enRules,
       },
     },
     'zh-CN': {
       translation: {
         ...zhCN, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-        ...zhCNBlueprints,
+        ...zhCNBlueprints, ...zhCNRules,
       },
     },
   },
