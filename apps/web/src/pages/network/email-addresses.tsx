@@ -1,0 +1,151 @@
+import { Button } from '@cloudflare/kumo/components/button';
+import { Input } from '@cloudflare/kumo/components/input';
+import { Table } from '@cloudflare/kumo/components/table';
+import { ArrowsClockwiseIcon, CopyIcon, EnvelopeSimpleIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import { useMutation } from '@tanstack/react-query';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { EmptyState, Panel, PanelError, RowActions, SearchField, Toolbar } from '../../components/layout';
+import { BadgeSlot, DialogActions, DotBadge, NetTable, Truncated } from '../../components/network-ui';
+import { IsoDate } from '../../components/platform-ui';
+import { Confirm, ErrorNotice, Modal } from '../../components/ui';
+import { queryClient, type Zone } from '../../lib/api';
+import { netApi, netKeys, type EmailAddress } from '../../lib/api-network';
+import { notify } from '../../lib/toast';
+import { actionTarget, useEmailAddresses, useEmailRouting } from './email-shared';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_MAX = 90;
+
+type Dialog = { kind: 'add' } | { kind: 'delete' | 'resend'; address: EmailAddress };
+
+/**
+ * Destination addresses belong to the account (shared by every zone in it). The API has no "resend
+ * verification" call; for a pending address the console re-adds it, which sends a new verification email.
+ */
+export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: boolean }) {
+  const { t } = useTranslation();
+  const accountId = zone.cfAccountId;
+  const addresses = useEmailAddresses(accountId);
+  const routing = useEmailRouting(zone);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const list = useMemo(() => [...(addresses.data?.addresses ?? [])]
+    .filter((address) => !needle || address.email.toLowerCase().includes(needle))
+    .sort((a, b) => Number(Boolean(a.verified)) - Number(Boolean(b.verified)) || a.email.localeCompare(b.email)), [addresses.data, needle]);
+  const usage = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const rule of routing.data?.rules ?? []) {
+      for (const email of (actionTarget(rule.actions.filter((action) => action.type === 'forward')) ?? '').split(', ').filter(Boolean)) {
+        counts.set(email.toLowerCase(), (counts.get(email.toLowerCase()) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [routing.data]);
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: netKeys.addresses(accountId) });
+
+  const remove = useMutation({
+    mutationFn: (address: EmailAddress) => netApi.deleteEmailAddress(accountId, address.id),
+    onSuccess: (_, address) => {
+      notify.success(t('net_addressDeleted', { email: address.email }));
+      refresh();
+      setDialog(null);
+    },
+  });
+  const resend = useMutation({
+    mutationFn: async (address: EmailAddress) => {
+      await netApi.deleteEmailAddress(accountId, address.id);
+      return netApi.createEmailAddress(accountId, address.email);
+    },
+    onSuccess: (_, address) => {
+      notify.success(t('net_verificationResent', { email: address.email }));
+      refresh();
+      setDialog(null);
+    },
+    onError: () => refresh(),
+  });
+
+  const columns = [
+    { header: t('email'), width: '38%' },
+    { header: t('status'), width: '9.5rem' },
+    { header: t('net_usedByRules'), width: '7rem', className: 'text-right' },
+    { header: t('created'), width: '12rem' },
+    { header: t('net_verifiedAt'), width: '12rem' },
+    { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
+  ];
+
+  return <Panel title={t('net_destinationAddresses')}
+    description={t('net_destinationAddressesDescription', { account: zone.accountName ?? zone.cfAccountId })}
+    actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addAddress')}</Button>}>
+    <Toolbar end={<Button size="sm" icon={ArrowsClockwiseIcon} loading={addresses.isFetching} onClick={() => void addresses.refetch()}>{t('refresh')}</Button>}>
+      <SearchField value={query} onChange={setQuery} placeholder={t('net_searchAddresses')} />
+    </Toolbar>
+    {addresses.isError ? <PanelError error={addresses.error} retry={() => void addresses.refetch()} />
+      : <NetTable label={t('net_destinationAddresses')} columns={columns} loading={addresses.isPending}
+        empty={!list.length ? (needle ? <EmptyState compact title={t('net_noAddressMatch', { query })} />
+          : <EmptyState compact icon={EnvelopeSimpleIcon} title={t('net_noAddresses')} description={t('net_noAddressesHint')}
+            action={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addAddress')}</Button>} />) : undefined}>
+        {list.map((address) => {
+          const used = usage.get(address.email.toLowerCase()) ?? 0;
+          return <Table.Row key={address.id}>
+            <Table.Cell><Truncated text={address.email} mono className="font-medium" /></Table.Cell>
+            <Table.Cell><BadgeSlot>{address.verified
+              ? <DotBadge variant="success">{t('net_addressVerified')}</DotBadge>
+              : <DotBadge variant="warning">{t('net_addressPending')}</DotBadge>}</BadgeSlot></Table.Cell>
+            <Table.Cell className="tabular text-right">{routing.isPending ? <span className="fh-skeleton inline-block h-4 w-6" /> : used || '—'}</Table.Cell>
+            <Table.Cell><IsoDate value={address.created} /></Table.Cell>
+            <Table.Cell><IsoDate value={address.verified} /></Table.Cell>
+            <Table.Cell className="text-right">
+              <RowActions label={t('net_addressActions', { email: address.email })} actions={[
+                { label: t('net_copyAddress'), icon: CopyIcon, onSelect: () => void navigator.clipboard?.writeText(address.email) },
+                canWrite && !address.verified && { label: t('net_resendVerification'), icon: PaperPlaneTiltIcon, onSelect: () => setDialog({ kind: 'resend', address }) },
+                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => setDialog({ kind: 'delete', address }) },
+              ]} />
+            </Table.Cell>
+          </Table.Row>;
+        })}
+      </NetTable>}
+
+    {dialog?.kind === 'add' && <AddAddressDialog accountId={accountId} existing={addresses.data?.addresses ?? []} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'delete' && <Confirm title={t('net_deleteAddressTitle')} action={t('delete')}
+      description={[
+        t('net_deleteAddressPrompt', { email: dialog.address.email }),
+        (usage.get(dialog.address.email.toLowerCase()) ?? 0) > 0 ? t('net_deleteAddressInUse', { zone: zone.name }) : '',
+      ].filter(Boolean).join('\n\n')}
+      busy={remove.isPending} error={remove.error} onClose={() => setDialog(null)} onConfirm={() => remove.mutate(dialog.address)} />}
+    {dialog?.kind === 'resend' && <Confirm variant="primary" title={t('net_resendTitle')} action={t('net_resendAction')}
+      description={t('net_resendPrompt', { email: dialog.address.email })}
+      busy={resend.isPending} error={resend.error} onClose={() => setDialog(null)} onConfirm={() => resend.mutate(dialog.address)} />}
+  </Panel>;
+}
+
+function AddAddressDialog({ accountId, existing, onClose }: { accountId: string; existing: EmailAddress[]; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [email, setEmail] = useState('');
+  const [touched, setTouched] = useState(false);
+  const value = email.trim();
+  const duplicate = existing.some((address) => address.email.toLowerCase() === value.toLowerCase());
+  const issue = !EMAIL_RE.test(value) ? 'net_errEmail' : value.length > EMAIL_MAX ? 'net_errEmailLength' : duplicate ? 'net_errAddressExists' : null;
+  const create = useMutation({
+    mutationFn: () => netApi.createEmailAddress(accountId, value),
+    onSuccess: ({ address }) => {
+      notify.success(t('net_addressAdded', { email: address.email }), t('net_addressAddedHint'));
+      void queryClient.invalidateQueries({ queryKey: netKeys.addresses(accountId) });
+      onClose();
+    },
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTouched(true);
+    if (!issue) create.mutate();
+  };
+  return <Modal title={t('net_addAddressTitle')} description={t('net_addAddressDescription')} busy={create.isPending} onClose={onClose}>
+    <form className="grid gap-5" onSubmit={submit} noValidate>
+      <Input label={t('email')} type="email" value={email} autoFocus autoComplete="off" spellCheck={false} placeholder="me@example.net"
+        maxLength={EMAIL_MAX} error={touched && issue ? t(issue, { max: EMAIL_MAX }) : undefined} onChange={(event) => setEmail(event.target.value)} />
+      <ErrorNotice error={create.error} />
+      <DialogActions submit={t('net_addAddress')} icon={PlusIcon} onClose={onClose} busy={create.isPending} disabled={touched && Boolean(issue)} />
+    </form>
+  </Modal>;
+}
