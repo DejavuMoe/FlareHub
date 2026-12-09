@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { ZONE_SETTINGS, findZoneSetting } from '@flarehub/shared';
+import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { db } from '../db';
 import { driftMonitors } from '../db/drift-tables';
 import { blueprints, type BlueprintItem } from '../db/workbench-tables';
@@ -24,7 +26,7 @@ import {
   type ZoneDryRun,
 } from '../services/power-tweaks';
 import { actorFrom, resolveZoneFor, zoneFromRequest, type ZoneContext } from '../services/zone-context';
-import { capabilityForResource } from '../services/zone-resources';
+import { capabilityForResource, readResources, refId } from '../services/zone-resources';
 
 // ---------------------------------------------------------------------------------------
 // `/api/zones/:zoneId/tweaks`
@@ -69,6 +71,45 @@ export const zoneTweakRoutes = new Hono<AppEnv>()
         ? 'Cached HTML may still contain the previous markup/script. Purge the cache (POST /api/zones/:zoneId/cache/purge with {"purge_everything": true}) to take effect immediately.'
         : null,
     });
+  });
+
+// ---------------------------------------------------------------------------------------
+// `/api/zones/:zoneId/settings` — every zone setting, like the dashboard's settings pages
+// ---------------------------------------------------------------------------------------
+
+const ZoneSettingPatchSchema = z.object({
+  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.unknown())]),
+  /** Apply even when the catalogue says the zone's plan lacks the setting. */
+  force: z.boolean().optional(),
+});
+
+export const zoneSettingRoutes = new Hono<AppEnv>()
+  .use(requireAuth)
+
+  .get('/', async (c) => {
+    const ctx = await zoneFromRequest(c);
+    const refs = ZONE_SETTINGS.map((setting) => ({ type: 'zone_setting' as const, key: setting.id }));
+    const states = await readResources(ctx, refs);
+    return c.json({
+      plan: ctx.plan,
+      settings: ZONE_SETTINGS.map((setting) => {
+        const state = states.get(refId({ type: 'zone_setting', key: setting.id }));
+        return state?.ok
+          ? { id: setting.id, value: state.state, available: true as const }
+          : { id: setting.id, value: null, available: false as const, error: sanitizeUpstreamMessage(state?.error ?? 'unavailable', [ctx.auth.secret]) };
+      }),
+    });
+  })
+
+  .patch('/:settingId', jsonBody(ZoneSettingPatchSchema), async (c) => {
+    const settingId = c.req.param('settingId');
+    const setting = findZoneSetting(settingId);
+    if (!setting) throw new ApiError(404, `Unknown zone setting '${settingId}'`);
+    const ctx = await zoneFromRequest(c, setting.category === 'ssl' ? 'ssl:write' : 'tweaks:write');
+    const def = resolveTarget(`setting:${setting.id}`)!;
+    const body = c.req.valid('json');
+    const res = await applyTarget(ctx, def, body.value, actorFrom(c), { force: body.force, action: 'zone_setting.update' });
+    return c.json(res);
   });
 
 // ---------------------------------------------------------------------------------------
