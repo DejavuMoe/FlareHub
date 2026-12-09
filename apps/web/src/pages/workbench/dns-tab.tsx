@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading } from '../../components/ui';
+import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
 import { Panel, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, dnsApi, hasCapability, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput,
@@ -74,6 +74,8 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable }: {
 }) {
   const { t } = useTranslation();
   const keys = (event: KeyboardEvent) => {
+    // Keys pressed inside an open Select popup (portaled, but bubbling through React) belong to the popup.
+    if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('[role="listbox"]'))) return;
     if (event.key === 'Enter') { event.preventDefault(); onSave(); }
     if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
   };
@@ -81,17 +83,16 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable }: {
   return <Table.Row className="bg-kumo-tint" onKeyDown={keys}>
     {selectable && <Table.Cell />}
     <Table.Cell>
-      <select className="inline-input" aria-label={t('recordType')} value={draft.type} onChange={(e) => set('type', e.target.value)}>
-        {RECORD_TYPES.map((type) => <option key={type}>{type}</option>)}
-      </select>
+      <Select aria-label={t('recordType')} value={draft.type} size="sm" className="min-w-24" onChange={(value) => set('type', value)}
+        options={RECORD_TYPES.map((type) => ({ value: type, label: type }))} />
     </Table.Cell>
-    <Table.Cell><input className="inline-input" aria-label={t('recordName')} value={draft.name} autoFocus
+    <Table.Cell><Input size="sm" className="w-full min-w-24" aria-label={t('recordName')} value={draft.name} autoFocus
       placeholder="@" onChange={(e) => set('name', e.target.value)} /></Table.Cell>
     <Table.Cell>
       <div className="grid gap-1">
-        <input className="inline-input min-w-48" aria-label={t('recordContent')} value={draft.content}
+        <Input size="sm" className="w-full min-w-48" aria-label={t('recordContent')} value={draft.content}
           onChange={(e) => set('content', e.target.value)} />
-        {['MX', 'SRV', 'URI'].includes(draft.type) && <input className="inline-input" type="number" min={0} max={65535}
+        {['MX', 'SRV', 'URI'].includes(draft.type) && <Input size="sm" className="w-full" type="number" min={0} max={65535}
           aria-label={t('priority')} placeholder={t('priority')} value={draft.priority} onChange={(e) => set('priority', e.target.value)} />}
       </div>
     </Table.Cell>
@@ -101,11 +102,10 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable }: {
         : <span className="text-xs text-kumo-subtle">{t('dnsOnly')}</span>}
     </Table.Cell>
     <Table.Cell>
-      <select className="inline-input" aria-label={t('ttl')} value={draft.ttl} onChange={(e) => set('ttl', Number(e.target.value))}>
-        {TTL_OPTIONS.map((ttl) => <option key={ttl} value={ttl}>{ttlLabel(ttl, t('auto'))}</option>)}
-      </select>
+      <Select aria-label={t('ttl')} value={String(draft.ttl)} size="sm" className="min-w-20" onChange={(value) => set('ttl', Number(value))}
+        options={TTL_OPTIONS.map((ttl) => ({ value: String(ttl), label: ttlLabel(ttl, t('auto')) }))} />
     </Table.Cell>
-    <Table.Cell><input className="inline-input" aria-label={t('comment')} value={draft.comment} maxLength={500}
+    <Table.Cell><Input size="sm" className="w-full min-w-24" aria-label={t('comment')} value={draft.comment} maxLength={500}
       onChange={(e) => set('comment', e.target.value)} /></Table.Cell>
     <Table.Cell>
       <div className="flex justify-end gap-1.5">
@@ -252,10 +252,8 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
           <Input className="w-full" type="search" aria-label={t('searchRecords')} placeholder={t('searchRecords')}
             value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
-        <select className="native-select max-w-40" aria-label={t('recordType')} value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="">{t('allTypes')}</option>
-          {types.map((item) => <option key={item}>{item}</option>)}
-        </select>
+        <Select aria-label={t('recordType')} value={type} onChange={setType} className="w-40"
+          options={[{ value: '', label: t('allTypes') }, ...types.map((item) => ({ value: item, label: item }))]} />
         {list.data && <span className="ml-auto text-sm text-kumo-subtle">{t('recordCount', { count: filtered.length })}</span>}
       </div>
       {canWrite && selectedIds.length > 0 && <div
@@ -270,9 +268,8 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
           {t('proxyOff')}
         </Button>
         <span className="flex items-center gap-1.5">
-          <select className="native-select w-auto" aria-label={t('ttl')} value={batchTtl} onChange={(e) => setBatchTtl(Number(e.target.value))}>
-            {TTL_OPTIONS.map((ttl) => <option key={ttl} value={ttl}>{ttlLabel(ttl, t('auto'))}</option>)}
-          </select>
+          <Select aria-label={t('ttl')} value={String(batchTtl)} size="sm" className="min-w-20" onChange={(value) => setBatchTtl(Number(value))}
+            options={TTL_OPTIONS.map((ttl) => ({ value: String(ttl), label: ttlLabel(ttl, t('auto')) }))} />
           <Button size="sm" disabled={busy} onClick={() => batch.mutate({ action: 'set_ttl', recordIds: selectedIds, ttl: batchTtl })}>
             {t('setTtl')}
           </Button>

@@ -24,10 +24,9 @@ export function AccountPicker({ value, onChange }: { value: string | undefined; 
   if (accounts.isError) return <ErrorNotice error={accounts.error} retry={() => void accounts.refetch()} />;
   if (accounts.isSuccess && !list.length) return <Banner variant="alert" size="sm" description={t('noAccounts')} />;
   return <div className="w-full max-w-sm">
-    <Select label={t('account')} value={valid ? value : ''} disabled={!list.length} onChange={(event) => onChange(event.target.value)}>
-      {!valid && <option value="" disabled>{accounts.isPending ? t('loading') : t('choose')}</option>}
-      {list.map((account) => <option key={account.cfAccountId} value={account.cfAccountId}>{account.name}</option>)}
-    </Select>
+    <Select label={t('account')} value={valid && value ? value : ''} disabled={!list.length} onChange={onChange}
+      placeholder={accounts.isPending ? t('loading') : t('choose')}
+      options={list.map((account) => ({ value: account.cfAccountId, label: account.name }))} />
   </div>;
 }
 
@@ -52,15 +51,12 @@ export function ZonePicker({ value, onChange, accountId }: {
   if (zones.isSuccess && !list.length) return <Banner variant="alert" size="sm" description={t('noZonesAvailable')} />;
   return <div className="w-full max-w-sm">
     <Select label={t('zone')} value={current ? current.cfZoneId : ''} disabled={!list.length}
-      onChange={(event) => {
-        const next = list.find((zone) => zone.cfZoneId === event.target.value);
+      placeholder={zones.isPending ? t('loading') : t('choose')}
+      onChange={(id) => {
+        const next = list.find((zone) => zone.cfZoneId === id);
         if (next) onChange(next);
-      }}>
-      {!current && <option value="" disabled>{zones.isPending ? t('loading') : t('choose')}</option>}
-      {list.map((zone) => <option key={zone.cfZoneId} value={zone.cfZoneId}>
-        {zone.name}{zone.accountName ? ` · ${zone.accountName}` : ''}
-      </option>)}
-    </Select>
+      }}
+      options={list.map((zone) => ({ value: zone.cfZoneId, label: zone.name + (zone.accountName ? ` · ${zone.accountName}` : '') }))} />
   </div>;
 }
 

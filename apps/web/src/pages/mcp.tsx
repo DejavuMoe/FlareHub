@@ -11,7 +11,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, PageHeading } from '../components/ui';
+import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, PageHeading, Select } from '../components/ui';
 import { CopyButton, DryRunView, JobStatusBadge, JsonView, Panel, RiskBadge, Segmented } from '../components/workbench-ui';
 import {
   ApiError, accountsQuery, approvalsQuery, hasCapability, mcpApi, queryClient, zonesQuery,
@@ -121,19 +121,19 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">{t('tokenScopes')}</legend>
         {scopes.map((scope, index) => <div key={index} className="flex flex-wrap items-center gap-2">
-          <select className="native-select w-auto" aria-label={t('scopeType')} value={scope.scopeType}
-            onChange={(event) => setScopes(scopes.map((item, i) => i === index ? { scopeType: event.target.value as ScopeDraft['scopeType'], scopeId: '' } : item))}>
-            <option value="global">{t('global')}</option>
-            <option value="account">{t('account')}</option>
-            <option value="zone">{t('zone')}</option>
-          </select>
-          {scope.scopeType !== 'global' && <select className="native-select max-w-72" aria-label={t('scope')} value={scope.scopeId} required
-            onChange={(event) => setScopes(scopes.map((item, i) => i === index ? { ...item, scopeId: event.target.value } : item))}>
-            <option value="">{t('choose')}</option>
-            {scope.scopeType === 'account'
-              ? (accounts.data?.accounts ?? []).map((account) => <option key={account.cfAccountId} value={account.cfAccountId}>{account.name}</option>)
-              : distinctZones.map((zone) => <option key={zone.cfZoneId} value={zone.cfZoneId}>{zone.name}</option>)}
-          </select>}
+          <Select aria-label={t('scopeType')} value={scope.scopeType} size="sm" className="min-w-28"
+            onChange={(value) => setScopes(scopes.map((item, i) => i === index ? { scopeType: value as ScopeDraft['scopeType'], scopeId: '' } : item))}
+            options={[
+              { value: 'global', label: t('global') },
+              { value: 'account', label: t('account') },
+              { value: 'zone', label: t('zone') },
+            ]} />
+          {scope.scopeType !== 'global' && <Select aria-label={t('scope')} value={scope.scopeId} required size="sm"
+            className="w-72 max-w-full" placeholder={t('choose')}
+            onChange={(value) => setScopes(scopes.map((item, i) => i === index ? { ...item, scopeId: value } : item))}
+            options={scope.scopeType === 'account'
+              ? (accounts.data?.accounts ?? []).map((account) => ({ value: account.cfAccountId, label: account.name }))
+              : distinctZones.map((zone) => ({ value: zone.cfZoneId, label: zone.name }))} />}
           <Button size="sm" variant="ghost" shape="square" icon={XIcon} aria-label={t('remove')} disabled={scopes.length === 1}
             onClick={() => setScopes(scopes.filter((_, i) => i !== index))} />
         </div>)}
@@ -150,10 +150,7 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
             onCheckedChange={(checked) => setCaps((caps ?? []).filter((item) => item !== cap).concat(checked ? [cap] : []))} />)}
         </div>
       </fieldset>
-      <label className="grid gap-1.5 text-sm">
-        <span className="font-medium">{t('expiresAtOptional')}</span>
-        <input className="native-select" type="datetime-local" name="expiresAt" />
-      </label>
+      <Input label={t('expiresAtOptional')} type="datetime-local" name="expiresAt" />
       <ErrorNotice error={create.error} />
       <div className="flex justify-end gap-2">
         <Button onClick={onClose} disabled={create.isPending}>{t('cancel')}</Button>
@@ -305,7 +302,9 @@ function ApprovalsPanel({ highlight }: { highlight?: string }) {
   return <div className="grid gap-3">
     <div className="flex flex-wrap items-center gap-3">
       <Segmented label={t('approvalFilter')} value={filter} onChange={setFilter}
-        options={(['pending', 'executed', 'rejected', 'all'] as const).map((value) => ({ value, label: `${t('appr_' + value)} · ${counts[value]}` }))} />
+        options={(['pending', 'executed', 'rejected', 'all'] as const).map((value) => ({
+          value, label: <>{t('appr_' + value)}<span className="ml-1.5 text-kumo-subtle tabular-nums">{counts[value]}</span></>,
+        }))} />
       <span className="ml-auto text-xs text-kumo-subtle">{t('autoRefresh30')}</span>
     </div>
     {approvals.isPending ? <Loading /> : approvals.isError ? <ErrorNotice error={approvals.error} retry={() => void approvals.refetch()} />

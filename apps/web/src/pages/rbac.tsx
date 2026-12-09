@@ -1,5 +1,6 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
+import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
@@ -9,7 +10,7 @@ import {
 } from '@flarehub/shared';
 import { PlusIcon, TrashIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Confirm, DataTable, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select, StatusBadge, formText,
@@ -39,8 +40,6 @@ type DraftBinding = Binding & { draftId: number };
 
 function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onClose: () => void }) {
   const { t } = useTranslation();
-  const accountOptions = useId();
-  const zoneOptions = useId();
   const assignable = roles.filter((role) => role.id !== BUILTIN_ROLE_IDS.OWNER);
   const defaultBinding: Binding = {
     roleId: assignable.find((role) => role.id === BUILTIN_ROLE_IDS.VIEWER)?.id ?? '',
@@ -88,6 +87,16 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
     },
   });
 
+  /** Synced accounts / zones for a binding; keeps an existing (e.g. no longer synced) ID selectable. */
+  function scopeOptions(scopeType: Binding['scopeType'], current: string | null) {
+    const entries = scopeType === 'account'
+      ? (accounts.data?.accounts ?? []).map((account) => [account.cfAccountId, account.name] as const)
+      : (zones.data?.zones ?? []).map((zone) => [zone.cfZoneId, zone.accountName ? `${zone.name} · ${zone.accountName}` : zone.name] as const);
+    const unique = new Map(entries);
+    if (current && !unique.has(current)) unique.set(current, current);
+    return [...unique].map(([value, name]) => ({ value, label: name }));
+  }
+
   function change(id: number, values: Partial<Binding>) {
     setBindings((previous) => previous.map((binding) => binding.draftId === id ? { ...binding, ...values } : binding));
   }
@@ -108,34 +117,21 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
       </>}
       <fieldset className="grid gap-3">
         <legend className="mb-2 text-sm font-semibold">{t('bindings')}</legend>
-        <datalist id={accountOptions}>
-          {Array.from(new Map(accounts.data?.accounts.map((account) => [account.cfAccountId, account.name])))
-            .map(([id, name]) => <option key={id} value={id} label={name} />)}
-        </datalist>
-        <datalist id={zoneOptions}>
-          {Array.from(new Map(zones.data?.zones.map((zone) => [zone.cfZoneId, zone.name])))
-            .map(([id, name]) => <option key={id} value={id} label={name} />)}
-        </datalist>
         {bindings.map(({ draftId, scopeType, scopeId, roleId }) => (
           <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-lg border border-kumo-line p-3" key={draftId}>
-            <Select label={t('role')} value={roleId} required onChange={(event) => change(draftId, { roleId: event.target.value })}>
-              <option value="">{t('selectRole')}</option>
-              {assignable.map((role) => <option key={role.id} value={role.id}>
-                {roleKeys[role.id] ? t(roleKeys[role.id]!) : role.name}
-              </option>)}
-            </Select>
-            <Select label={t('scope')} value={scopeType} onChange={(event) => change(draftId, {
-              scopeType: ScopeTypeSchema.parse(event.target.value), scopeId: null,
-            })}>
-              {SCOPE_TYPES.map((scope) => <option key={scope} value={scope}>{t(scope)}</option>)}
-            </Select>
+            <Select label={t('role')} value={roleId} required placeholder={t('selectRole')}
+              onChange={(value) => change(draftId, { roleId: value })}
+              options={assignable.map((role) => ({ value: role.id, label: roleKeys[role.id] ? t(roleKeys[role.id]!) : role.name }))} />
+            <Select label={t('scope')} value={scopeType}
+              onChange={(value) => change(draftId, { scopeType: ScopeTypeSchema.parse(value), scopeId: null })}
+              options={SCOPE_TYPES.map((scope) => ({ value: scope, label: t(scope) }))} />
             <Button shape="square" variant="ghost" icon={TrashIcon} aria-label={t('removeBinding')}
               disabled={bindings.length === 1} onClick={() => setBindings((rows) => rows.filter((row) => row.draftId !== draftId))} />
             {scopeType !== 'global' && <div className="col-span-3">
-              <Input
-                label={t('scopeId')} value={scopeId ?? ''} required
-                list={scopeType === 'account' ? accountOptions : zoneOptions}
-                placeholder={t('selectResource')} onChange={(event) => change(draftId, { scopeId: event.target.value })}
+              <Select
+                label={t('scopeId')} value={scopeId ?? ''} required placeholder={t('selectResource')}
+                onChange={(value) => change(draftId, { scopeId: value })}
+                options={scopeOptions(scopeType, scopeId)}
               />
             </div>}
           </div>
@@ -153,12 +149,13 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
 
 function RoleDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
+  const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const create = useMutation({
     mutationFn: async (form: FormData) => {
       const parsed = CreateRoleSchema.safeParse({
         name: formText(form, 'name').trim(),
         description: formText(form, 'description').trim() || undefined,
-        capabilities: form.getAll('capability'),
+        capabilities,
       });
       if (!parsed.success) throw new ApiError(400);
       await api('/rbac/roles', { method: 'POST', body: parsed.data });
@@ -180,10 +177,11 @@ function RoleDialog({ onClose }: { onClose: () => void }) {
         <legend className="mb-2 text-sm font-semibold">{t('capabilities')}</legend>
         <p className="text-xs text-kumo-subtle sm:col-span-2">{t('chooseCapabilities')}</p>
         {CAPABILITIES.map((capability) => (
-          <label key={capability} className="flex items-center gap-2 rounded-md border border-kumo-line p-2 text-sm">
-            <input type="checkbox" name="capability" value={capability} className="size-4 accent-kumo-info" />
-            {t(capabilityKeys[capability])}
-          </label>
+          <div key={capability} className="rounded-lg border border-kumo-hairline p-2 transition-colors hover:bg-kumo-tint">
+            <Checkbox label={t(capabilityKeys[capability])} checked={capabilities.includes(capability)}
+              onCheckedChange={(checked) => setCapabilities((previous) =>
+                CAPABILITIES.filter((item) => item === capability ? Boolean(checked) : previous.includes(item)))} />
+          </div>
         ))}
       </fieldset>
       <ErrorNotice error={create.error} />

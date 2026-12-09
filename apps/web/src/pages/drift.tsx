@@ -56,18 +56,16 @@ function MonitorDialog({ monitor, onClose, onSaved }: { monitor?: DriftMonitor; 
   return <Modal title={t(monitor ? 'editDriftMonitor' : 'addDriftMonitor')} busy={save.isPending} onClose={onClose}>
     <form className="grid gap-4" onSubmit={submit}>
       <Input label={t('name')} name="name" required maxLength={100} defaultValue={monitor?.name} />
-      <Select label={t('blueprint')} name="blueprintId" required defaultValue={monitor?.blueprintId ?? ''}>
-        <option value="" disabled>{blueprints.isPending ? t('loading') : t('choose')}</option>
-        {(blueprints.data?.blueprints ?? []).map((blueprint) => <option key={blueprint.id} value={blueprint.id}>
-          {blueprint.name} ({t('itemCount', { count: blueprint.items.length })})
-        </option>)}
-      </Select>
-      <Select label={t('zone')} name="cfZoneId" required disabled={Boolean(monitor)} defaultValue={monitor?.cfZoneId ?? ''}>
-        <option value="" disabled>{zones.isPending ? t('loading') : t('choose')}</option>
-        {(zones.data?.zones ?? []).map((zone) => <option key={zone.cfZoneId} value={zone.cfZoneId}>
-          {zone.name}{zone.accountName ? ` · ${zone.accountName}` : ''}
-        </option>)}
-      </Select>
+      <Select label={t('blueprint')} name="blueprintId" required defaultValue={monitor?.blueprintId ?? ''}
+        placeholder={blueprints.isPending ? t('loading') : t('choose')}
+        options={(blueprints.data?.blueprints ?? []).map((blueprint) => ({
+          value: blueprint.id, label: `${blueprint.name} (${t('itemCount', { count: blueprint.items.length })})`,
+        }))} />
+      <Select label={t('zone')} name="cfZoneId" required disabled={Boolean(monitor)} defaultValue={monitor?.cfZoneId ?? ''}
+        placeholder={zones.isPending ? t('loading') : t('choose')}
+        options={(zones.data?.zones ?? []).map((zone) => ({
+          value: zone.cfZoneId, label: zone.name + (zone.accountName ? ` · ${zone.accountName}` : ''),
+        }))} />
       {monitor && <p className="-mt-2 text-xs text-kumo-subtle">{t('driftZoneFixed')}</p>}
       <Input label={t('intervalMinutes')} name="intervalMinutes" type="number" required min={1} max={525_600} step={1}
         defaultValue={monitor?.intervalMinutes ?? 60} />

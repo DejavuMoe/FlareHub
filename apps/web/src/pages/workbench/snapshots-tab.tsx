@@ -5,7 +5,7 @@ import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, GitDiffIcon } from '@ph
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal } from '../../components/ui';
+import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, Select } from '../../components/ui';
 import { DiffList, JsonView, Panel, SuccessNote } from '../../components/workbench-ui';
 import { queryClient, snapshotsApi, type Snapshot } from '../../lib/api';
 
@@ -36,15 +36,13 @@ function DiffDialog({ snapshot, others, onClose, onRollback }: {
     <div className="grid gap-3">
       <p className="text-sm">{snapshot.summary}</p>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-sm">
-          <span className="font-medium">{t('compareAgainst')}</span>
-          <select className="native-select" value={against} onChange={(event) => setAgainst(event.target.value)}>
-            <option value="current">{t('liveState')}</option>
-            {comparable.map((item) => <option key={item.id} value={item.id}>
-              {new Date(item.createdAt).toLocaleString()} · {item.summary.slice(0, 60)}
-            </option>)}
-          </select>
-        </label>
+        <div className="w-full max-w-md">
+          <Select label={t('compareAgainst')} value={against} onChange={setAgainst}
+            options={[
+              { value: 'current', label: t('liveState') },
+              ...comparable.map((item) => ({ value: item.id, label: `${new Date(item.createdAt).toLocaleString()} · ${item.summary.slice(0, 60)}` })),
+            ]} />
+        </div>
         <div className="flex gap-3 text-xs text-kumo-subtle">
           <span className="flex items-center gap-1.5"><span className="diff-swatch bg-kumo-success" />{t('diff_added')}</span>
           <span className="flex items-center gap-1.5"><span className="diff-swatch bg-kumo-warning" />{t('diff_changed')}</span>
@@ -95,10 +93,8 @@ export function SnapshotsTab({ zoneId }: { zoneId: string }) {
     title={t('snapshots')}
     description={t('snapshotsDescription')}
     actions={<>
-      <select className="native-select w-auto" aria-label={t('resourceType')} value={resource} onChange={(event) => setResource(event.target.value)}>
-        <option value="">{t('allResources')}</option>
-        {resources.map((item) => <option key={item} value={item}>{t('res_' + item, { defaultValue: item })}</option>)}
-      </select>
+      <Select aria-label={t('resourceType')} value={resource} onChange={setResource} size="sm" className="min-w-36"
+        options={[{ value: '', label: t('allResources') }, ...resources.map((item) => ({ value: item, label: t('res_' + item, { defaultValue: item }) }))]} />
       <Button size="sm" icon={ArrowsClockwiseIcon} loading={list.isFetching} onClick={() => void list.refetch()}>{t('refresh')}</Button>
     </>}
   >

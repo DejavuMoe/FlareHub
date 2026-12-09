@@ -7,7 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable, DateValue, ErrorNotice, Loading, PageHeading, StatusBadge } from '../components/ui';
+import { DataTable, DateValue, ErrorNotice, Loading, PageHeading, Select, StatusBadge } from '../components/ui';
 import {
   accountsQuery, api, ApiError, credentialsQuery, endpoint, hasCapability, queryClient, refreshAssets, zonesQuery,
 } from '../lib/api';
@@ -98,11 +98,8 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <select className="native-select max-w-52" aria-label={t('account')} value={account}
-          onChange={(event) => setAccount(event.target.value)}>
-          <option value="">{t('allAccounts')}</option>
-          {[...accountNames].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-        </select>
+        <Select aria-label={t('account')} value={account} onChange={setAccount} className="w-52 max-w-full"
+          options={[{ value: '', label: t('allAccounts') }, ...[...accountNames].map(([id, name]) => ({ value: id, label: name }))]} />
         {(selectedZone || selectedAccount) && <Link
           to="/" search={{}} className="text-sm text-kumo-link underline"
           onClick={() => { setAccount(''); setSearch(''); }}

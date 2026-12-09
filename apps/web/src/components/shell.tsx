@@ -2,7 +2,7 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { CommandPalette } from '@cloudflare/kumo/components/command-palette';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import {
-  ArrowSquareOutIcon, BellIcon, BuildingsIcon, CaretDownIcon, ChartLineIcon, ClockCounterClockwiseIcon, CloudIcon, CodeIcon,
+  ArrowSquareOutIcon, BellIcon, BuildingsIcon, CaretDownIcon, CheckIcon, ChartLineIcon, ClockCounterClockwiseIcon, CloudIcon, CodeIcon,
   CubeIcon, FileCodeIcon, GitDiffIcon, GlobeHemisphereWestIcon, ShareNetworkIcon, KeyIcon, ListBulletsIcon, ListIcon, LockIcon, MagnifyingGlassIcon, PlugsConnectedIcon, RowsIcon,
   SealCheckIcon, ShieldCheckIcon, SignOutIcon, SlidersHorizontalIcon, StackIcon, SunIcon, UsersThreeIcon, WrenchIcon,
 } from '@phosphor-icons/react';
@@ -29,8 +29,9 @@ type PaletteItem = {
 };
 
 const TAB_ICONS: Record<WorkbenchTab, ReactNode> = {
-  dns: <CloudIcon />, ssl: <LockIcon />, rulesets: <ShieldCheckIcon />,
-  tweaks: <WrenchIcon />, analytics: <ChartLineIcon />, snapshots: <ClockCounterClockwiseIcon />, terraform: <FileCodeIcon />,
+  dns: <CloudIcon weight="regular" />, ssl: <LockIcon weight="regular" />, rulesets: <ShieldCheckIcon weight="regular" />,
+  tweaks: <WrenchIcon weight="regular" />, analytics: <ChartLineIcon weight="regular" />,
+  snapshots: <ClockCounterClockwiseIcon weight="regular" />, terraform: <FileCodeIcon weight="regular" />,
 };
 
 function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => void; user: Principal }) {
@@ -230,34 +231,34 @@ export function Shell({ user }: { user: Principal }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-kumo-base focus:p-3">{t('skip')}</a>
       <aside
         id="navigation"
-        className={(navOpen ? 'block' : 'hidden') + ' fixed inset-y-0 left-0 z-30 w-60 overflow-y-auto border-r border-kumo-line bg-kumo-base md:block'}
+        className={(navOpen ? 'block' : 'hidden') + ' fixed inset-y-0 left-0 z-30 w-60 overflow-y-auto border-r border-kumo-hairline bg-kumo-base md:block'}
       >
-        <div className="flex h-16 items-center justify-between gap-2 border-b border-kumo-line px-5">
+        <div className="flex h-16 items-center justify-between gap-2 border-b border-kumo-hairline px-5">
           <Link to="/" search={{}} aria-label="FlareHub" onClick={closeNav}><Brand /></Link>
           <Button className="md:hidden" variant="ghost" onClick={closeNav}>{t('close')}</Button>
         </div>
-        <nav aria-label={t('navigation')} className="grid gap-5 p-3 text-kumo-default">
+        <nav aria-label={t('navigation')} className="grid gap-4 px-2.5 py-3">
           <div>
-            <p className="px-3 pt-2 pb-1 text-xs font-medium text-kumo-subtle">{t('workspace')}</p>
+            <p className="nav-section pt-1">{t('workspace')}</p>
             <Link to="/" search={{}} activeOptions={{ exact: true, includeSearch: false }} className="nav-link" onClick={closeNav}>
-              <GlobeHemisphereWestIcon size={17} aria-hidden />{t('zones')}
+              <GlobeHemisphereWestIcon size={16} weight="regular" aria-hidden />{t('zones')}
             </Link>
             {workspacePages.map(({ to, label, icon: Icon }) => (
               <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={17} aria-hidden />{t(label)}
+                <Icon size={16} weight="regular" aria-hidden />{t(label)}
               </Link>
             ))}
           </div>
           <div>
-            <p className="px-3 pb-1 text-xs font-medium text-kumo-subtle">{t('platformGroup')}</p>
+            <p className="nav-section">{t('platformGroup')}</p>
             {platformPages.map(({ to, label, icon: Icon }) => (
               <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={17} aria-hidden />{t(label)}
+                <Icon size={16} weight="regular" aria-hidden />{t(label)}
               </Link>
             ))}
           </div>
           {zoneId && <div>
-            <p className="truncate px-3 pb-1 text-xs font-medium text-kumo-subtle" title={zoneName}>{t('siteWorkbench')} · {zoneName}</p>
+            <p className="nav-section truncate" title={zoneName}>{t('siteWorkbench')} · {zoneName}</p>
             {WORKBENCH_TABS.map((tab) => (
               <Link key={tab} to="/zones/$zoneId" params={{ zoneId }} search={{ tab }}
                 activeOptions={{ includeSearch: true }} className="nav-link" onClick={closeNav}>
@@ -266,26 +267,26 @@ export function Shell({ user }: { user: Principal }) {
             ))}
           </div>}
           <div>
-            <p className="px-3 pb-1 text-xs font-medium text-kumo-subtle">{t('integrations')}</p>
+            <p className="nav-section">{t('integrations')}</p>
             {integrationLinks.map(({ to, label, icon: Icon }) => (
               <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={17} aria-hidden />{t(label)}
+                <Icon size={16} weight="regular" aria-hidden />{t(label)}
                 {(badges[to] ?? 0) > 0 && <span className="nav-badge" aria-label={t('pendingCount', { count: badges[to] })}>{badges[to]}</span>}
               </Link>
             ))}
           </div>
           <div>
-            <p className="px-3 pb-1 text-xs font-medium text-kumo-subtle">{t('governance')}</p>
+            <p className="nav-section">{t('governance')}</p>
             {adminLinks.filter((link) => link.show).map(({ to, label, icon: Icon }) => (
               <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={17} aria-hidden />{t(label)}
+                <Icon size={16} weight="regular" aria-hidden />{t(label)}
               </Link>
             ))}
           </div>
         </nav>
       </aside>
       <div className="md:pl-60">
-        <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-2 border-b border-kumo-line bg-kumo-base px-3 py-2 sm:px-5">
+        <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-2 border-b border-kumo-hairline bg-kumo-base px-3 py-2 sm:px-5">
           <Button
             className="md:hidden" variant="ghost" shape="square" icon={ListIcon}
             aria-label={t('menu')} aria-controls="navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}
@@ -337,7 +338,8 @@ export function Shell({ user }: { user: Principal }) {
                 }}>
                   <DropdownMenu.Label>{t('theme')}</DropdownMenu.Label>
                   {themes.map((value) => <DropdownMenu.RadioItem key={value} value={value}>
-                    <DropdownMenu.RadioItemIndicator>✓</DropdownMenu.RadioItemIndicator>{t(value)}
+                    {t(value)}
+                    <DropdownMenu.RadioItemIndicator className="ml-auto"><CheckIcon size={14} aria-hidden /></DropdownMenu.RadioItemIndicator>
                   </DropdownMenu.RadioItem>)}
                 </DropdownMenu.RadioGroup>
               </DropdownMenu.Content>
@@ -362,7 +364,8 @@ export function Shell({ user }: { user: Principal }) {
                 <DropdownMenu.Item icon={ArrowSquareOutIcon} onClick={() => void navigate({ to: '/settings/security' })}>
                   {t('security')}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item icon={SignOutIcon} onClick={() => logout.mutate()}>{t('logout')}</DropdownMenu.Item>
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item icon={SignOutIcon} variant="danger" onClick={() => logout.mutate()}>{t('logout')}</DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu>
           </div>

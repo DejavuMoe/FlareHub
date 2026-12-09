@@ -1,7 +1,7 @@
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Availability, BulkItemStatus, BulkJobStatus, DiffEntry, PlanId, RiskLevel } from '../lib/api';
 
@@ -176,18 +176,47 @@ export function DryRunView({ value }: { value: unknown }) {
   return <JsonView value={value} />;
 }
 
-/** Simple segmented control built on native radio semantics. */
-export function Segmented<T extends string>({ value, options, onChange, label }: {
+/**
+ * Segmented control in the flat Kumo style (single recessed track, raised active pill — no nested borders).
+ * Radio semantics: arrow keys move the selection, only the checked option is in the tab order.
+ */
+export function Segmented<T extends string>({ value, options, onChange, label, disabled, fullWidth, className = '' }: {
   value: T;
   options: ReadonlyArray<{ value: T; label: ReactNode }>;
   onChange: (value: T) => void;
   label: string;
+  disabled?: boolean;
+  /** Stretch the track and split it evenly between the options. */
+  fullWidth?: boolean;
+  className?: string;
 }) {
-  return <div role="radiogroup" aria-label={label} className="segmented">
-    {options.map((option) => <button
-      key={option.value} type="button" role="radio" aria-checked={value === option.value}
-      onClick={() => onChange(option.value)}
-    >{option.label}</button>)}
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const checkedIndex = Math.max(0, options.findIndex((option) => option.value === value));
+  function keys(event: KeyboardEvent<HTMLDivElement>) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step || disabled || !options.length) return;
+    event.preventDefault();
+    const next = (checkedIndex + step + options.length) % options.length;
+    onChange(options[next]!.value);
+    refs.current[next]?.focus();
+  }
+  return <div role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={keys}
+    className={(fullWidth ? 'flex w-full ' : 'inline-flex max-w-full flex-wrap ') + 'items-center gap-0.5 rounded-lg bg-kumo-recessed p-0.5 ' + className}>
+    {options.map((option, index) => {
+      const checked = index === checkedIndex && option.value === value;
+      return <button
+        key={option.value} ref={(node) => { refs.current[index] = node; }}
+        type="button" role="radio" aria-checked={checked} disabled={disabled}
+        tabIndex={index === checkedIndex ? 0 : -1}
+        onClick={() => onChange(option.value)}
+        className={(fullWidth ? 'min-w-0 flex-1 truncate ' : '') + 'cursor-pointer rounded-md px-2.5 py-1 text-[0.8125rem] leading-5 whitespace-nowrap transition-colors '
+          + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/80 '
+          + 'disabled:cursor-not-allowed disabled:opacity-50 '
+          + (checked
+            ? 'bg-kumo-base font-medium text-kumo-default shadow-xs'
+            : 'text-kumo-subtle hover:text-kumo-default')}
+      >{option.label}</button>;
+    })}
   </div>;
 }
 

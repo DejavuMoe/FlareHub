@@ -5,7 +5,7 @@ import { BroomIcon, WarningIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, ErrorNotice, Loading } from '../../components/ui';
+import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
 import { Panel, Segmented, SettingRow, SuccessNote, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, cacheApi, hasCapability, queryClient, sslApi,
@@ -79,7 +79,7 @@ function SslPanel({ zoneId }: { zoneId: string }) {
     </div>
     <SettingRow label={t('sslMode')} description={t('sslModeDescription')}
       warning={data.ssl === 'off' ? <span className="inline-flex items-center gap-1"><WarningIcon aria-hidden />{t('sslOffWarning')}</span> : undefined}>
-      <Segmented label={t('sslMode')} value={data.ssl ?? 'full'}
+      <Segmented label={t('sslMode')} value={data.ssl ?? 'full'} disabled={disabled}
         onChange={(value) => !disabled && value !== data.ssl && change({ ssl: value })}
         options={SSL_MODES.map((mode) => ({ value: mode, label: <span className={mode === 'off' ? 'text-kumo-danger' : undefined}>{t('ssl_' + mode)}</span> }))} />
     </SettingRow>
@@ -97,10 +97,9 @@ function SslPanel({ zoneId }: { zoneId: string }) {
         onCheckedChange={(value) => change({ automaticHttpsRewrites: onOff(value) })} />
     </SettingRow>
     <SettingRow label={t('minTlsVersion')} description={t('minTlsVersionDescription')}>
-      <select className="native-select w-auto" aria-label={t('minTlsVersion')} value={data.minTlsVersion ?? '1.0'} disabled={disabled}
-        onChange={(event) => change({ minTlsVersion: event.target.value as TlsVersion })}>
-        {TLS_VERSIONS.map((version) => <option key={version} value={version}>TLS {version}</option>)}
-      </select>
+      <Select aria-label={t('minTlsVersion')} value={data.minTlsVersion ?? '1.0'} disabled={disabled} size="sm" className="min-w-28"
+        onChange={(value) => change({ minTlsVersion: value as TlsVersion })}
+        options={TLS_VERSIONS.map((version) => ({ value: version, label: `TLS ${version}` }))} />
     </SettingRow>
     <SettingRow label={t('tls13')} description={t('tls13Description')}>
       <Switch aria-label={t('tls13')} checked={data.tls13 === 'on' || data.tls13 === 'zrt'} disabled={disabled}
@@ -224,11 +223,10 @@ function CachePanel({ zoneId }: { zoneId: string }) {
           onCheckedChange={(value) => update.mutate({ smartTieredCache: onOff(value) })} />
       </SettingRow>
       <SettingRow label={t('browserCacheTtl')} description={t('browserCacheTtlDescription')}>
-        <select className="native-select w-auto" aria-label={t('browserCacheTtl')} value={data.browserCacheTtl ?? 0} disabled={disabled}
-          onChange={(event) => update.mutate({ browserCacheTtl: Number(event.target.value) })}>
-          {[...new Set([...BROWSER_TTLS, data.browserCacheTtl ?? 0])].sort((a, b) => a - b).map((ttl) =>
-            <option key={ttl} value={ttl}>{ttl === 0 ? t('respectOrigin') : ttlLabel(ttl, '')}</option>)}
-        </select>
+        <Select aria-label={t('browserCacheTtl')} value={String(data.browserCacheTtl ?? 0)} disabled={disabled} size="sm" className="min-w-36"
+          onChange={(value) => update.mutate({ browserCacheTtl: Number(value) })}
+          options={[...new Set([...BROWSER_TTLS, data.browserCacheTtl ?? 0])].sort((a, b) => a - b).map((ttl) =>
+            ({ value: String(ttl), label: ttl === 0 ? t('respectOrigin') : ttlLabel(ttl, '') }))} />
       </SettingRow>
       {data.cacheLevel && <SettingRow label={t('cacheLevel')}>
         <code className="text-xs">{data.cacheLevel}</code>

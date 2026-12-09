@@ -94,10 +94,8 @@ function ZoneRoutes({ accountId }: { accountId: string }) {
   });
   const list = routes.data?.routes ?? [];
   return <Panel title={t('workerRoutes')} description={t('workerRoutesDescription')}
-    actions={<div className="w-64"><Select label={t('zone')} value={zoneId} onChange={(event) => setZoneId(event.target.value)}>
-      <option value="">{t('choose')}</option>
-      {accountZones.map((zone) => <option key={zone.cfZoneId} value={zone.cfZoneId}>{zone.name}</option>)}
-    </Select></div>}>
+    actions={<div className="w-64"><Select aria-label={t('zone')} value={zoneId} onChange={setZoneId} placeholder={t('choose')}
+      size="sm" className="w-full" options={accountZones.map((zone) => ({ value: zone.cfZoneId, label: zone.name }))} /></div>}>
     {!zoneId ? <p className="p-4 text-sm text-kumo-subtle">{t('chooseZoneForRoutes')}</p>
       : routes.isPending ? <Loading /> : routes.isError ? <PanelError error={routes.error} retry={() => void routes.refetch()} />
         : <DataTable title={t('workerRoutes')} headers={[t('routePattern'), t('workerScript')]} empty={list.length ? undefined : t('noRoutes')}>
