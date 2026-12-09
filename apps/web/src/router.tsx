@@ -5,9 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ErrorNotice, Loading } from './components/ui';
 import { AuthPage, useAuth, usePrincipal } from './pages/auth';
 import { hasCapability } from './lib/api';
-import {
-  DEV_TABS, NETWORK_TABS, parseResourceSearch, parseWorkbenchTab, type DevTab, type NetworkTab, type ResourceSearch, type WorkbenchTab,
-} from './lib/navigation';
+import { DEV_TABS, parseResourceSearch, parseWorkbenchTab, type ResourceSearch, type WorkbenchTab } from './lib/navigation';
 import type { Capability } from '@flarehub/shared';
 import { Suspense, lazy, type ReactNode } from 'react';
 
@@ -186,25 +184,24 @@ const emailRouting = createRoute({
   }),
   component: lazyRouteComponent(() => import('./pages/email-routing'), 'EmailRoutingPage'),
 });
-// V2: Developer Platform, Network & Tunnels, Drift detection
-const devPlatform = createRoute({
+/** Pre-0.4 deep links: `/dev?tab=kv&account=…` and `/network?tab=email&zone=…`. */
+const legacyDev = createRoute({
   getParentRoute: () => authLayout,
   path: '/dev',
-  validateSearch: (search: Record<string, unknown>): { account?: string; tab?: DevTab } => ({
-    account: str(search.account),
-    tab: DEV_TABS.find((tab) => tab === search.tab),
-  }),
-  component: lazyRouteComponent(() => import('./pages/dev-platform'), 'DevPlatformPage'),
+  beforeLoad: ({ search }) => {
+    const query = search as Record<string, unknown>;
+    const tab = DEV_TABS.find((value) => value === query.tab) ?? 'workers';
+    throw redirect({ to: '/' + tab, search: { account: str(query.account) } as never, replace: true });
+  },
 });
-const network = createRoute({
+const legacyNetwork = createRoute({
   getParentRoute: () => authLayout,
   path: '/network',
-  validateSearch: (search: Record<string, unknown>): { account?: string; zone?: string; tab?: NetworkTab } => ({
-    account: str(search.account),
-    zone: str(search.zone),
-    tab: NETWORK_TABS.find((tab) => tab === search.tab),
-  }),
-  component: lazyRouteComponent(() => import('./pages/network'), 'NetworkPage'),
+  beforeLoad: ({ search }) => {
+    const query = search as Record<string, unknown>;
+    if (query.tab === 'email') throw redirect({ to: '/email-routing', search: { zone: str(query.zone) }, replace: true });
+    throw redirect({ to: '/tunnels', search: { account: str(query.account) }, replace: true });
+  },
 });
 const drift = createRoute({
   getParentRoute: () => authLayout,
@@ -225,7 +222,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, devPlatform, network, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, legacyDev, legacyNetwork, drift, ...legacy,
   ]),
 ]);
 

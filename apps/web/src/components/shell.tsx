@@ -1,9 +1,8 @@
-import { Button } from '@cloudflare/kumo/components/button';
 import { CommandPalette } from '@cloudflare/kumo/components/command-palette';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import {
-  ArrowsInLineVerticalIcon, ArrowsOutLineVerticalIcon, BellIcon, BuildingsIcon, CaretDownIcon, CheckIcon, CloudIcon, FingerprintIcon,
-  ListIcon, MagnifyingGlassIcon, MoonIcon, SealCheckIcon, SignOutIcon, SunIcon,
+  BellIcon, BuildingsIcon, CaretDownIcon, CheckIcon, CloudIcon, FingerprintIcon, ListIcon, MagnifyingGlassIcon, SealCheckIcon,
+  SignOutIcon, XIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -14,10 +13,9 @@ import {
   type AssetMatch, type Principal,
 } from '../lib/api';
 import {
-  NAV_ICONS, WORKBENCH_TABS, WORKBENCH_TAB_ICONS, integrationPages, platformPages, workspacePages, type WorkbenchTab,
+  NAV_GROUPS, NAV_ICONS, WORKBENCH_TABS, WORKBENCH_TAB_ICONS, findNav, type NavItem, type WorkbenchTab,
 } from '../lib/navigation';
 import { themes, useDensity, useTheme } from '../lib/preferences';
-import { LanguageButton } from '../pages/auth';
 import { BrandWordmark, PoweredByFooter } from './brand-logo';
 import { ErrorNotice } from './ui';
 
@@ -35,10 +33,10 @@ const TAB_ICONS = Object.fromEntries(WORKBENCH_TABS.map((tab) => {
   return [tab, <Icon size={16} weight="regular" aria-hidden />];
 })) as Record<WorkbenchTab, ReactNode>;
 
-/** Palette icon for a navigation destination: same glyph as the sidebar. */
-function navIcon(key: keyof typeof NAV_ICONS) {
-  const Icon = NAV_ICONS[key];
-  return <Icon weight="regular" />;
+function visibleNav(user: Principal) {
+  return NAV_GROUPS
+    .map((group) => ({ ...group, items: group.items.filter((item) => !item.capability || hasCapability(user, item.capability)) }))
+    .filter((group) => group.items.length > 0);
 }
 
 function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => void; user: Principal }) {
@@ -78,22 +76,19 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
   });
   const ready = !!current && query === current;
 
-  const commands: PaletteItem[] = [
-    { id: 'cmd:zones', title: t('zones'), description: t('cmdZones'), icon: navIcon('zones'), href: '/', go: () => void navigate({ to: '/', search: {} }) },
-    { id: 'cmd:reverse', title: t('reverseSearch'), description: t('cmdReverse'), icon: navIcon('reverseSearch'), href: '/dns/reverse-search',
-      go: () => void navigate({ to: '/dns/reverse-search', search: current ? { q: current } : {} }) },
-    { id: 'cmd:blueprints', title: t('blueprints'), description: t('cmdBlueprints'), icon: navIcon('blueprints'), href: '/blueprints', go: () => void navigate({ to: '/blueprints', search: {} }) },
-    { id: 'cmd:dev', title: t('devPlatform'), description: t('cmdDevPlatform'), icon: navIcon('devPlatform'), href: '/dev', go: () => void navigate({ to: '/dev', search: {} }) },
-    { id: 'cmd:network', title: t('networkTunnels'), description: t('cmdNetwork'), icon: navIcon('networkTunnels'), href: '/network', go: () => void navigate({ to: '/network', search: {} }) },
-    { id: 'cmd:drift', title: t('driftDetection'), description: t('cmdDrift'), icon: navIcon('driftDetection'), href: '/drift', go: () => void navigate({ to: '/drift' }) },
-    ...(canOpenapi ? [{ id: 'cmd:openapi', title: t('openapi'), description: t('cmdOpenapi'), icon: navIcon('openapi'), href: '/openapi',
-      go: () => void navigate({ to: '/openapi', search: current ? { q: current } : {} }) }] : []),
-    { id: 'cmd:approvals', title: t('approvalQueue'), description: t('cmdApprovals'), icon: <SealCheckIcon weight="regular" />, href: '/integrations/mcp?tab=approvals',
-      go: () => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } }) },
-    { id: 'cmd:mcp', title: t('mcpTokens'), description: t('cmdMcp'), icon: navIcon('mcp'), href: '/integrations/mcp', go: () => void navigate({ to: '/integrations/mcp', search: {} }) },
-    { id: 'cmd:notifications', title: t('notifications'), description: t('cmdNotifications'), icon: navIcon('notifications'), href: '/notifications', go: () => void navigate({ to: '/notifications' }) },
-    { id: 'cmd:audit', title: t('audit'), description: t('cmdAudit'), icon: navIcon('audit'), href: '/audit', go: () => void navigate({ to: '/audit' }) },
-  ];
+  const commands: PaletteItem[] = visibleNav(user).flatMap((group) => group.items.map((item): PaletteItem => {
+    const Icon = NAV_ICONS[item.key];
+    const search = item.key === 'reverseSearch' && current ? { q: current }
+      : item.key === 'openapi' && current ? { q: current } : {};
+    return {
+      id: 'nav:' + item.key, title: t(item.label), description: t(group.label ?? 'navg_overview'), icon: <Icon weight="regular" />,
+      href: item.to, go: () => void navigate({ to: item.to, search: search as never }),
+    };
+  }));
+  commands.push({
+    id: 'cmd:approvals', title: t('approvalQueue'), description: t('cmdApprovals'), icon: <SealCheckIcon weight="regular" />,
+    href: '/integrations/mcp?tab=approvals', go: () => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } }),
+  });
   const needle = current.toLowerCase();
   const matchingCommands = current
     ? commands.filter((command) => (command.title + ' ' + command.description).toLowerCase().includes(needle))
@@ -102,9 +97,10 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
   const assetItems: PaletteItem[] = (ready ? results.data?.results ?? [] : []).flatMap((item, index): PaletteItem[] => {
     if (item.cfZoneId) {
       const zoneId = item.cfZoneId;
+      const ZoneIcon = NAV_ICONS.zones;
       const base: PaletteItem = {
         id: item.type + ':' + item.id, title: item.title, description: item.subtitle,
-        icon: item.type === 'zone' ? navIcon('zones') : <CloudIcon weight="regular" />,
+        icon: item.type === 'zone' ? <ZoneIcon weight="regular" /> : <CloudIcon weight="regular" />,
         href: `/zones/${encodeURIComponent(zoneId)}?tab=dns`,
         go: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } }),
       };
@@ -121,15 +117,17 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
       href: '/?' + new URLSearchParams({ account }), go: () => void navigate({ to: '/', search: { account } }),
     }];
   });
+  const OpenapiIcon = NAV_ICONS.openapi;
   const operationItems: PaletteItem[] = (ready ? operations.data?.results ?? [] : []).map((op) => ({
-    id: 'op:' + op.operationId, title: `${op.method} ${op.path}`, description: op.summary || op.operationId, icon: navIcon('openapi'),
+    id: 'op:' + op.operationId, title: `${op.method} ${op.path}`, description: op.summary || op.operationId, icon: <OpenapiIcon weight="regular" />,
     href: '/openapi?' + new URLSearchParams({ op: op.operationId }),
     go: () => void navigate({ to: '/openapi', search: { op: op.operationId, q: current } }),
   }));
+  const BlueprintIcon = NAV_ICONS.blueprints;
   const blueprintItems: PaletteItem[] = current ? (blueprints.data?.blueprints ?? [])
     .filter((blueprint) => blueprint.name.toLowerCase().includes(needle)).slice(0, 4)
     .map((blueprint) => ({
-      id: 'bp:' + blueprint.id, title: blueprint.name, description: t('blueprints'), icon: navIcon('blueprints'),
+      id: 'bp:' + blueprint.id, title: blueprint.name, description: t('nav_blueprints'), icon: <BlueprintIcon weight="regular" />,
       href: '/blueprints?' + new URLSearchParams({ id: blueprint.id }),
       go: () => void navigate({ to: '/blueprints', search: { id: blueprint.id } }),
     })) : [];
@@ -171,7 +169,7 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
             onClick={(event) => select(item, event.metaKey || event.ctrlKey)}
           />}
         </CommandPalette.Results>
-        {!current ? <p className="p-4 text-sm text-kumo-subtle">{t('searchHint')}</p> : (
+        {current && (
           loading
             ? <CommandPalette.Loading>{t('loading')}</CommandPalette.Loading>
             : results.isError
@@ -188,16 +186,147 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
   );
 }
 
-export function Shell({ user }: { user: Principal }) {
+function NavLink({ item, active, badge, onNavigate }: { item: NavItem; active: boolean; badge?: number; onNavigate: () => void }) {
+  const { t } = useTranslation();
+  const Icon = NAV_ICONS[item.key];
+  return <Link to={item.to} search={{} as never} activeOptions={{ exact: true, includeSearch: false }}
+    className="fh-nav-item" data-active={active || undefined} onClick={onNavigate}>
+    <Icon weight="regular" aria-hidden />
+    <span className="fh-nav-text">{t(item.label)}</span>
+    {(badge ?? 0) > 0 && <span className="fh-nav-count" aria-label={t('pendingCount', { count: badge })}>{badge! > 99 ? '99+' : badge}</span>}
+  </Link>;
+}
+
+function Sidebar({ user, pathname, open, onClose, badges }: {
+  user: Principal;
+  pathname: string;
+  open: boolean;
+  onClose: () => void;
+  badges: Partial<Record<string, number>>;
+}) {
+  const { t } = useTranslation();
+  const active = findNav(pathname)?.item.key;
+  return <>
+    {open && <div className="fixed inset-0 z-20 bg-black/30 md:hidden" aria-hidden onClick={onClose} />}
+    <aside id="navigation" aria-label={t('navigation')}
+      className={'fh-sidebar ' + (open ? 'flex' : 'hidden') + ' md:flex'}>
+      <div className="fh-sidebar-brand">
+        <Link to="/" search={{}} aria-label="FlareHub" className="rounded-md" onClick={onClose}><BrandWordmark /></Link>
+        <button type="button" className="fh-icon-button md:hidden" aria-label={t('close')} onClick={onClose}><XIcon aria-hidden /></button>
+      </div>
+      <nav className="fh-sidebar-nav">
+        {visibleNav(user).map((group) => <div key={group.id} className="fh-nav-group">
+          {group.label && <span className="fh-nav-label">{t(group.label)}</span>}
+          <div className="grid gap-px">
+            {group.items.map((item) => <NavLink key={item.key} item={item} active={item.key === active}
+              badge={badges[item.key]} onNavigate={onClose} />)}
+          </div>
+        </div>)}
+      </nav>
+      <PoweredByFooter className="border-t border-kumo-hairline py-3" />
+    </aside>
+  </>;
+}
+
+function Breadcrumbs({ pathname, zoneName, zoneTab }: { pathname: string; zoneName?: string; zoneTab?: string }) {
+  const { t } = useTranslation();
+  const nav = findNav(pathname);
+  const crumbs: string[] = [];
+  if (zoneName) crumbs.push(t('nav_zones'), zoneName, ...(zoneTab ? [t('tab_' + zoneTab)] : []));
+  else if (nav) crumbs.push(t(nav.group.label ?? 'navg_overview'), t(nav.item.label));
+  if (!crumbs.length) return null;
+  return <nav aria-label={t('breadcrumbs')} className="fh-crumbs hidden lg:flex">
+    {crumbs.map((crumb, index) => <span key={index} className="contents">
+      {index > 0 && <span aria-hidden className="text-kumo-inactive">/</span>}
+      <span aria-current={index === crumbs.length - 1 ? 'page' : undefined} className={index === crumbs.length - 1 ? 'max-w-64' : ''}>{crumb}</span>
+    </span>)}
+  </nav>;
+}
+
+function InboxMenu({ approvals, unread }: { approvals: number; unread: number }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const { density, setDensity } = useDensity();
+  const total = approvals + unread;
+  return <DropdownMenu>
+    <DropdownMenu.Trigger render={(props) => <button {...props} type="button" className="fh-icon-button"
+      aria-label={t('inboxLabel', { count: total })} title={t('inboxLabel', { count: total })}>
+      <BellIcon aria-hidden />
+      {total > 0 && <span className="fh-dot">{total > 99 ? '99+' : total}</span>}
+    </button>} />
+    <DropdownMenu.Content align="end" className="min-w-64">
+      <DropdownMenu.Item icon={SealCheckIcon} onClick={() => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } })}>
+        <span className="flex-1">{t('approvalQueue')}</span>
+        <span className="ml-4 text-xs tabular-nums text-kumo-subtle">{t('pendingCount', { count: approvals })}</span>
+      </DropdownMenu.Item>
+      <DropdownMenu.Item icon={BellIcon} onClick={() => void navigate({ to: '/notifications' })}>
+        <span className="flex-1">{t('notifications')}</span>
+        <span className="ml-4 text-xs tabular-nums text-kumo-subtle">{t('unreadCount', { count: unread })}</span>
+      </DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu>;
+}
+
+function UserMenu({ user, onLogout, busy }: { user: Principal; onLogout: () => void; busy: boolean }) {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
+  const { density, setDensity } = useDensity();
+  const name = user.displayName || user.email;
+  return <DropdownMenu>
+    <DropdownMenu.Trigger render={(props) => <button {...props} type="button" disabled={busy}
+      className="fh-icon-button inline-flex w-auto items-center gap-1 px-1.5 [&>svg]:size-3" aria-label={t('profile')}>
+      <span className="fh-avatar">{name.slice(0, 1).toUpperCase()}</span>
+      <CaretDownIcon size={12} aria-hidden className="text-kumo-subtle" />
+    </button>} />
+    <DropdownMenu.Content align="end" className="min-w-60">
+      <DropdownMenu.Group>
+        <DropdownMenu.Label>
+          <span className="block truncate font-medium text-kumo-default">{name}</span>
+          {user.displayName && <span className="block truncate font-normal text-kumo-subtle">{user.email}</span>}
+        </DropdownMenu.Label>
+      </DropdownMenu.Group>
+      <DropdownMenu.Separator />
+      <DropdownMenu.RadioGroup value={theme} onValueChange={(value) => {
+        const next = themes.find((item) => item === value);
+        if (next) setTheme(next);
+      }}>
+        <DropdownMenu.Label>{t('theme')}</DropdownMenu.Label>
+        {themes.map((value) => <DropdownMenu.RadioItem key={value} value={value}>
+          {t(value)}
+          <DropdownMenu.RadioItemIndicator className="ml-auto"><CheckIcon size={14} aria-hidden /></DropdownMenu.RadioItemIndicator>
+        </DropdownMenu.RadioItem>)}
+      </DropdownMenu.RadioGroup>
+      <DropdownMenu.Separator />
+      <DropdownMenu.RadioGroup value={i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en'}
+        onValueChange={(value) => void i18n.changeLanguage(String(value))}>
+        <DropdownMenu.Label>{t('language')}</DropdownMenu.Label>
+        {[['zh-CN', '简体中文'], ['en', 'English']].map(([value, label]) => <DropdownMenu.RadioItem key={value} value={value}>
+          {label}
+          <DropdownMenu.RadioItemIndicator className="ml-auto"><CheckIcon size={14} aria-hidden /></DropdownMenu.RadioItemIndicator>
+        </DropdownMenu.RadioItem>)}
+      </DropdownMenu.RadioGroup>
+      <DropdownMenu.Separator />
+      <DropdownMenu.RadioGroup value={density} onValueChange={(value) => setDensity(value === 'compact' ? 'compact' : 'comfortable')}>
+        <DropdownMenu.Label>{t('density')}</DropdownMenu.Label>
+        {(['comfortable', 'compact'] as const).map((value) => <DropdownMenu.RadioItem key={value} value={value}>
+          {t('density_' + value)}
+          <DropdownMenu.RadioItemIndicator className="ml-auto"><CheckIcon size={14} aria-hidden /></DropdownMenu.RadioItemIndicator>
+        </DropdownMenu.RadioItem>)}
+      </DropdownMenu.RadioGroup>
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item icon={FingerprintIcon} onClick={() => void navigate({ to: '/settings/security' })}>{t('nav_security')}</DropdownMenu.Item>
+      <DropdownMenu.Item icon={SignOutIcon} variant="danger" onClick={onLogout}>{t('logout')}</DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu>;
+}
+
+export function Shell({ user }: { user: Principal }) {
+  const { t } = useTranslation();
+  const location = useRouterState({ select: (state) => state.location });
+  const pathname = location.pathname;
   const [searchOpen, setSearchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const apple = /Mac|iPhone|iPad/.test(navigator.platform);
-  const dark = theme === 'dark' || (theme === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
   const logout = useMutation({
     mutationFn: () => api('/auth/logout', { method: 'POST' }),
     onSuccess: clearSession,
@@ -214,181 +343,41 @@ export function Shell({ user }: { user: Principal }) {
     return () => window.removeEventListener('keydown', openSearch);
   }, []);
 
-  const adminLinks = [
-    { to: '/credentials', label: 'credentials', icon: NAV_ICONS.credentials, show: hasCapability(user, 'credential:manage') },
-    { to: '/rbac', label: 'rbac', icon: NAV_ICONS.rbac, show: hasCapability(user, 'system:admin') },
-    { to: '/audit', label: 'audit', icon: NAV_ICONS.audit, show: true },
-    { to: '/settings/security', label: 'security', icon: NAV_ICONS.security, show: true },
-  ] as const;
-  const integrationLinks = integrationPages.filter((page) => page.to !== '/openapi' || hasCapability(user, 'openapi:read'));
-  const links = [...adminLinks, ...workspacePages, ...platformPages, ...integrationLinks];
-  const current = links.find((link) => link.to === pathname);
-  const closeNav = () => setNavOpen(false);
   const approvals = useQuery(approvalsQuery);
   const inbox = useQuery(inboxQuery);
-  const zones = useQuery({ ...zonesQuery, enabled: pathname.startsWith('/zones/') });
+  const zoneMatch = /^\/zones\/([^/]+)/.exec(pathname);
+  const zones = useQuery({ ...zonesQuery, enabled: Boolean(zoneMatch) });
   const pendingApprovals = approvals.data?.approvals.filter((item) => item.status === 'pending').length ?? 0;
   const unread = inbox.data?.notifications.filter((item) => !item.readAt).length ?? 0;
-  const zoneMatch = /^\/zones\/([^/]+)/.exec(pathname);
   const zoneId = zoneMatch ? decodeURIComponent(zoneMatch[1]!) : undefined;
   const zoneName = zoneId ? findZoneByCfId(zones.data?.zones, zoneId)?.name ?? zoneId : undefined;
-  const badges: Record<string, number> = { '/integrations/mcp': pendingApprovals, '/notifications': unread };
+  const zoneTab = zoneId ? String((location.search as { tab?: string }).tab ?? 'dns') : undefined;
 
   return (
-    <div className="min-h-dvh bg-kumo-elevated">
+    <div className="min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-kumo-base focus:p-3">{t('skip')}</a>
-      <aside
-        id="navigation"
-        className={(navOpen ? 'block' : 'hidden') + ' fixed inset-y-0 left-0 z-30 w-60 overflow-y-auto border-r border-kumo-hairline bg-kumo-base md:block'}
-      >
-        <div className="flex h-16 items-center justify-between gap-2 border-b border-kumo-hairline px-5">
-          <Link to="/" search={{}} aria-label="FlareHub" className="rounded-lg" onClick={closeNav}><BrandWordmark size={28} /></Link>
-          <Button className="md:hidden" variant="ghost" onClick={closeNav}>{t('close')}</Button>
-        </div>
-        <nav aria-label={t('navigation')} className="grid gap-4 px-2.5 py-3">
-          <div>
-            <p className="nav-section pt-1">{t('workspace')}</p>
-            <Link to="/" search={{}} activeOptions={{ exact: true, includeSearch: false }} className="nav-link" onClick={closeNav}>
-              <NAV_ICONS.zones size={16} weight="regular" aria-hidden />{t('zones')}
-            </Link>
-            {workspacePages.map(({ to, label, icon: Icon }) => (
-              <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={16} weight="regular" aria-hidden />{t(label)}
-              </Link>
-            ))}
-          </div>
-          <div>
-            <p className="nav-section">{t('platformGroup')}</p>
-            {platformPages.map(({ to, label, icon: Icon }) => (
-              <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={16} weight="regular" aria-hidden />{t(label)}
-              </Link>
-            ))}
-          </div>
-          {zoneId && <div>
-            <p className="nav-section">{t('siteWorkbench')}</p>
-            <Link to="/zones/$zoneId" params={{ zoneId }} search={{ tab: 'dns' }} activeOptions={{ includeSearch: false }}
-              className="nav-link nav-parent" title={zoneName} onClick={closeNav}>
-              <NAV_ICONS.zones size={16} weight="regular" aria-hidden /><span className="truncate">{zoneName}</span>
-            </Link>
-            <div role="group" aria-label={t('siteWorkbench') + ' · ' + zoneName} className="nav-sub ml-3 space-y-0.5 border-l border-kumo-line pl-3">
-              {WORKBENCH_TABS.map((tab) => (
-                <Link key={tab} to="/zones/$zoneId" params={{ zoneId }} search={{ tab }}
-                  activeOptions={{ includeSearch: true }} className="nav-link" onClick={closeNav}>
-                  {TAB_ICONS[tab]}{t('tab_' + tab)}
-                </Link>
-              ))}
-            </div>
-          </div>}
-          <div>
-            <p className="nav-section">{t('integrations')}</p>
-            {integrationLinks.map(({ to, label, icon: Icon }) => (
-              <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={16} weight="regular" aria-hidden />{t(label)}
-                {(badges[to] ?? 0) > 0 && <span className="nav-badge" aria-label={t('pendingCount', { count: badges[to] })}>{badges[to]}</span>}
-              </Link>
-            ))}
-          </div>
-          <div>
-            <p className="nav-section">{t('governance')}</p>
-            {adminLinks.filter((link) => link.show).map(({ to, label, icon: Icon }) => (
-              <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                <Icon size={16} weight="regular" aria-hidden />{t(label)}
-              </Link>
-            ))}
-          </div>
-        </nav>
-      </aside>
-      <div className="flex min-h-dvh flex-col md:pl-60">
-        <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-2 border-b border-kumo-hairline bg-kumo-base px-3 py-2 sm:px-5">
-          <Button
-            className="md:hidden" variant="ghost" shape="square" icon={ListIcon}
-            aria-label={t('menu')} aria-controls="navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}
-          />
-          <span className="mr-3 hidden items-center gap-2 text-sm font-medium lg:flex">
-            <span className="text-kumo-subtle">{t('workspace')}</span>
-            <span className="text-kumo-subtle" aria-hidden>/</span>
-            {zoneName ? <span className="max-w-56 truncate">{zoneName}</span> : t(current?.label ?? 'zones')}
-          </span>
-          <Button
-            className="min-w-0 grow justify-between sm:max-w-64"
-            onClick={() => setSearchOpen(true)}
-            icon={MagnifyingGlassIcon}
-            aria-keyshortcuts={apple ? 'Meta+K' : 'Control+K'}
-          >
-            <span className="hidden flex-1 text-left text-sm sm:block">{t('globalSearch')}</span>
-            <span className="sr-only sm:hidden">{t('globalSearch')}</span>
-            <kbd>{apple ? '⌘ K' : 'Ctrl K'}</kbd>
-          </Button>
-          <div className="ml-auto flex items-center gap-1">
-            <Button
-              variant="ghost" shape="square" icon={SealCheckIcon} className="relative"
-              aria-label={t('pendingApprovals', { count: pendingApprovals })} title={t('pendingApprovals', { count: pendingApprovals })}
-              onClick={() => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } })}
-            >
-              {pendingApprovals > 0 && <span className="topbar-badge">{pendingApprovals > 99 ? '99+' : pendingApprovals}</span>}
-            </Button>
-            <Button
-              variant="ghost" shape="square" icon={BellIcon} className="relative"
-              aria-label={t('unreadNotifications', { count: unread })} title={t('unreadNotifications', { count: unread })}
-              onClick={() => void navigate({ to: '/notifications' })}
-            >
-              {unread > 0 && <span className="topbar-badge">{unread > 99 ? '99+' : unread}</span>}
-            </Button>
-            <Button
-              variant="ghost" shape="square" icon={density === 'compact' ? ArrowsOutLineVerticalIcon : ArrowsInLineVerticalIcon}
-              aria-label={t('compact')} aria-pressed={density === 'compact'} title={t('compact')}
-              onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
-            />
-            <LanguageButton />
-            <DropdownMenu>
-              <DropdownMenu.Trigger render={(props) => (
-                <Button {...props} variant="ghost" shape="square" icon={dark ? MoonIcon : SunIcon} aria-label={t('theme')} />
-              )} />
-              <DropdownMenu.Content>
-                <DropdownMenu.RadioGroup value={theme} onValueChange={(value) => {
-                  const next = themes.find((item) => item === value);
-                  if (next) setTheme(next);
-                }}>
-                  <DropdownMenu.Label>{t('theme')}</DropdownMenu.Label>
-                  {themes.map((value) => <DropdownMenu.RadioItem key={value} value={value}>
-                    {t(value)}
-                    <DropdownMenu.RadioItemIndicator className="ml-auto"><CheckIcon size={14} aria-hidden /></DropdownMenu.RadioItemIndicator>
-                  </DropdownMenu.RadioItem>)}
-                </DropdownMenu.RadioGroup>
-              </DropdownMenu.Content>
-            </DropdownMenu>
-            <DropdownMenu>
-              <DropdownMenu.Trigger render={(props) => (
-                <Button {...props} variant="ghost" aria-label={t('profile')} loading={logout.isPending}>
-                  <span className="grid size-6 place-items-center rounded-full bg-kumo-info-tint text-xs font-semibold text-kumo-info">
-                    {(user.displayName || user.email).slice(0, 1).toUpperCase()}
-                  </span>
-                  <CaretDownIcon size={12} aria-hidden />
-                </Button>
-              )} />
-              <DropdownMenu.Content>
-                <DropdownMenu.Group>
-                  <DropdownMenu.Label>
-                    {user.displayName || user.email}
-                    {user.displayName && <span className="block font-normal text-kumo-subtle">{user.email}</span>}
-                  </DropdownMenu.Label>
-                </DropdownMenu.Group>
-                <DropdownMenu.Separator />
-                <DropdownMenu.Item icon={FingerprintIcon} onClick={() => void navigate({ to: '/settings/security' })}>
-                  {t('security')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator />
-                <DropdownMenu.Item icon={SignOutIcon} variant="danger" onClick={() => logout.mutate()}>{t('logout')}</DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu>
+      <Sidebar user={user} pathname={pathname} open={navOpen} onClose={() => setNavOpen(false)}
+        badges={{ mcp: pendingApprovals, notifications: unread }} />
+      <div className="fh-main">
+        <header className="fh-topbar">
+          <button type="button" className="fh-icon-button md:hidden" aria-label={t('menu')} aria-controls="navigation"
+            aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}><ListIcon aria-hidden /></button>
+          <Breadcrumbs pathname={pathname} zoneName={zoneName} zoneTab={zoneTab} />
+          <div className="ml-auto flex min-w-0 items-center gap-1.5">
+            <button type="button" className="fh-search-trigger w-40 sm:w-72" onClick={() => setSearchOpen(true)}
+              aria-keyshortcuts={apple ? 'Meta+K' : 'Control+K'}>
+              <MagnifyingGlassIcon size={15} aria-hidden />
+              <span className="truncate">{t('globalSearch')}</span>
+              <kbd className="hidden sm:inline-flex">{apple ? '⌘K' : 'Ctrl K'}</kbd>
+            </button>
+            <InboxMenu approvals={pendingApprovals} unread={unread} />
+            <UserMenu user={user} busy={logout.isPending} onLogout={() => logout.mutate()} />
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto grid w-full max-w-[93rem] flex-1 content-start gap-5 p-4 sm:p-6 lg:p-8">
+        <main id="main" tabIndex={-1} className="fh-page">
           <ErrorNotice error={logout.error} />
           <Outlet />
         </main>
-        <PoweredByFooter className="border-t border-kumo-hairline" />
       </div>
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} user={user} />
     </div>
