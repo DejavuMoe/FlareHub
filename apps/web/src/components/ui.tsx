@@ -202,7 +202,7 @@ export function Confirm({ title, description, action, onClose, onConfirm, busy, 
   return <Dialog.Root role="alertdialog" open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <Dialog className="grid gap-4 p-5">
       <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
-      <Dialog.Description>{description}</Dialog.Description>
+      <Dialog.Description className="whitespace-pre-line break-words">{description}</Dialog.Description>
       <ErrorNotice error={error} />
       <div className="flex justify-end gap-2">
         <Button onClick={onClose} disabled={busy}>{t('cancel')}</Button>

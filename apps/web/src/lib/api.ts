@@ -930,7 +930,7 @@ export interface ChannelInput {
   name: string;
   type: ChannelType;
   enabled?: boolean;
-  events?: Array<typeof APPROVAL_EVENT>;
+  events?: NotificationEvent[];
   config: Record<string, unknown>;
 }
 export interface ImBinding {
@@ -996,3 +996,393 @@ export const inboxQuery = queryOptions({
 export function findZoneByCfId(zones: Zone[] | undefined, cfZoneId: string) {
   return zones?.find((zone) => zone.cfZoneId === cfZoneId);
 }
+
+// =======================================================================================
+// V2 API (PR #8 Developer Platform & Network, PR #9 drift detection & Terraform export)
+// =======================================================================================
+
+export const DRIFT_EVENT = 'drift.detected';
+export const NOTIFICATION_EVENTS = [APPROVAL_EVENT, DRIFT_EVENT] as const;
+export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+
+function accountPath(accountId: string, suffix = '') {
+  return endpoint('/accounts', accountId) + suffix;
+}
+
+export interface PageInfo {
+  page: number | null;
+  perPage: number | null;
+  totalPages: number | null;
+  count: number | null;
+  totalCount: number | null;
+}
+
+// ---------------------------------------------------------------------------------------
+// Developer Platform — /api/accounts/:accountId/{workers,pages,kv,d1,r2}
+// ---------------------------------------------------------------------------------------
+
+export interface WorkerScript {
+  id: string;
+  etag: string | null;
+  createdOn: string | null;
+  modifiedOn: string | null;
+  usageModel: string | null;
+  handlers: string[];
+  compatibilityDate: string | null;
+  compatibilityFlags: string[];
+  logpush: boolean | null;
+  placementMode: string | null;
+  hasAssets: boolean | null;
+}
+export interface SafeBinding {
+  name: string;
+  type: string;
+  redacted?: true;
+  [key: string]: unknown;
+}
+export interface WorkerSettings {
+  scriptName: string;
+  bindings: SafeBinding[];
+  vars: Array<{ name: string; type: string; value: unknown }>;
+  secrets: Array<{ name: string; type: string }>;
+  compatibilityDate: string | null;
+  compatibilityFlags: string[];
+  usageModel: string | null;
+  logpush: boolean | null;
+  placement: unknown;
+  tailConsumers: unknown;
+  observability: unknown;
+  limits: unknown;
+}
+export interface WorkerRoute {
+  id: string;
+  pattern: string;
+  script: string | null;
+}
+export interface PagesDeployment {
+  id: string;
+  shortId: string | null;
+  environment: string | null;
+  url: string | null;
+  createdOn: string | null;
+  modifiedOn: string | null;
+  aliases: string[];
+  isSkipped: boolean | null;
+  latestStage: { name: string | null; status: string | null; endedOn: string | null } | null;
+  trigger: { type: string | null; branch: string | null; commitHash: string | null; commitMessage: string | null };
+}
+export interface PagesEnvVar {
+  name: string;
+  type: string;
+  value?: string;
+  redacted?: true;
+}
+export interface PagesProject {
+  id: string;
+  name: string;
+  subdomain: string | null;
+  domains: string[];
+  productionBranch: string | null;
+  createdOn: string | null;
+  source: { type: string | null; owner: string | null; repoName: string | null; productionBranch: string | null } | null;
+  latestDeployment: PagesDeployment | null;
+  envVars: { production: PagesEnvVar[]; preview: PagesEnvVar[] };
+}
+export interface KvNamespace {
+  id: string;
+  title: string;
+  supportsUrlEncoding: boolean | null;
+}
+export interface KvKey {
+  name: string;
+  expiration: number | null;
+  metadata: unknown;
+}
+export interface KvValue {
+  key: string;
+  encoding: 'utf8' | 'base64';
+  value: string;
+  truncated: boolean;
+  previewBytes: number;
+  size: number | null;
+  previewLimitBytes: number;
+}
+export interface KvPutInput {
+  value: string;
+  /** Seconds until expiry; Cloudflare requires at least 60. */
+  expirationTtl?: number;
+  metadata?: Record<string, unknown>;
+}
+export interface D1Database {
+  uuid: string;
+  name: string;
+  version: string | null;
+  createdAt: string | null;
+  fileSize: number | null;
+  numTables: number | null;
+}
+export interface D1Table {
+  name: string;
+  type: string;
+  sql: string | null;
+}
+export type D1Param = string | number | boolean | null;
+export interface D1QueryResult {
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  rowCount: number;
+  truncated: boolean;
+  meta: { duration: number | null; rowsRead: number | null; rowsWritten: number | null };
+}
+export interface R2Bucket {
+  name: string;
+  creationDate: string | null;
+  location: string | null;
+  storageClass: string | null;
+  jurisdiction: string | null;
+}
+export interface R2CustomDomain {
+  domain: string;
+  enabled: boolean | null;
+  ownershipStatus: string | null;
+  sslStatus: string | null;
+  minTls: string | null;
+  zoneId: string | null;
+  zoneName: string | null;
+}
+
+/** Statements the D1 explorer accepts (mirrors the server's read-only guard). */
+export const D1_READ_ONLY_LEADS = ['SELECT', 'PRAGMA', 'EXPLAIN', 'WITH'] as const;
+
+export const devPlatformApi = {
+  workers: (accountId: string, signal?: AbortSignal) =>
+    api<{ scripts: WorkerScript[] }>(accountPath(accountId, '/workers'), { signal }),
+  workerSettings: (accountId: string, scriptName: string, signal?: AbortSignal) =>
+    api<WorkerSettings>(endpoint(accountPath(accountId, '/workers'), scriptName) + '/settings', { signal }),
+  zoneWorkerRoutes: (zoneId: string, signal?: AbortSignal) =>
+    api<{ routes: WorkerRoute[] }>(zonePath(zoneId, '/workers/routes'), { signal }),
+
+  pagesProjects: (accountId: string, params: { page?: number; perPage?: number } = {}, signal?: AbortSignal) =>
+    api<{ projects: PagesProject[]; resultInfo: PageInfo | null }>(accountPath(accountId, '/pages') + qs(params), { signal }),
+  pagesDeployments: (accountId: string, projectName: string, params: { page?: number; perPage?: number } = {}, signal?: AbortSignal) =>
+    api<{ projectName: string; deployments: PagesDeployment[]; resultInfo: PageInfo | null }>(
+      endpoint(accountPath(accountId, '/pages'), projectName) + '/deployments' + qs(params), { signal },
+    ),
+
+  kvNamespaces: (accountId: string, signal?: AbortSignal) =>
+    api<{ namespaces: KvNamespace[] }>(accountPath(accountId, '/kv'), { signal }),
+  kvKeys: (accountId: string, namespaceId: string, params: { prefix?: string; cursor?: string; limit?: number } = {}, signal?: AbortSignal) =>
+    api<{ keys: KvKey[]; cursor: string | null }>(endpoint(accountPath(accountId, '/kv'), namespaceId) + '/keys' + qs(params), { signal }),
+  kvValue: (accountId: string, namespaceId: string, key: string, signal?: AbortSignal) =>
+    api<KvValue>(endpoint(endpoint(accountPath(accountId, '/kv'), namespaceId) + '/values', key), { signal }),
+  kvPut: (accountId: string, namespaceId: string, key: string, input: KvPutInput) =>
+    api<{ key: string; bytes: number }>(endpoint(endpoint(accountPath(accountId, '/kv'), namespaceId) + '/values', key), {
+      method: 'PUT', body: input,
+    }),
+  kvDelete: (accountId: string, namespaceId: string, key: string) =>
+    api<{ key: string; deleted: true }>(endpoint(endpoint(accountPath(accountId, '/kv'), namespaceId) + '/values', key), {
+      method: 'DELETE',
+    }),
+
+  d1Databases: (accountId: string, signal?: AbortSignal) =>
+    api<{ databases: D1Database[] }>(accountPath(accountId, '/d1'), { signal }),
+  d1Tables: (accountId: string, databaseId: string, signal?: AbortSignal) =>
+    api<{ tables: D1Table[] }>(endpoint(accountPath(accountId, '/d1'), databaseId) + '/tables', { signal }),
+  d1Query: (accountId: string, databaseId: string, input: { sql: string; params?: D1Param[] }) =>
+    api<D1QueryResult>(endpoint(accountPath(accountId, '/d1'), databaseId) + '/query', { method: 'POST', body: input }),
+
+  r2Buckets: (accountId: string, params: { cursor?: string; nameContains?: string; perPage?: number } = {}, signal?: AbortSignal) =>
+    api<{ buckets: R2Bucket[]; cursor: string | null }>(accountPath(accountId, '/r2') + qs(params), { signal }),
+  r2Domains: (accountId: string, bucketName: string, signal?: AbortSignal) =>
+    api<{ bucketName: string; domains: R2CustomDomain[] }>(endpoint(accountPath(accountId, '/r2'), bucketName) + '/domains', { signal }),
+};
+
+// ---------------------------------------------------------------------------------------
+// Network — /api/accounts/:accountId/tunnels, /api/zones/:zoneId/email-routing
+// ---------------------------------------------------------------------------------------
+
+export interface TunnelConnection {
+  id: string;
+  coloName: string | null;
+  clientId: string | null;
+  clientVersion: string | null;
+  originIp: string | null;
+  openedAt: string | null;
+  isPendingReconnect: boolean | null;
+}
+export interface Tunnel {
+  id: string;
+  name: string;
+  status: string | null;
+  tunType: string | null;
+  remoteConfig: boolean | null;
+  createdAt: string | null;
+  deletedAt: string | null;
+  connsActiveAt: string | null;
+  connsInactiveAt: string | null;
+  connections: TunnelConnection[];
+}
+export interface IngressRule {
+  hostname?: string;
+  path?: string;
+  service: string;
+  originRequest?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+export interface TunnelConfigBody {
+  ingress: IngressRule[];
+  originRequest?: Record<string, unknown>;
+  'warp-routing'?: { enabled: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+export interface TunnelConfig {
+  tunnelId: string;
+  version: number | null;
+  source: string | null;
+  createdAt: string | null;
+  config: TunnelConfigBody;
+}
+export interface TunnelConfigUpdate {
+  before: TunnelConfig;
+  after: TunnelConfig;
+  preWriteAuditId: string;
+}
+/** Marker the server puts in place of `user:password@` in tunnel service URLs. */
+export const URL_CREDENTIALS_REDACTED = '[REDACTED]';
+
+export type EmailMatcher = { type: 'all' } | { type: 'literal'; field: 'to'; value: string };
+export type EmailAction =
+  | { type: 'forward'; value: string[] }
+  | { type: 'worker'; value: [string] }
+  | { type: 'drop' };
+export interface EmailRuleInput {
+  name?: string;
+  enabled?: boolean;
+  priority?: number;
+  matchers: EmailMatcher[];
+  actions: EmailAction[];
+}
+export interface EmailRule {
+  id: string;
+  name: string | null;
+  enabled: boolean | null;
+  priority: number | null;
+  matchers: Array<{ type: string | null; field: string | null; value: string | null }>;
+  actions: Array<{ type: string | null; value: string[] }>;
+}
+export interface EmailRouting {
+  settings: {
+    id: string | null;
+    name: string | null;
+    enabled: boolean | null;
+    status: string | null;
+    skipWizard: boolean | null;
+    created: string | null;
+    modified: string | null;
+  };
+  rules: EmailRule[];
+}
+export interface EmailAddress {
+  id: string;
+  email: string;
+  verified: string | null;
+  created: string | null;
+  modified: string | null;
+}
+
+export const networkApi = {
+  tunnels: (accountId: string, signal?: AbortSignal) =>
+    api<{ tunnels: Tunnel[] }>(accountPath(accountId, '/tunnels'), { signal }),
+  tunnelConfig: (accountId: string, tunnelId: string, signal?: AbortSignal) =>
+    api<TunnelConfig>(endpoint(accountPath(accountId, '/tunnels'), tunnelId) + '/config', { signal }),
+  updateTunnelConfig: (accountId: string, tunnelId: string, config: TunnelConfigBody) =>
+    api<TunnelConfigUpdate>(endpoint(accountPath(accountId, '/tunnels'), tunnelId) + '/config', { method: 'PUT', body: { config } }),
+  emailAddresses: (accountId: string, signal?: AbortSignal) =>
+    api<{ addresses: EmailAddress[] }>(accountPath(accountId, '/email-routing/addresses'), { signal }),
+  emailRouting: (zoneId: string, signal?: AbortSignal) =>
+    api<EmailRouting>(zonePath(zoneId, '/email-routing'), { signal }),
+  createEmailRule: (zoneId: string, input: EmailRuleInput) =>
+    api<{ rule: EmailRule }>(zonePath(zoneId, '/email-routing/rules'), { method: 'POST', body: input }),
+  updateEmailRule: (zoneId: string, ruleId: string, input: EmailRuleInput) =>
+    api<{ rule: EmailRule }>(endpoint(zonePath(zoneId, '/email-routing/rules'), ruleId), { method: 'PUT', body: input }),
+  deleteEmailRule: (zoneId: string, ruleId: string) =>
+    api<{ id: string; deleted: true }>(endpoint(zonePath(zoneId, '/email-routing/rules'), ruleId), { method: 'DELETE' }),
+};
+
+// ---------------------------------------------------------------------------------------
+// Drift detection — /api/drift/monitors; Terraform export — /api/zones/:zoneId/terraform
+// ---------------------------------------------------------------------------------------
+
+export type DriftRunStatus = 'clean' | 'drifted' | 'error';
+export type DriftStatus = DriftRunStatus | 'never';
+export interface DriftMonitor {
+  id: string;
+  name: string;
+  blueprintId: string;
+  cfZoneId: string;
+  intervalMinutes: number;
+  enabled: boolean;
+  alertOnDrift: boolean;
+  lastCheckedAt: number | null;
+  lastStatus: DriftStatus;
+  lastDriftCount: number;
+  createdBy: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface DriftDiff {
+  target: string;
+  expected: unknown;
+  actual: unknown;
+}
+export interface DriftRun {
+  id: string;
+  monitorId: string;
+  cfZoneId: string;
+  status: DriftRunStatus;
+  driftCount: number;
+  diff: DriftDiff[];
+  errorMessage: string | null;
+  notified: boolean;
+  createdAt: number;
+}
+export interface DriftMonitorInput {
+  name: string;
+  blueprintId: string;
+  cfZoneId: string;
+  intervalMinutes?: number;
+  enabled?: boolean;
+  alertOnDrift?: boolean;
+}
+export type DriftMonitorPatch = Partial<Omit<DriftMonitorInput, 'cfZoneId'>>;
+export interface DriftReconcileResult {
+  applied: ApplyTweakResult[];
+  errors: Array<{ target: string; error: string }>;
+  run: DriftRun;
+}
+
+export const TERRAFORM_SECTIONS = ['dns', 'settings', 'bot_management', 'rulesets'] as const;
+export type TerraformSection = (typeof TERRAFORM_SECTIONS)[number];
+export interface TerraformExport {
+  hcl: string;
+  resourceCount: number;
+  sections: TerraformSection[];
+  generatedAt: number;
+}
+
+export const driftApi = {
+  monitors: (signal?: AbortSignal) => api<{ monitors: DriftMonitor[] }>('/drift/monitors', { signal }),
+  create: (input: DriftMonitorInput) => api<{ monitor: DriftMonitor }>('/drift/monitors', { method: 'POST', body: input }),
+  update: (id: string, patch: DriftMonitorPatch) =>
+    api<{ monitor: DriftMonitor }>(endpoint('/drift/monitors', id), { method: 'PATCH', body: patch }),
+  remove: (id: string) => api(endpoint('/drift/monitors', id), { method: 'DELETE' }),
+  check: (id: string) => api<{ run: DriftRun }>(endpoint('/drift/monitors', id) + '/check', { method: 'POST' }),
+  reconcile: (id: string) => api<DriftReconcileResult>(endpoint('/drift/monitors', id) + '/reconcile', { method: 'POST' }),
+  runs: (id: string, params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
+    api<{ runs: DriftRun[] }>(endpoint('/drift/monitors', id) + '/runs' + qs(params), { signal }),
+};
+
+export const terraformApi = {
+  export: (zoneId: string, include: readonly TerraformSection[], signal?: AbortSignal) =>
+    api<TerraformExport>(zonePath(zoneId, '/terraform') + qs({ include: include.join(',') }), { signal }),
+};

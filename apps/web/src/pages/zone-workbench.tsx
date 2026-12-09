@@ -19,6 +19,7 @@ const panels: Record<WorkbenchTab, React.LazyExoticComponent<(props: { zoneId: s
   tweaks: lazy(() => import('./workbench/tweaks-tab').then((m) => ({ default: m.TweaksTab }))),
   analytics: lazy(() => import('./workbench/analytics-tab').then((m) => ({ default: m.AnalyticsTab }))),
   snapshots: lazy(() => import('./workbench/snapshots-tab').then((m) => ({ default: m.SnapshotsTab }))),
+  terraform: lazy(() => import('./workbench/terraform-tab').then((m) => ({ default: m.TerraformTab }))),
 };
 
 export function ZoneWorkbenchPage() {

@@ -4,6 +4,7 @@ import { initDatabase } from './db';
 import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
 import { startAnalyticsArchiver } from './services/analytics';
+import { startDriftScheduler } from './services/drift';
 
 initDatabase();
 getMasterKey(); // fail fast on a malformed key; generates data/master.key on first start
@@ -28,6 +29,25 @@ sweep.unref?.();
 
 // Optional long-term GraphQL analytics archive (only zones with an enabled policy are pulled).
 startAnalyticsArchiver();
+
+// Scheduled drift checks for enabled monitors (server entrypoint only, never in createApp()/tests).
+const stopDrift = startDriftScheduler();
+
+let shuttingDown = false;
+function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[flarehub] ${signal} received, shutting down`);
+  stopDrift();
+  clearInterval(sweep);
+  // Let in-flight requests finish, but never hang on long-lived streams (MCP, keep-alive).
+  setTimeout(() => process.exit(0), 10_000).unref?.();
+  void Promise.resolve(server.stop())
+    .catch((err) => console.error('[flarehub] server stop failed:', err))
+    .finally(() => process.exit(0));
+}
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
 
 console.log(`[flarehub] listening on http://${server.hostname}:${server.port} (data: ${config.dataDir})`);
 

@@ -149,6 +149,42 @@ function isCatchAll(rule: { hostname?: string; path?: string }): boolean {
  * no path, e.g. `{ "service": "http_status:404" }`).
  */
 export function validateIngress(ingress: Array<{ hostname?: string; path?: string; service: string }>): void {
+  const issues = ingressIssues(ingress);
+  if (issues.length) throw new IngressValidationError('Invalid tunnel ingress configuration', issues);
+}
+
+/**
+ * Paths of every string in a tunnel configuration that still carries the `[REDACTED]` marker
+ * (keys included). A configuration read back from GET masks credentials anywhere in it
+ * (`originRequest.proxyAddress`, `warp-routing`, …); writing such a value back would replace
+ * the real secret with the marker.
+ */
+export function findRedactedPlaceholders(value: unknown, path = 'config', depth = 0): string[] {
+  if (depth > 20) return [];
+  if (typeof value === 'string') return value.includes(URL_CREDENTIALS_REDACTED) ? [path] : [];
+  if (Array.isArray(value)) return value.flatMap((v, i) => findRedactedPlaceholders(v, `${path}[${i}]`, depth + 1));
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => {
+      const child = `${path}.${k}`;
+      return [...(k.includes(URL_CREDENTIALS_REDACTED) ? [child] : []), ...findRedactedPlaceholders(v, child, depth + 1)];
+    });
+  }
+  return [];
+}
+
+/** Full write-time validation: ingress rules plus no redaction marker anywhere in the config. */
+export function validateTunnelConfig(config: TunnelConfigInput['config']): void {
+  const issues = ingressIssues(config.ingress);
+  for (const path of findRedactedPlaceholders(config)) {
+    // Masked ingress service credentials already have a rule-specific issue.
+    const rule = /^config\.ingress\[(\d+)\]\.service$/.exec(path);
+    if (rule && issues.includes(`Rule #${Number(rule[1]) + 1}: service credentials are redacted; enter the real credentials or remove them`)) continue;
+    issues.push(`${path}: contains the ${URL_CREDENTIALS_REDACTED} placeholder; enter the real value or remove it`);
+  }
+  if (issues.length) throw new IngressValidationError('Invalid tunnel ingress configuration', issues);
+}
+
+function ingressIssues(ingress: Array<{ hostname?: string; path?: string; service: string }>): string[] {
   const issues: string[] = [];
   if (!ingress.length) issues.push('At least one ingress rule is required');
   ingress.forEach((rule, i) => {
@@ -170,7 +206,7 @@ export function validateIngress(ingress: Array<{ hostname?: string; path?: strin
   if (last && !isCatchAll(last)) {
     issues.push('The last ingress rule must be a catch-all without hostname or path (e.g. { "service": "http_status:404" })');
   }
-  if (issues.length) throw new IngressValidationError('Invalid tunnel ingress configuration', issues);
+  return issues;
 }
 
 function describeIngress(config: Record<string, unknown> | null | undefined): string {
@@ -187,7 +223,7 @@ function describeIngress(config: Record<string, unknown> | null | undefined): st
  * if the write (or the process) fails half way.
  */
 export async function updateTunnelConfig(ctx: AccountContext, tunnelId: string, input: TunnelConfigInput, actor: Actor) {
-  validateIngress(input.config.ingress);
+  validateTunnelConfig(input.config);
   const targetScope = `account:${ctx.cfAccountId}`;
   const before = await getTunnelConfig(ctx, tunnelId);
   const preWriteId = await recordAudit({
