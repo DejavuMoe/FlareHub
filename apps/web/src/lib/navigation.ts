@@ -1,9 +1,10 @@
 import {
-  BellIcon, ChartLineIcon, ClockCounterClockwiseIcon, CpuIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GitDiffIcon,
-  GlobeHemisphereWestIcon, GlobeSimpleIcon, KeyIcon, ListChecksIcon, LockKeyIcon, MagnifyingGlassIcon, RobotIcon,
-  ShareNetworkIcon, ShieldCheckIcon, SlidersHorizontalIcon, StackIcon, TerminalWindowIcon, UsersThreeIcon,
-  type Icon,
+  ArchiveIcon, BellIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
+  EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
+  ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, SlidersHorizontalIcon,
+  StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
+import type { Capability } from '@flarehub/shared';
 
 export const WORKBENCH_TABS = ['dns', 'ssl', 'settings', 'rulesets', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
@@ -11,26 +12,6 @@ export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
 export function parseWorkbenchTab(value: unknown): WorkbenchTab | undefined {
   return WORKBENCH_TABS.find((tab) => tab === value);
 }
-
-/**
- * One semantic icon per destination, shared by the sidebar, the command palette and page chrome.
- * Rendered with `weight="regular"`: 16px in navigation, 15px inside buttons.
- */
-export const NAV_ICONS = {
-  zones: GlobeSimpleIcon,
-  reverseSearch: MagnifyingGlassIcon,
-  blueprints: StackIcon,
-  devPlatform: CpuIcon,
-  networkTunnels: ShareNetworkIcon,
-  driftDetection: GitDiffIcon,
-  openapi: TerminalWindowIcon,
-  mcp: RobotIcon,
-  notifications: BellIcon,
-  credentials: KeyIcon,
-  rbac: UsersThreeIcon,
-  audit: ListChecksIcon,
-  security: FingerprintIcon,
-} satisfies Record<string, Icon>;
 
 export const WORKBENCH_TAB_ICONS: Record<WorkbenchTab, Icon> = {
   dns: GlobeHemisphereWestIcon,
@@ -43,11 +24,86 @@ export const WORKBENCH_TAB_ICONS: Record<WorkbenchTab, Icon> = {
   terraform: FileCodeIcon,
 };
 
-/** Cross-account tools (left sidebar "Workspace" group, below Zones). */
-export const workspacePages = [
-  { to: '/dns/reverse-search', label: 'reverseSearch', icon: NAV_ICONS.reverseSearch },
-  { to: '/blueprints', label: 'blueprints', icon: NAV_ICONS.blueprints },
-] as const;
+/**
+ * One semantic icon per destination, shared by the sidebar, the command palette and page chrome.
+ * Rendered at 17px in navigation, 15px inside buttons.
+ */
+export const NAV_ICONS = {
+  zones: GlobeSimpleIcon,
+  reverseSearch: ListMagnifyingGlassIcon,
+  blueprints: StackIcon,
+  driftDetection: PulseIcon,
+  workers: BracketsCurlyIcon,
+  pages: BrowsersIcon,
+  kv: HardDrivesIcon,
+  d1: DatabaseIcon,
+  r2: ArchiveIcon,
+  tunnels: PathIcon,
+  emailRouting: EnvelopeSimpleIcon,
+  openapi: TerminalWindowIcon,
+  mcp: PlugIcon,
+  notifications: BellIcon,
+  credentials: KeyIcon,
+  rbac: UsersThreeIcon,
+  audit: ScrollIcon,
+  security: FingerprintIcon,
+} satisfies Record<string, Icon>;
+
+export type NavKey = keyof typeof NAV_ICONS;
+
+export interface NavItem {
+  key: NavKey;
+  to: string;
+  /** i18n key of the label (`nav_<key>`). */
+  label: string;
+  capability?: Capability;
+  /** Match child paths too (e.g. `/zones/…` keeps "Zones" active). */
+  prefix?: string;
+}
+
+export interface NavGroup {
+  id: string;
+  /** i18n key of the group heading; the first group has none. */
+  label?: string;
+  items: NavItem[];
+}
+
+const item = (key: NavKey, to: string, extra: Partial<NavItem> = {}): NavItem => ({ key, to, label: 'nav_' + key, ...extra });
+
+/** Sidebar structure. Account-level products get their own entries, like the Cloudflare dashboard. */
+export const NAV_GROUPS: NavGroup[] = [
+  { id: 'overview', items: [item('zones', '/', { prefix: '/zones/' }), item('reverseSearch', '/dns/reverse-search')] },
+  { id: 'automation', label: 'navg_automation', items: [item('blueprints', '/blueprints'), item('driftDetection', '/drift')] },
+  {
+    id: 'developer', label: 'navg_developer', items: [
+      item('workers', '/workers'), item('pages', '/pages'), item('kv', '/kv'), item('d1', '/d1'), item('r2', '/r2'),
+    ],
+  },
+  { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },
+  {
+    id: 'integrations', label: 'navg_integrations', items: [
+      item('openapi', '/openapi', { capability: 'openapi:read' }), item('mcp', '/integrations/mcp'), item('notifications', '/notifications'),
+    ],
+  },
+  {
+    id: 'admin', label: 'navg_admin', items: [
+      item('credentials', '/credentials', { capability: 'credential:manage' }),
+      item('rbac', '/rbac', { capability: 'system:admin' }),
+      item('audit', '/audit'),
+      item('security', '/settings/security'),
+    ],
+  },
+];
+
+/** Finds the navigation entry (and its group) for a pathname, for breadcrumbs and active state. */
+export function findNav(pathname: string): { group: NavGroup; item: NavItem } | undefined {
+  for (const group of NAV_GROUPS) {
+    for (const entry of group.items) {
+      if (entry.to === pathname || (entry.prefix && pathname.startsWith(entry.prefix))) return { group, item: entry };
+    }
+  }
+  return undefined;
+}
 
 /** Generic search params shared by resource pages: selected account, selected item, sub-view and a filter. */
 export interface ResourceSearch {
@@ -62,21 +118,8 @@ export function parseResourceSearch(search: Record<string, unknown>): ResourceSe
   return { account: str(search.account), item: str(search.item), view: str(search.view), q: str(search.q) };
 }
 
+/** Legacy `/dev?tab=` and `/network?tab=` deep links. */
 export const DEV_TABS = ['workers', 'pages', 'kv', 'd1', 'r2'] as const;
 export type DevTab = (typeof DEV_TABS)[number];
 export const NETWORK_TABS = ['tunnels', 'email'] as const;
 export type NetworkTab = (typeof NETWORK_TABS)[number];
-
-/** V2 account-level products and configuration governance (left sidebar "Platform" group). */
-export const platformPages = [
-  { to: '/dev', label: 'devPlatform', icon: NAV_ICONS.devPlatform },
-  { to: '/network', label: 'networkTunnels', icon: NAV_ICONS.networkTunnels },
-  { to: '/drift', label: 'driftDetection', icon: NAV_ICONS.driftDetection },
-] as const;
-
-/** Full API browser & AI gateway. */
-export const integrationPages = [
-  { to: '/openapi', label: 'openapi', icon: NAV_ICONS.openapi },
-  { to: '/integrations/mcp', label: 'mcp', icon: NAV_ICONS.mcp },
-  { to: '/notifications', label: 'notifications', icon: NAV_ICONS.notifications },
-] as const;
