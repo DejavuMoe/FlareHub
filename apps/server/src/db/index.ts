@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
+import { closeSync, openSync } from 'node:fs';
 import { BUILTIN_ROLES } from '@flarehub/shared';
 import { config } from '../config';
 import * as schema from './schema';
@@ -8,6 +9,8 @@ import { initMcpTables } from './mcp-tables';
 import { initDriftTables } from './drift-tables';
 
 function openSqlite(path: string): Database {
+  // SQLite uses the database file's permissions for its WAL and shared memory files.
+  if (path && path !== ':memory:') closeSync(openSync(path, 'a', 0o600));
   const handle = new Database(path, { create: true });
   // Configure SQLite3 + WAL + Foreign Keys + Busy Timeout
   handle.run('PRAGMA journal_mode = WAL;');

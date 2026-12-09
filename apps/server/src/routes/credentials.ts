@@ -7,7 +7,7 @@ import { db, sqlite } from '../db';
 import { cfAccounts, cfCredentials, cfZones } from '../db/schema';
 import { recordAudit } from '../audit/logger';
 import { requireAuth, requireCapability } from '../auth/session';
-import { verifyCredential, type VerifyResult } from '../cloudflare/client';
+import { rateLimitKeyFor, verifyCredential, type CfAuth, type VerifyResult } from '../cloudflare/client';
 import {
   credentialToAuth,
   encryptCredentialSecret,
@@ -18,7 +18,6 @@ import { detectServerEgressIp } from '../cloudflare/egress-ip';
 import {
   cfRateLimiter,
   getCredentialRateLimitStatus,
-  rateLimitIdentityKey,
   rateLimitKeyForCredentialRow,
   RateLimitExceededError,
 } from '../cloudflare/rate-limiter';
@@ -138,19 +137,19 @@ export const credentialRoutes = new Hono<AppEnv>()
     // Allocate the id up front so the verification call is counted against this credential's
     // rate-limit identity.
     const id = randomUUID();
+    const auth: CfAuth = {
+      credentialId: id,
+      authType: body.authType,
+      secret,
+      accountId: accountIdHint,
+      email: emailHint,
+    };
+    const originalRateLimitKey = rateLimitKeyFor(auth);
     let verification: VerifyResult | null = null;
     if (!skipVerify) {
-      verification = await verifyCredential({
-        credentialId: id,
-        authType: body.authType,
-        secret,
-        accountId: accountIdHint,
-        email: emailHint,
-      });
+      verification = await verifyCredential(auth);
       if (!verification.valid) {
-        resetPrivateBucket(
-          rateLimitIdentityKey({ credentialId: id, authType: body.authType, email: emailHint, accountId: accountIdHint })
-        );
+        resetPrivateBucket(originalRateLimitKey);
         const reason = safeError(verification.error ?? 'invalid', secret);
         await recordAudit({
           actorUserId: principal.userId,
@@ -169,12 +168,14 @@ export const credentialRoutes = new Hono<AppEnv>()
     }
 
     const now = Date.now();
+    const authType = verification?.authType ?? body.authType;
+    const accountId = verification?.accountId ?? accountIdHint;
     await db.insert(cfCredentials).values({
       id,
       name: body.name.trim(),
-      authType: body.authType,
+      authType,
       encryptedSecret: encryptCredentialSecret(id, secret),
-      accountIdHint,
+      accountIdHint: accountId,
       emailHint,
       expiresAt: parseExpiry(body.expiresAt, verification?.expiresOn),
       status: verification ? 'active' : 'unverified',
@@ -184,6 +185,9 @@ export const credentialRoutes = new Hono<AppEnv>()
       createdAt: now,
       updatedAt: now,
     });
+    if (originalRateLimitKey !== rateLimitKeyFor({ ...auth, authType, accountId })) {
+      resetPrivateBucket(originalRateLimitKey);
+    }
 
     // Initial sync of accounts & zones (only for verified credentials).
     let sync: SyncResult | null = null;
@@ -200,7 +204,7 @@ export const credentialRoutes = new Hono<AppEnv>()
       actorUserId: principal.userId,
       action: 'credential.create',
       targetScope: 'global',
-      summary: `Credential '${body.name}' (${body.authType}) added${skipVerify ? ' without verification' : ''}${
+      summary: `Credential '${body.name}' (${authType}) added${skipVerify ? ' without verification' : ''}${
         sync ? `; synced ${sync.accounts} account(s), ${sync.zones} zone(s)` : ''
       }${syncError ? `; initial sync failed: ${syncError}` : ''}`,
       status: 'ok',
@@ -224,6 +228,8 @@ export const credentialRoutes = new Hono<AppEnv>()
     await db
       .update(cfCredentials)
       .set({
+        authType: verification.authType,
+        accountIdHint: verification.accountId,
         status: statusFromVerification(verification),
         lastVerifiedAt: now,
         lastError: verification.valid ? null : (verification.error ?? 'Verification failed'),
@@ -244,6 +250,10 @@ export const credentialRoutes = new Hono<AppEnv>()
     });
 
     const updated = await getCredentialRow(row.id);
+    const originalRateLimitKey = rateLimitKeyForCredentialRow(row);
+    if (updated && originalRateLimitKey !== rateLimitKeyForCredentialRow(updated)) {
+      resetPrivateBucket(originalRateLimitKey);
+    }
     return c.json({ verification, credential: updated ? serializeOne(updated) : null });
   })
 

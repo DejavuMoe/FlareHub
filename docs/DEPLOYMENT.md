@@ -4,7 +4,9 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
 
 ## Compose 和首位 Owner
 
-1. 按 [README 快速开始](../README.md#docker-compose-快速开始) 准备 `docker-compose.yml` 和相邻的 `./data`。生产环境可使用 `ghcr.io/dejavumoe/flarehub:v0.1.0`。若发布者将 GHCR 包设为私有，先以具有读取权限的账号登录 GHCR。
+1. 按 [README 快速开始](../README.md#docker-compose-快速开始) 下载 `compose.yml`，默认镜像为 `ghcr.io/dejavumoe/flarehub:v0.2.1`。在同一目录执行 `mkdir -p data && chmod 700 data`。若发布者将 GHCR 包设为私有，先以具有读取权限的账号登录 GHCR。
+
+   `./data:/app/data` 挂载整个数据目录。使用 Linux 本地文件系统，容器会以 `0600` 创建 `flarehub.db`、`flarehub.db-wal`、`flarehub.db-shm` 和自动生成的 `master.key`。普通 Docker 默认以容器 UID `0` 运行。rootless Docker 默认将容器 UID `0` 映射为运行 Docker 的宿主机用户，此时用该用户创建目录。使用自定义 UID/GID 或 user namespace 时，先确认其在宿主机上的映射，再用 `chown` 将目录和已有文件的所有权交给映射后的 UID/GID。目录保持 `0700`，已有文件可在停机后收紧至 `0600`。
 2. 将 [`.env.example`](../.env.example) 复制为同目录下的 `.env`。下载单文件部署时，也可以按下面的示例创建 `.env`。限制文件权限，例如 `chmod 600 .env`。
 
    ```dotenv
@@ -14,15 +16,21 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
    ```
 
 3. `FLAREHUB_ORIGIN` 填用户实际打开的站点 origin，包含 `https://` 和任何非默认端口，省略路径及尾部斜杠。`FLAREHUB_RP_ID` 只填 WebAuthn 域名，留空时取 Origin 的主机名。浏览器通常要求 HTTPS，`localhost` 可用于本地开发。变更 RP ID 后，旧 Passkey 需要重新注册。`FLAREHUB_SETUP_TOKEN` 可用 `openssl rand -hex 32` 生成，在首次创建 Owner 时填入。
-4. 代理运行在同一台宿主机上时，把 Compose 端口从 `3456:3456` 改为 `127.0.0.1:3456:3456`，再执行 `docker compose up -d`。访问配置好的 HTTPS 域名创建 Owner。初始化完成后可从 `.env` 清除 setup token，并用 `docker compose up -d` 应用配置。
+4. 默认只发布宿主机的 `127.0.0.1:3456` 端口。同机 HTTPS 代理可通过该地址连接服务。执行 `docker compose pull && docker compose up -d`，然后打开配置的站点地址创建 Owner。初始化完成后可从 `.env` 清除 setup token，并用 `docker compose up -d` 应用配置。
 
-`./data:/app/data` 挂载整个数据目录。让容器对 `./data` 有读写权限，并使用本地文件系统承载 SQLite 的 `flarehub.db`、`flarehub.db-wal`、`flarehub.db-shm` 和 `master.key`。默认主密钥自动生成。若通过 `FLAREHUB_MASTER_KEY` 提供由 64 个十六进制字符组成的密钥，应用优先使用环境中的值。
+若提供 `FLAREHUB_MASTER_KEY`，应用优先使用环境中由 64 个十六进制字符组成的密钥。Cloudflare 凭证选择和创建步骤见 [Token 创建指南](../README.md#token-创建指南)。
+
+## 发布和更新镜像
+
+发布前把 `compose.yml` 的 `image:` 标签和 README 下载地址中的版本改成即将发布的版本。推送 `v*` Git 标签时，发布流程会为同一镜像推送版本标签和 `latest`，均提供 `linux/amd64` 与 `linux/arm64`。
+
+升级时，将旧版 Compose 文件替换为 `compose.yml`，继续使用现有 `.env` 和 `./data`。把 `image:` 标签改为要升级到的版本，再运行 `docker compose pull && docker compose up -d`。
 
 ## 推荐：用 SSH `-L` 隧道临时接入本地 AI
 
 只在需要让本地 AI（Claude Code / Codex）查看或操作 Cloudflare 时才接入，不必把 FlareHub 暴露到公网。
 
-1. 服务器上只监听本机：把 Compose 端口写成 `127.0.0.1:3456:3456`（无需公网访问时最安全）。
+1. 使用 `compose.yml` 默认的 `127.0.0.1:3456:3456` 端口映射，仅在服务器本机发布端口。
 2. 需要时在本地打开隧道：
 
 ```bash
