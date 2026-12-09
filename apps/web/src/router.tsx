@@ -1,11 +1,11 @@
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
-import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
+import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { ErrorNotice, Loading, PageHeading } from './components/ui';
+import { ErrorNotice, Loading } from './components/ui';
 import { AuthPage, useAuth, usePrincipal } from './pages/auth';
 import { hasCapability } from './lib/api';
-import { plannedPages } from './lib/navigation';
+import { parseWorkbenchTab, type WorkbenchTab } from './lib/navigation';
 import type { Capability } from '@flarehub/shared';
 import { Suspense, lazy, type ReactNode } from 'react';
 
@@ -83,19 +83,75 @@ const security = createRoute({
 const setup = createRoute({ getParentRoute: () => root, path: '/setup', component: () => <AuthPage setup /> });
 const login = createRoute({ getParentRoute: () => root, path: '/login', component: AuthPage });
 
-function PlannedPage({ label }: { label: string }) {
-  const { t } = useTranslation();
-  return <PageHeading title={t(label)} description={t('planned')} />;
-}
+const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
-const placeholders = plannedPages.map(({ to, label }) => createRoute({
+const zoneWorkbench = createRoute({
   getParentRoute: () => authLayout,
-  path: to,
-  component: () => <PlannedPage label={label} />,
+  path: '/zones/$zoneId',
+  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab } => ({ tab: parseWorkbenchTab(search.tab) }),
+  component: lazyRouteComponent(() => import('./pages/zone-workbench'), 'ZoneWorkbenchPage'),
+});
+const reverseSearch = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/dns/reverse-search',
+  validateSearch: (search: Record<string, unknown>): { q?: string; mode?: 'exact' | 'contains' } => ({
+    q: str(search.q),
+    mode: search.mode === 'exact' || search.mode === 'contains' ? search.mode : undefined,
+  }),
+  component: lazyRouteComponent(() => import('./pages/dns-reverse-search'), 'DnsReverseSearchPage'),
+});
+const blueprints = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/blueprints',
+  validateSearch: (search: Record<string, unknown>): { id?: string; job?: string } => ({ id: str(search.id), job: str(search.job) }),
+  component: lazyRouteComponent(() => import('./pages/blueprints'), 'BlueprintsPage'),
+});
+const OpenApiPage = lazyRouteComponent(() => import('./pages/openapi'), 'OpenApiPage');
+const openapi = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/openapi',
+  validateSearch: (search: Record<string, unknown>): { q?: string; op?: string } => ({ q: str(search.q), op: str(search.op) }),
+  component: () => <Require capability="openapi:read"><OpenApiPage /></Require>,
+});
+/** Not `/mcp`: the server reserves `/mcp` and `/mcp/*` for the MCP gateway itself. */
+const mcp = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/integrations/mcp',
+  validateSearch: (search: Record<string, unknown>): { tab?: 'tokens' | 'approvals'; approval?: string } => ({
+    tab: search.tab === 'approvals' || search.tab === 'tokens' ? search.tab : undefined,
+    approval: str(search.approval),
+  }),
+  component: lazyRouteComponent(() => import('./pages/mcp'), 'McpPage'),
+});
+/** Deep link used by approval notifications (`/approvals/:id`). */
+const approvalLink = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/approvals/$approvalId',
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/integrations/mcp', search: { tab: 'approvals', approval: params.approvalId }, replace: true });
+  },
+});
+const notifications = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/notifications',
+  component: lazyRouteComponent(() => import('./pages/notifications'), 'NotificationsPage'),
+});
+/** V0 placeholder paths now live elsewhere. */
+const legacy = ([
+  ['/dns', '/dns/reverse-search'], ['/rulesets', '/'], ['/power-tweaks', '/blueprints'], ['/zones', '/'],
+] as const).map(([from, to]) => createRoute({
+  getParentRoute: () => authLayout,
+  path: from,
+  beforeLoad: () => {
+    throw redirect({ to, replace: true });
+  },
 }));
 
 const routeTree = root.addChildren([
-  setup, login, authLayout.addChildren([zones, credentials, rbac, audit, security, ...placeholders]),
+  setup, login, authLayout.addChildren([
+    zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
+    notifications, ...legacy,
+  ]),
 ]);
 
 export const router = createRouter({

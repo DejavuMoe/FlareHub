@@ -2,26 +2,44 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { CommandPalette } from '@cloudflare/kumo/components/command-palette';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import {
-  ArrowSquareOutIcon, CaretDownIcon, CloudIcon, GlobeHemisphereWestIcon,
-  KeyIcon, ListBulletsIcon, ListIcon, MagnifyingGlassIcon, RowsIcon,
-  ShieldCheckIcon, SignOutIcon, SlidersHorizontalIcon, SunIcon, UsersThreeIcon,
+  ArrowSquareOutIcon, BellIcon, BuildingsIcon, CaretDownIcon, ChartLineIcon, ClockCounterClockwiseIcon, CloudIcon, CodeIcon,
+  GlobeHemisphereWestIcon, KeyIcon, ListBulletsIcon, ListIcon, LockIcon, MagnifyingGlassIcon, PlugsConnectedIcon, RowsIcon,
+  SealCheckIcon, ShieldCheckIcon, SignOutIcon, SlidersHorizontalIcon, StackIcon, SunIcon, UsersThreeIcon, WrenchIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, clearSession, hasCapability, type AssetMatch, type Principal } from '../lib/api';
-import { plannedPages } from '../lib/navigation';
+import {
+  api, approvalsQuery, blueprintsApi, clearSession, findZoneByCfId, hasCapability, inboxQuery, openapiApi, zonesQuery,
+  type AssetMatch, type Principal,
+} from '../lib/api';
+import { WORKBENCH_TABS, integrationPages, workspacePages, type WorkbenchTab } from '../lib/navigation';
 import { themes, useDensity, useTheme } from '../lib/preferences';
 import { LanguageButton } from '../pages/auth';
 import { Brand, ErrorNotice } from './ui';
 
-function SearchPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+type PaletteItem = {
+  id: string;
+  title: string;
+  description: string;
+  icon: ReactNode;
+  href: string;
+  go: () => void;
+};
+
+const TAB_ICONS: Record<WorkbenchTab, ReactNode> = {
+  dns: <CloudIcon />, ssl: <LockIcon />, rulesets: <ShieldCheckIcon />,
+  tweaks: <WrenchIcon />, analytics: <ChartLineIcon />, snapshots: <ClockCounterClockwiseIcon />,
+};
+
+function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => void; user: Principal }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const current = input.trim();
+  const canOpenapi = hasCapability(user, 'openapi:read');
 
   useEffect(() => {
     if (!open || !current) return;
@@ -29,15 +47,83 @@ function SearchPalette({ open, onClose }: { open: boolean; onClose: () => void }
     return () => window.clearTimeout(timer);
   }, [current, open]);
 
+  const enabled = open && query.length > 0 && query === current;
   const results = useQuery({
     queryKey: ['assets', 'search', query],
     queryFn: ({ signal }) => api<{ results: AssetMatch[] }>(
       '/assets/search?' + new URLSearchParams({ q: query }), { signal },
     ),
-    enabled: open && query.length > 0 && query === current,
+    enabled,
+  });
+  const operations = useQuery({
+    queryKey: ['openapi', 'palette', query],
+    queryFn: ({ signal }) => openapiApi.search({ q: query, limit: 6 }, signal),
+    enabled: enabled && canOpenapi && query.length >= 2,
+    retry: false,
+  });
+  const blueprints = useQuery({
+    queryKey: ['blueprints', 'list'],
+    queryFn: ({ signal }) => blueprintsApi.list(signal),
+    enabled: open,
+    staleTime: 60_000,
+    retry: false,
   });
   const ready = !!current && query === current;
-  const items = ready ? results.data?.results ?? [] : [];
+
+  const commands: PaletteItem[] = [
+    { id: 'cmd:zones', title: t('zones'), description: t('cmdZones'), icon: <GlobeHemisphereWestIcon />, href: '/', go: () => void navigate({ to: '/', search: {} }) },
+    { id: 'cmd:reverse', title: t('reverseSearch'), description: t('cmdReverse'), icon: <MagnifyingGlassIcon />, href: '/dns/reverse-search',
+      go: () => void navigate({ to: '/dns/reverse-search', search: current ? { q: current } : {} }) },
+    { id: 'cmd:blueprints', title: t('blueprints'), description: t('cmdBlueprints'), icon: <StackIcon />, href: '/blueprints', go: () => void navigate({ to: '/blueprints', search: {} }) },
+    ...(canOpenapi ? [{ id: 'cmd:openapi', title: t('openapi'), description: t('cmdOpenapi'), icon: <CodeIcon />, href: '/openapi',
+      go: () => void navigate({ to: '/openapi', search: current ? { q: current } : {} }) }] : []),
+    { id: 'cmd:approvals', title: t('approvalQueue'), description: t('cmdApprovals'), icon: <SealCheckIcon />, href: '/integrations/mcp?tab=approvals',
+      go: () => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } }) },
+    { id: 'cmd:mcp', title: t('mcpTokens'), description: t('cmdMcp'), icon: <PlugsConnectedIcon />, href: '/integrations/mcp', go: () => void navigate({ to: '/integrations/mcp', search: {} }) },
+    { id: 'cmd:notifications', title: t('notifications'), description: t('cmdNotifications'), icon: <BellIcon />, href: '/notifications', go: () => void navigate({ to: '/notifications' }) },
+    { id: 'cmd:audit', title: t('audit'), description: t('cmdAudit'), icon: <ListBulletsIcon />, href: '/audit', go: () => void navigate({ to: '/audit' }) },
+  ];
+  const needle = current.toLowerCase();
+  const matchingCommands = current
+    ? commands.filter((command) => (command.title + ' ' + command.description).toLowerCase().includes(needle))
+    : commands;
+
+  const assetItems: PaletteItem[] = (ready ? results.data?.results ?? [] : []).flatMap((item, index): PaletteItem[] => {
+    if (item.cfZoneId) {
+      const zoneId = item.cfZoneId;
+      const base: PaletteItem = {
+        id: item.type + ':' + item.id, title: item.title, description: item.subtitle,
+        icon: item.type === 'zone' ? <GlobeHemisphereWestIcon /> : <CloudIcon />,
+        href: `/zones/${encodeURIComponent(zoneId)}?tab=dns`,
+        go: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } }),
+      };
+      if (item.type !== 'zone' || index > 1) return [base];
+      return [base, ...WORKBENCH_TABS.filter((tab) => tab !== 'dns').map((tab): PaletteItem => ({
+        id: `zone-tab:${zoneId}:${tab}`, title: `${item.title} › ${t('tab_' + tab)}`, description: t('cmdZoneTab'),
+        icon: TAB_ICONS[tab], href: `/zones/${encodeURIComponent(zoneId)}?tab=${tab}`,
+        go: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab } }),
+      }))];
+    }
+    const account = item.cfAccountId ?? '';
+    return [{
+      id: item.type + ':' + item.id, title: item.title, description: item.subtitle, icon: <BuildingsIcon />,
+      href: '/?' + new URLSearchParams({ account }), go: () => void navigate({ to: '/', search: { account } }),
+    }];
+  });
+  const operationItems: PaletteItem[] = (ready ? operations.data?.results ?? [] : []).map((op) => ({
+    id: 'op:' + op.operationId, title: `${op.method} ${op.path}`, description: op.summary || op.operationId, icon: <CodeIcon />,
+    href: '/openapi?' + new URLSearchParams({ op: op.operationId }),
+    go: () => void navigate({ to: '/openapi', search: { op: op.operationId, q: current } }),
+  }));
+  const blueprintItems: PaletteItem[] = current ? (blueprints.data?.blueprints ?? [])
+    .filter((blueprint) => blueprint.name.toLowerCase().includes(needle)).slice(0, 4)
+    .map((blueprint) => ({
+      id: 'bp:' + blueprint.id, title: blueprint.name, description: t('blueprints'), icon: <StackIcon />,
+      href: '/blueprints?' + new URLSearchParams({ id: blueprint.id }),
+      go: () => void navigate({ to: '/blueprints', search: { id: blueprint.id } }),
+    })) : [];
+  const items = [...assetItems, ...blueprintItems, ...operationItems, ...matchingCommands];
+  const loading = !!current && (!ready || results.isPending);
 
   function close() {
     setInput('');
@@ -45,13 +131,9 @@ function SearchPalette({ open, onClose }: { open: boolean; onClose: () => void }
     onClose();
   }
 
-  function select(item: AssetMatch, newTab: boolean) {
-    const search = item.cfZoneId ? { zone: item.cfZoneId } : { account: item.cfAccountId ?? '' };
-    if (newTab) {
-      window.open('/?' + new URLSearchParams(Object.entries(search)), '_blank', 'noopener,noreferrer');
-    } else {
-      void navigate({ to: '/', search });
-    }
+  function select(item: PaletteItem, newTab: boolean) {
+    if (newTab) window.open(item.href, '_blank', 'noopener,noreferrer');
+    else item.go();
     close();
   }
 
@@ -63,26 +145,27 @@ function SearchPalette({ open, onClose }: { open: boolean; onClose: () => void }
       value={input}
       onValueChange={setInput}
       itemToStringValue={(item) => item.title}
+      filter={() => true}
       onSelect={(item, { newTab }) => select(item, newTab)}
     >
       <CommandPalette.Input autoFocus maxLength={200} aria-label={t('globalSearch')} placeholder={t('globalSearchPlaceholder')} />
       <CommandPalette.List>
         <CommandPalette.Results>
-          {(item: AssetMatch) => <CommandPalette.ResultItem
-            key={item.type + ':' + item.id}
+          {(item: PaletteItem) => <CommandPalette.ResultItem
+            key={item.id}
             value={item}
             title={item.title}
-            description={item.subtitle}
-            icon={item.type === 'zone' ? <GlobeHemisphereWestIcon /> : <CloudIcon />}
+            description={item.description}
+            icon={item.icon}
             onClick={(event) => select(item, event.metaKey || event.ctrlKey)}
           />}
         </CommandPalette.Results>
         {!current ? <p className="p-4 text-sm text-kumo-subtle">{t('searchHint')}</p> : (
-          !ready || results.isPending
+          loading
             ? <CommandPalette.Loading>{t('loading')}</CommandPalette.Loading>
             : results.isError
               ? <ErrorNotice error={results.error} retry={() => void results.refetch()} />
-              : <CommandPalette.Empty>{t('noMatches')}</CommandPalette.Empty>
+              : !items.length && <CommandPalette.Empty>{t('noMatches')}</CommandPalette.Empty>
         )}
       </CommandPalette.List>
       <CommandPalette.Footer>
@@ -125,9 +208,19 @@ export function Shell({ user }: { user: Principal }) {
     { to: '/audit', label: 'audit', icon: ListBulletsIcon, show: true },
     { to: '/settings/security', label: 'security', icon: ShieldCheckIcon, show: true },
   ] as const;
-  const links = [...adminLinks, ...plannedPages];
+  const integrationLinks = integrationPages.filter((page) => page.to !== '/openapi' || hasCapability(user, 'openapi:read'));
+  const links = [...adminLinks, ...workspacePages, ...integrationLinks];
   const current = links.find((link) => link.to === pathname);
   const closeNav = () => setNavOpen(false);
+  const approvals = useQuery(approvalsQuery);
+  const inbox = useQuery(inboxQuery);
+  const zones = useQuery({ ...zonesQuery, enabled: pathname.startsWith('/zones/') });
+  const pendingApprovals = approvals.data?.approvals.filter((item) => item.status === 'pending').length ?? 0;
+  const unread = inbox.data?.notifications.filter((item) => !item.readAt).length ?? 0;
+  const zoneMatch = /^\/zones\/([^/]+)/.exec(pathname);
+  const zoneId = zoneMatch ? decodeURIComponent(zoneMatch[1]!) : undefined;
+  const zoneName = zoneId ? findZoneByCfId(zones.data?.zones, zoneId)?.name ?? zoneId : undefined;
+  const badges: Record<string, number> = { '/integrations/mcp': pendingApprovals, '/notifications': unread };
 
   return (
     <div className="min-h-dvh bg-kumo-elevated">
@@ -146,6 +239,29 @@ export function Shell({ user }: { user: Principal }) {
             <Link to="/" search={{}} activeOptions={{ exact: true, includeSearch: false }} className="nav-link" onClick={closeNav}>
               <GlobeHemisphereWestIcon size={17} aria-hidden />{t('zones')}
             </Link>
+            {workspacePages.map(({ to, label, icon: Icon }) => (
+              <Link key={to} to={to} className="nav-link" onClick={closeNav}>
+                <Icon size={17} aria-hidden />{t(label)}
+              </Link>
+            ))}
+          </div>
+          {zoneId && <div>
+            <p className="truncate px-3 pb-1 text-xs font-medium text-kumo-subtle" title={zoneName}>{t('siteWorkbench')} · {zoneName}</p>
+            {WORKBENCH_TABS.map((tab) => (
+              <Link key={tab} to="/zones/$zoneId" params={{ zoneId }} search={{ tab }}
+                activeOptions={{ includeSearch: true }} className="nav-link" onClick={closeNav}>
+                {TAB_ICONS[tab]}{t('tab_' + tab)}
+              </Link>
+            ))}
+          </div>}
+          <div>
+            <p className="px-3 pb-1 text-xs font-medium text-kumo-subtle">{t('integrations')}</p>
+            {integrationLinks.map(({ to, label, icon: Icon }) => (
+              <Link key={to} to={to} className="nav-link" onClick={closeNav}>
+                <Icon size={17} aria-hidden />{t(label)}
+                {(badges[to] ?? 0) > 0 && <span className="nav-badge" aria-label={t('pendingCount', { count: badges[to] })}>{badges[to]}</span>}
+              </Link>
+            ))}
           </div>
           <div>
             <p className="px-3 pb-1 text-xs font-medium text-kumo-subtle">{t('governance')}</p>
@@ -155,16 +271,6 @@ export function Shell({ user }: { user: Principal }) {
               </Link>
             ))}
           </div>
-          {([['siteTools', plannedPages.slice(0, 3)], ['integrations', plannedPages.slice(3)]] as const).map(
-            ([title, pages]) => <div key={title}>
-              <p className="px-3 pb-1 text-xs font-medium text-kumo-subtle">{t(title)}</p>
-              {pages.map(({ to, label, icon: Icon }) => (
-                <Link key={to} to={to} className="nav-link" onClick={closeNav}>
-                  <Icon size={17} aria-hidden />{t(label)}
-                </Link>
-              ))}
-            </div>,
-          )}
         </nav>
       </aside>
       <div className="md:pl-60">
@@ -175,7 +281,8 @@ export function Shell({ user }: { user: Principal }) {
           />
           <span className="mr-3 hidden items-center gap-2 text-sm font-medium lg:flex">
             <span className="text-kumo-subtle">{t('workspace')}</span>
-            <span className="text-kumo-subtle" aria-hidden>/</span>{t(current?.label ?? 'zones')}
+            <span className="text-kumo-subtle" aria-hidden>/</span>
+            {zoneName ? <span className="max-w-56 truncate">{zoneName}</span> : t(current?.label ?? 'zones')}
           </span>
           <Button
             className="min-w-0 grow justify-between sm:max-w-64"
@@ -188,6 +295,20 @@ export function Shell({ user }: { user: Principal }) {
             <kbd>{apple ? '⌘ K' : 'Ctrl K'}</kbd>
           </Button>
           <div className="ml-auto flex items-center gap-1">
+            <Button
+              variant="ghost" shape="square" icon={SealCheckIcon} className="relative"
+              aria-label={t('pendingApprovals', { count: pendingApprovals })} title={t('pendingApprovals', { count: pendingApprovals })}
+              onClick={() => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } })}
+            >
+              {pendingApprovals > 0 && <span className="topbar-badge">{pendingApprovals > 99 ? '99+' : pendingApprovals}</span>}
+            </Button>
+            <Button
+              variant="ghost" shape="square" icon={BellIcon} className="relative"
+              aria-label={t('unreadNotifications', { count: unread })} title={t('unreadNotifications', { count: unread })}
+              onClick={() => void navigate({ to: '/notifications' })}
+            >
+              {unread > 0 && <span className="topbar-badge">{unread > 99 ? '99+' : unread}</span>}
+            </Button>
             <Button
               variant="ghost" shape="square" icon={density === 'compact' ? RowsIcon : SlidersHorizontalIcon}
               aria-label={t('compact')} aria-pressed={density === 'compact'} title={t('compact')}
@@ -240,7 +361,7 @@ export function Shell({ user }: { user: Principal }) {
           <Outlet />
         </main>
       </div>
-      <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} user={user} />
     </div>
   );
 }

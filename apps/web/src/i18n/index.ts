@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { enV1, zhCNV1 } from './v1';
 
 const en = {
   initialSyncFailed: "The credential was saved, but its initial sync failed. Use Sync to try again.",
@@ -232,6 +233,8 @@ const en = {
   auditSystem: "System",
   scrollTabsLeft: "Scroll tabs left",
   scrollTabsRight: "Scroll tabs right",
+  feishuAppId: "App ID",
+  feishuAppSecret: "App Secret",
 };
 
 const zhCN = {
@@ -465,6 +468,8 @@ const zhCN = {
   auditSystem: "系统",
   scrollTabsLeft: "向左滚动标签页",
   scrollTabsRight: "向右滚动标签页",
+  feishuAppId: "应用 App ID",
+  feishuAppSecret: "应用 App Secret",
 } satisfies Record<keyof typeof en, string>;
 
 const initialLanguage = localStorage.getItem('flarehub.language')
@@ -479,6 +484,9 @@ export default i18next.use(initReactI18next).init({
   lng: initialLanguage,
   supportedLngs: ['en', 'zh-CN'],
   fallbackLng: 'en',
-  resources: { en: { translation: en }, 'zh-CN': { translation: zhCN } },
+  resources: {
+    en: { translation: { ...en, ...enV1 } },
+    'zh-CN': { translation: { ...zhCN, ...zhCNV1 } },
+  },
   interpolation: { escapeValue: false },
 });

@@ -73,3 +73,147 @@
 [data-density="compact"] .data-table :is(th, td) {
   padding: 0.4rem 0.75rem;
 }
+
+/* ---- V1 workbench ---------------------------------------------------------------- */
+
+@layer components {
+  .setting-row {
+    padding-block: 0.85rem;
+  }
+
+  .code-block {
+    margin: 0;
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 0.5rem;
+    background: var(--color-kumo-elevated);
+    color: var(--color-kumo-default);
+    padding: 0.75rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    white-space: pre;
+    tab-size: 2;
+  }
+
+  .code-input {
+    width: 100%;
+    min-height: 10rem;
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 0.5rem;
+    background: var(--color-kumo-base);
+    color: var(--color-kumo-default);
+    padding: 0.6rem 0.7rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  .inline-input {
+    width: 100%;
+    min-width: 5rem;
+    min-height: 2rem;
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 0.4rem;
+    background: var(--color-kumo-base);
+    color: var(--color-kumo-default);
+    padding: 0 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 0.5rem;
+    background: var(--color-kumo-elevated);
+    padding: 2px;
+  }
+
+  .segmented > button {
+    border-radius: 0.375rem;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.8125rem;
+    color: var(--color-kumo-subtle);
+    cursor: pointer;
+  }
+
+  .segmented > button[aria-checked="true"] {
+    background: var(--color-kumo-base);
+    color: var(--color-kumo-default);
+    font-weight: 600;
+    box-shadow: 0 0 0 1px var(--color-kumo-line);
+  }
+
+  .diff-table :is(th, td) {
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid var(--color-kumo-line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .diff-table th {
+    font-weight: 500;
+    color: var(--color-kumo-subtle);
+    font-size: 0.75rem;
+  }
+
+  .diff-added { background: var(--color-kumo-success-tint); }
+  .diff-modified { background: var(--color-kumo-warning-tint); }
+  .diff-removed { background: var(--color-kumo-danger-tint); }
+  .diff-unchanged { color: var(--color-kumo-subtle); }
+
+  .diff-swatch {
+    display: inline-block;
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 2px;
+  }
+
+  .chart-grid line { stroke: var(--color-kumo-line); }
+  .chart-axis { fill: var(--color-kumo-subtle); font-size: 10px; }
+
+  .nav-badge {
+    margin-left: auto;
+    min-width: 1.25rem;
+    border-radius: 999px;
+    background: var(--color-kumo-danger);
+    color: white;
+    padding: 0 0.35rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+}
+
+[data-density="compact"] .setting-row {
+  padding-block: 0.45rem;
+}
+
+[data-density="compact"] .diff-table :is(th, td) {
+  padding: 0.25rem 0.5rem;
+}
+
+.topbar-badge {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.1rem;
+  min-width: 1rem;
+  border-radius: 999px;
+  background: var(--color-kumo-danger);
+  color: white;
+  padding: 0 0.25rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.nav-link > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}

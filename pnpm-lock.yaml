@@ -222,7 +222,7 @@ importers:
   apps/web:
     dependencies:
       '@cloudflare/kumo':
-        specifier: latest
+        specifier: ^2.20.0
         version: 2.20.0(@date-fns/tz@1.5.0)(@phosphor-icons/react@2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@3.25.76)
       '@flarehub/shared':
         specifier: workspace:*
