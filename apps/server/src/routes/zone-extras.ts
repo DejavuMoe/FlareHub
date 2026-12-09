@@ -1,12 +1,16 @@
 import { isIP } from 'node:net';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { requireAuth } from '../auth/session';
+import { requireAuth, requireCapability } from '../auth/session';
 import { cfFetch, cfFetchAll } from '../cloudflare/client';
-import { jsonBody, type AppEnv } from '../lib/http';
+import { ApiError } from '../lib/errors';
+import { jsonBody, queryParams, type AppEnv } from '../lib/http';
 import { accountFromRequest, accountPath, auditedWrite, seg } from '../services/dev-platform';
 import { evaluateRulesetDryRun, explainExpression, MAX_EXPRESSION_LENGTH, probeLiveUrl } from '../services/rule-evaluator';
-import { RULE_TEMPLATES } from '../services/rule-templates';
+import {
+  TemplateImportSchema, TemplateInputSchema, createTemplate, deleteTemplate, exportTemplates, getTemplate, importTemplates,
+  listTemplates, updateTemplate,
+} from '../services/rule-templates';
 import { SUPPORTED_PHASES } from '../services/rulesets';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
 import { readResource, zonePath, type RulesetState } from '../services/zone-resources';
@@ -57,8 +61,43 @@ const AccessRuleCreate = z.object({
 
 const ACCESS_RULES_PATH = '/firewall/access_rules/rules';
 
+const TemplateId = z.string().uuid();
+const ExportQuery = z.object({ ids: z.string().max(20_000).optional() });
+
+function templateIdParam(id: string): string {
+  if (!TemplateId.safeParse(id).success) throw new ApiError(404, 'Rule template not found');
+  return id;
+}
+
+// Rule templates are user-managed (table `rule_templates`): any signed-in user can read and use
+// them; creating, editing, deleting and importing need `rulesets:write` and are audited.
+
 export const zoneExtrasRoutes = new Hono<AppEnv>()
-  .get('/rules/templates', requireAuth, (c) => c.json({ templates: RULE_TEMPLATES }))
+  .get('/rules/templates', requireAuth, (c) => c.json({ templates: listTemplates() }))
+  .get('/rules/templates/export', requireAuth, queryParams(ExportQuery), (c) => {
+    const ids = c.req.valid('query').ids?.split(',').map((id) => id.trim()).filter(Boolean);
+    return c.json(exportTemplates(ids));
+  })
+  .post('/rules/templates/import', requireAuth, requireCapability('rulesets:write'), jsonBody(TemplateImportSchema), async (c) => {
+    const { templates, onConflict } = c.req.valid('json');
+    return c.json(await importTemplates(templates, onConflict, actorFrom(c)));
+  })
+  .post('/rules/templates', requireAuth, requireCapability('rulesets:write'), jsonBody(TemplateInputSchema), async (c) =>
+    c.json({ template: await createTemplate(c.req.valid('json'), actorFrom(c)) }, 201)
+  )
+  .get('/rules/templates/:id', requireAuth, (c) => {
+    const template = getTemplate(templateIdParam(c.req.param('id')));
+    if (!template) throw new ApiError(404, 'Rule template not found');
+    return c.json({ template });
+  })
+  .put('/rules/templates/:id', requireAuth, requireCapability('rulesets:write'), jsonBody(TemplateInputSchema), async (c) =>
+    c.json({ template: await updateTemplate(templateIdParam(c.req.param('id')), c.req.valid('json'), actorFrom(c)) })
+  )
+  .delete('/rules/templates/:id', requireAuth, requireCapability('rulesets:write'), async (c) => {
+    const id = templateIdParam(c.req.param('id'));
+    await deleteTemplate(id, actorFrom(c));
+    return c.json({ deleted: true, id });
+  })
   .post('/rules/explain', requireAuth, jsonBody(z.object({ expression: z.string().min(1).max(MAX_EXPRESSION_LENGTH) })), (c) =>
     c.json(explainExpression(c.req.valid('json').expression))
   )

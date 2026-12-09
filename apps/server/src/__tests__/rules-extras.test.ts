@@ -26,8 +26,7 @@ const database = await import('../db');
 const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
 const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
-const { RULE_TEMPLATES, auditZoneRulesets } = await import('../services/rule-templates');
-const { validateRuleset } = await import('../services/rulesets');
+const { auditZoneRulesets } = await import('../services/rule-templates');
 
 let app: ReturnType<typeof createApp>;
 const zone = '/api/zones/zone-a';
@@ -187,7 +186,10 @@ describe('Wirefilter previews', () => {
   test('reports invalid expressions and rate-limit matches without inventing a rate count', () => {
     const result = evaluateRulesetDryRun([
       { expression: 'http.host matches "["', action: 'block' },
-      { ...RULE_TEMPLATES.find((rule) => rule.id === 'rate-limit-login')! },
+      {
+        id: 'rate-limit-login', expression: 'http.request.uri.path eq "/login"', action: 'block',
+        ratelimit: { characteristics: ['cf.colo.id', 'ip.src'], period: 10, requests_per_period: 10, mitigation_timeout: 10 },
+      },
     ], { url: 'https://example.com/login', method: 'POST' });
     expect(result.evaluations[0]!.error).toBeString();
     expect(result.matchedRules).toHaveLength(1);
@@ -195,10 +197,10 @@ describe('Wirefilter previews', () => {
     expect(result.finalAction).toBeNull();
   });
 
-  test('retrieves templates, explains, and evaluates stored or draft rules through the scoped API', async () => {
+  test('retrieves user templates, explains, and evaluates stored or draft rules through the scoped API', async () => {
     expect((await anon.request('GET', '/api/rules/templates')).status).toBe(401);
-    const templates = await reader.request('GET', '/api/rules/templates');
-    expect(templates.json.templates.length).toBeGreaterThanOrEqual(12);
+    // Templates are user-managed: a fresh installation ships none.
+    expect((await reader.request('GET', '/api/rules/templates')).json).toEqual({ templates: [] });
     const explanation = await reader.request('POST', '/api/rules/explain', { expression: 'ssl' });
     expect(explanation.json).toEqual({ zh: '使用 HTTPS', en: 'Uses HTTPS', clauses: ['ssl'] });
     expect((await reader.request('POST', '/api/rules/explain', { expression: 'ssl and' })).status).toBe(400);
@@ -206,10 +208,8 @@ describe('Wirefilter previews', () => {
     const stored = await reader.request('POST', zone + '/rulesets/dry-run', { request: mockRequest });
     expect(stored.json).toMatchObject({ finalAction: 'block', stoppedAtRuleId: 'admin' });
     const audited = await reader.request('GET', zone + '/rulesets?phase=http_request_firewall_custom');
-    expect(audited.json.audit).toMatchObject({
-      quota: [{ phase: 'http_request_firewall_custom', used: 1, limit: 5 }],
-      recommendations: [],
-    });
+    expect(audited.json.audit).toMatchObject({ quota: [{ phase: 'http_request_firewall_custom', used: 1, limit: 5 }] });
+    expect(audited.json.audit.recommendations).toBeUndefined();
     const mark = calls.length;
     const draft = await reader.request('POST', zone + '/rulesets/dry-run', {
       phase: 'http_request_dynamic_redirect', rules: [{ expression: 'ssl', action: 'redirect' }], request: mockRequest,
@@ -219,20 +219,23 @@ describe('Wirefilter previews', () => {
     expect(calls).toHaveLength(mark);
   });
 
-  test('audits quotas, disabled rules, duplicates and missing baseline rules', () => {
-    const header = RULE_TEMPLATES.find((template) => template.id === 'referrer-policy')!;
+  test('audits quotas, disabled rules and duplicates without hardcoded baseline recommendations', () => {
+    const header = {
+      id: 'referrer-policy', expression: 'true', action: 'rewrite',
+      action_parameters: { headers: { 'referrer-policy': { operation: 'set', value: 'strict-origin-when-cross-origin' } } },
+    };
+    const phase = 'http_response_headers_transform';
     const audit = auditZoneRulesets('free', [
-      { phase: header.phase, rules: [{ ...header, enabled: false }, { ...header, id: 'different-action', action_parameters: {} }] },
+      { phase, rules: [{ ...header, enabled: false }, { ...header, id: 'different-action', action_parameters: {} }] },
       { phase: 'http_request_firewall_custom', rules: Array.from({ length: 6 }, () => ({ expression: 'ssl', action: 'log' })) },
+      { phase: 'http_request_dynamic_redirect', rules: [] },
     ]);
     expect(audit.quota[1]).toMatchObject({ used: 6, limit: 5, remaining: 0, overQuota: true });
-    expect(audit.disabledRules).toContainEqual({ phase: header.phase, ruleId: header.id });
-    expect(audit.duplicateExpressions[0]).toEqual({ phase: header.phase, expression: 'true', ruleIds: [header.id, 'different-action'] });
-    expect(audit.recommendations.map(({ id }) => id)).toContain(header.id);
-    for (const template of RULE_TEMPLATES) {
-      expect(explainExpression(template.expression).clauses.length).toBeGreaterThan(0);
-      expect(validateRuleset(template.phase, template.minPlan, [{ ...template }])).toEqual([]);
-    }
+    expect(audit.quota[2]).toMatchObject({ used: 0, limit: 10, remaining: 10, overQuota: false });
+    expect(audit.disabledRules).toContainEqual({ phase, ruleId: header.id });
+    expect(audit.duplicateExpressions[0]).toEqual({ phase, expression: 'true', ruleIds: [header.id, 'different-action'] });
+    expect(audit.duplicateExpressions[1]).toMatchObject({ phase: 'http_request_firewall_custom', expression: 'ssl' });
+    expect(Object.keys(audit).sort()).toEqual(['disabledRules', 'duplicateExpressions', 'plan', 'quota']);
   });
 });
 
