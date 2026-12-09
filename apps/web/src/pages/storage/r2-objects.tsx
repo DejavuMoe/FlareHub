@@ -1,0 +1,405 @@
+/**
+ * R2 object browser: folders (prefix + delimiter), breadcrumbs, cursor pagination, object detail, upload,
+ * download and (bulk) delete.
+ */
+import { Badge } from '@cloudflare/kumo/components/badge';
+import { Banner } from '@cloudflare/kumo/components/banner';
+import { Button, LinkButton } from '@cloudflare/kumo/components/button';
+import { Checkbox } from '@cloudflare/kumo/components/checkbox';
+import { Input } from '@cloudflare/kumo/components/input';
+import {
+  ArrowSquareOutIcon, ArrowsClockwiseIcon, CloudArrowUpIcon, DownloadSimpleIcon, EyeIcon, FileIcon, FolderSimpleIcon, TrashIcon, UploadSimpleIcon,
+} from '@phosphor-icons/react';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { DetailList, EmptyState, Panel, PanelError, RowActions, SearchField, Section, SkeletonRows, Toolbar } from '../../components/layout';
+import { IsoDate } from '../../components/platform-ui';
+import {
+  Bytes, FixedTable, LoadMore, PrefixBreadcrumbs, SelectAll, Truncate, byteLength, triggerDownload, useCanWriteStorage, useDebounced,
+} from '../../components/storage-ui';
+import { Confirm, ErrorNotice, Modal, Select } from '../../components/ui';
+import { CopyButton, Segmented, formatBytes } from '../../components/workbench-ui';
+import { queryClient } from '../../lib/api';
+import {
+  R2_BULK_DELETE_MAX, R2_DOWNLOAD_LIMIT_BYTES, R2_STORAGE_CLASSES, R2_UPLOAD_LIMIT_BYTES, encodeBucketRef, fileToBase64, storageApi, storageKeys,
+  type BucketRef, type R2Object,
+} from '../../lib/api-storage';
+import { notify } from '../../lib/toast';
+
+const PAGE_SIZE = 200;
+
+type Dialog =
+  | { kind: 'view'; object: R2Object }
+  | { kind: 'delete'; object: R2Object }
+  | { kind: 'bulk' }
+  | { kind: 'upload'; files: File[] };
+
+/** Public URL of an object when the bucket has r2.dev access enabled (keys are encoded per path segment). */
+export function useR2PublicBase(accountId: string, ref: BucketRef) {
+  const managed = useQuery({
+    queryKey: storageKeys.r2(accountId, 'bucket', encodeBucketRef(ref), 'managed-domain'),
+    queryFn: ({ signal }) => storageApi.r2ManagedDomain(accountId, ref, signal),
+    retry: false,
+    staleTime: 60_000,
+  });
+  return managed.data?.enabled && managed.data.domain ? `https://${managed.data.domain}` : null;
+}
+
+function publicUrl(base: string, key: string) {
+  return base + '/' + key.split('/').map(encodeURIComponent).join('/');
+}
+
+// =======================================================================================
+// Object detail
+// =======================================================================================
+
+function ObjectDetail({ accountId, bucket, object, publicBase, canWrite, onClose, onDelete }: {
+  accountId: string;
+  bucket: BucketRef;
+  object: R2Object;
+  publicBase: string | null;
+  canWrite: boolean;
+  onClose: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+  const http = object.httpMetadata;
+  const custom = Object.entries(object.customMetadata ?? {});
+  const tooLarge = (object.size ?? 0) > R2_DOWNLOAD_LIMIT_BYTES;
+  const url = publicBase ? publicUrl(publicBase, object.key) : null;
+  return <Modal size="xl" title={object.key.split('/').filter(Boolean).at(-1) ?? object.key} onClose={onClose}>
+    <div className="grid gap-6">
+      <Section title={t('sto_details')}>
+        <DetailList items={[
+          [t('sto_r2Key'), <span className="flex min-w-0 items-center gap-1.5"><code className="min-w-0 text-xs break-all">{object.key}</code><CopyButton text={object.key} size="xs" /></span>],
+          [t('sto_size'), <Bytes value={object.size} />],
+          [t('sto_r2LastModified'), <IsoDate value={object.lastModified} />],
+          [t('sto_r2StorageClass'), object.storageClass ? t('sto_class_' + object.storageClass, { defaultValue: object.storageClass }) : null],
+          [t('sto_r2Etag'), object.etag ? <code className="text-xs break-all">{object.etag}</code> : null],
+          url ? [t('sto_r2PublicUrl'), <span className="flex min-w-0 items-center gap-1.5">
+            <a href={url} target="_blank" rel="noreferrer noopener" className="min-w-0 truncate text-kumo-link hover:underline" title={url}>{url}</a>
+            <CopyButton text={url} size="xs" />
+          </span>] : null,
+        ]} />
+      </Section>
+      <Section title={t('sto_r2HttpMetadata')}>
+        <DetailList items={[
+          [t('sto_r2ContentType'), http.contentType ? <code className="text-xs">{http.contentType}</code> : null],
+          [t('sto_r2ContentEncoding'), http.contentEncoding],
+          [t('sto_r2ContentLanguage'), http.contentLanguage],
+          [t('sto_r2ContentDisposition'), http.contentDisposition ? <code className="text-xs break-all">{http.contentDisposition}</code> : null],
+          [t('sto_r2CacheControl'), http.cacheControl ? <code className="text-xs">{http.cacheControl}</code> : null],
+          [t('sto_r2CacheExpiry'), http.cacheExpiry ? <IsoDate value={http.cacheExpiry} /> : null],
+        ]} />
+      </Section>
+      <Section title={t('sto_r2CustomMetadata')}>
+        {custom.length ? <div className="overflow-hidden rounded-lg border border-kumo-hairline">
+          <FixedTable label={t('sto_r2CustomMetadata')} minWidth="24rem" columns={[{ header: t('sto_kvKey'), width: '35%' }, { header: t('sto_value') }]}>
+            {custom.map(([key, value]) => <tr key={key}><td><Truncate mono text={key} /></td><td><Truncate mono text={value} /></td></tr>)}
+          </FixedTable>
+        </div> : <p className="text-sm text-kumo-subtle">{t('sto_r2NoCustomMetadata')}</p>}
+      </Section>
+      {tooLarge && <Banner variant="alert" size="sm" description={t('sto_r2DownloadTooLarge', { limit: formatBytes(R2_DOWNLOAD_LIMIT_BYTES) })} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        {canWrite && <Button variant="destructive" icon={TrashIcon} onClick={onDelete} className="mr-auto">{t('delete')}</Button>}
+        {url && <LinkButton href={url} external icon={ArrowSquareOutIcon}>{t('sto_r2OpenPublic')}</LinkButton>}
+        <Button icon={DownloadSimpleIcon} disabled={tooLarge} onClick={() => triggerDownload(storageApi.r2DownloadUrl(accountId, bucket, object.key))}>{t('sto_download')}</Button>
+        <Button variant="primary" onClick={onClose}>{t('close')}</Button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+// =======================================================================================
+// Upload
+// =======================================================================================
+
+type UploadStatus = 'pending' | 'uploading' | 'done' | 'failed' | 'skipped';
+
+function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUploaded }: {
+  accountId: string;
+  bucket: BucketRef;
+  prefix: string;
+  initialFiles: File[];
+  onClose: () => void;
+  onUploaded: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<File[]>(initialFiles);
+  const [folder, setFolder] = useState(prefix);
+  const [singleKey, setSingleKey] = useState('');
+  const [storageClass, setStorageClass] = useState('');
+  const [status, setStatus] = useState<Record<number, { state: UploadStatus; error?: string }>>({});
+  const [dragging, setDragging] = useState(false);
+  const single = files.length === 1;
+  const keyFor = (file: File) => (single && singleKey ? singleKey : folder + file.name);
+  const tooBig = (file: File) => file.size > R2_UPLOAD_LIMIT_BYTES;
+  const keyError = (key: string) => (!key ? t('sto_required') : byteLength(key) > 1024 ? t('sto_tooLong', { max: '1024 B' }) : null);
+  const uploadable = files.filter((file) => !tooBig(file) && !keyError(keyFor(file)));
+  const folderError = folder && !folder.endsWith('/') ? t('sto_r2FolderSlash') : null;
+
+  const upload = useMutation({
+    mutationFn: async () => {
+      let ok = 0;
+      for (const [index, file] of files.entries()) {
+        if (status[index]?.state === 'done') { ok += 1; continue; }
+        if (tooBig(file) || keyError(keyFor(file))) {
+          setStatus((prev) => ({ ...prev, [index]: { state: 'skipped' } }));
+          continue;
+        }
+        setStatus((prev) => ({ ...prev, [index]: { state: 'uploading' } }));
+        try {
+          await storageApi.r2Upload(accountId, bucket, keyFor(file), {
+            contentBase64: await fileToBase64(file),
+            contentType: file.type || undefined,
+            storageClass: storageClass || undefined,
+          });
+          ok += 1;
+          setStatus((prev) => ({ ...prev, [index]: { state: 'done' } }));
+        } catch (error) {
+          setStatus((prev) => ({ ...prev, [index]: { state: 'failed', error: error instanceof Error ? error.message : String(error) } }));
+        }
+      }
+      return ok;
+    },
+    onSuccess: (ok) => {
+      onUploaded();
+      const failed = files.length - ok;
+      if (ok) notify.success(t('sto_r2Uploaded', { count: ok }));
+      if (failed) notify.warning(t('sto_r2UploadFailedCount', { count: failed }));
+      if (!failed) onClose();
+    },
+  });
+
+  function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    setFiles((current) => [...current, ...Array.from(list)]);
+    setStatus({});
+  }
+  function onPick(event: ChangeEvent<HTMLInputElement>) {
+    addFiles(event.target.files);
+    event.target.value = '';
+  }
+  function onDrop(event: DragEvent) {
+    event.preventDefault();
+    setDragging(false);
+    addFiles(event.dataTransfer.files);
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!uploadable.length || folderError) return;
+    upload.mutate();
+  }
+  const fmt = (n: number) => formatBytes(n, i18n.resolvedLanguage);
+  const badge = (state: UploadStatus | undefined, file: File) => {
+    if (tooBig(file)) return <Badge variant="error">{t('sto_r2TooLarge')}</Badge>;
+    if (state === 'uploading') return <Badge variant="info">{t('sto_r2Uploading')}</Badge>;
+    if (state === 'done') return <Badge variant="success">{t('sto_r2Done')}</Badge>;
+    if (state === 'failed') return <Badge variant="error">{t('sto_r2Failed')}</Badge>;
+    if (state === 'skipped') return <Badge variant="neutral">{t('sto_r2Skipped')}</Badge>;
+    return <Badge variant="secondary">{t('sto_r2Ready')}</Badge>;
+  };
+
+  return <Modal size="xl" title={t('sto_r2UploadTitle')} description={t('sto_r2UploadHint', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) })}
+    busy={upload.isPending} onClose={onClose}>
+    <form className="grid gap-5" onSubmit={submit}>
+      <div onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}
+        className={'grid place-items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center text-sm transition-colors '
+          + (dragging ? 'border-kumo-brand bg-kumo-tint' : 'border-kumo-line')}>
+        <CloudArrowUpIcon size={26} className="text-kumo-subtle" aria-hidden />
+        <span className="text-kumo-subtle">{t('sto_r2DropFiles')}</span>
+        <input ref={input} type="file" multiple className="sr-only" onChange={onPick} tabIndex={-1} />
+        <Button type="button" size="sm" icon={UploadSimpleIcon} disabled={upload.isPending} onClick={() => input.current?.click()}>{t('sto_r2ChooseFiles')}</Button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label={t('sto_r2DestinationFolder')} value={folder} spellCheck={false} placeholder="images/2026/"
+          description={t('sto_r2DestinationHint')} error={folderError ?? undefined} disabled={upload.isPending}
+          onChange={(event) => setFolder(event.target.value.replace(/^\/+/, ''))} />
+        <Select label={t('sto_r2StorageClass')} value={storageClass} onChange={setStorageClass} disabled={upload.isPending}
+          options={[{ value: '', label: t('sto_r2BucketDefault') }, ...R2_STORAGE_CLASSES.map((value) => ({ value, label: t('sto_class_' + value) }))]} />
+        {single && <Input className="sm:col-span-2" label={t('sto_r2ObjectKey')} value={singleKey || folder + files[0]!.name} spellCheck={false}
+          description={t('sto_r2ObjectKeyHint')} disabled={upload.isPending} error={keyError(keyFor(files[0]!)) ?? undefined}
+          onChange={(event) => setSingleKey(event.target.value)} />}
+      </div>
+
+      {files.length > 0 && <div className="overflow-hidden rounded-lg border border-kumo-hairline">
+        <FixedTable label={t('sto_r2Files')} minWidth="32rem" columns={[
+          { header: t('sto_r2ObjectKey') }, { header: t('sto_size'), width: '7rem' }, { header: t('status'), width: '8rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3rem' },
+        ]}>
+          {files.map((file, index) => <tr key={index} title={status[index]?.error}>
+            <td><Truncate mono text={keyFor(file)} /></td>
+            <td><span className={'tabular-nums ' + (tooBig(file) ? 'text-kumo-danger' : '')}>{fmt(file.size)}</span></td>
+            <td>{badge(status[index]?.state, file)}</td>
+            <td className="text-right">
+              <Button type="button" size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('remove')} disabled={upload.isPending}
+                onClick={() => { setFiles(files.filter((_, i) => i !== index)); setStatus({}); setSingleKey(''); }} />
+            </td>
+          </tr>)}
+        </FixedTable>
+      </div>}
+
+      <ErrorNotice error={upload.error} />
+      <div className="flex items-center justify-end gap-2">
+        <span className="mr-auto text-xs text-kumo-subtle tabular-nums">{t('sto_r2UploadSummary', { count: uploadable.length, size: fmt(uploadable.reduce((sum, f) => sum + f.size, 0)) })}</span>
+        <Button type="button" onClick={onClose} disabled={upload.isPending}>{t('cancel')}</Button>
+        <Button type="submit" variant="primary" icon={UploadSimpleIcon} loading={upload.isPending} disabled={!uploadable.length || Boolean(folderError)}>
+          {t('sto_r2Upload')}
+        </Button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+// =======================================================================================
+// Browser
+// =======================================================================================
+
+export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
+  accountId: string;
+  bucket: BucketRef;
+  prefix: string;
+  onPrefix: (prefix: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const canWrite = useCanWriteStorage();
+  const item = encodeBucketRef(bucket);
+  const publicBase = useR2PublicBase(accountId, bucket);
+  const [filter, setFilter] = useState('');
+  const debounced = useDebounced(filter);
+  const [mode, setMode] = useState<'folders' | 'flat'>('folders');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const listPrefix = prefix + debounced;
+  useEffect(() => setSelected(new Set()), [listPrefix, mode]);
+  useEffect(() => setFilter(''), [prefix]);
+
+  const objects = useInfiniteQuery({
+    queryKey: storageKeys.r2(accountId, 'bucket', item, 'objects', listPrefix, mode),
+    queryFn: ({ pageParam, signal }) => storageApi.r2Objects(accountId, bucket, {
+      prefix: listPrefix || undefined, delimiter: mode === 'folders' ? '/' : undefined, cursor: pageParam, perPage: PAGE_SIZE,
+    }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.truncated && last.cursor ? last.cursor : undefined),
+  });
+  const pages = objects.data?.pages ?? [];
+  const folders = useMemo(() => [...new Set(pages.flatMap((page) => page.prefixes))], [objects.data]);
+  const files = useMemo(() => pages.flatMap((page) => page.objects), [objects.data]);
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', item, 'objects') });
+
+  const removeOne = useMutation({
+    mutationFn: (key: string) => storageApi.r2DeleteObject(accountId, bucket, key),
+    onSuccess: async (result) => {
+      setDialog(null);
+      setSelected((current) => { const next = new Set(current); next.delete(result.key); return next; });
+      notify.success(t('sto_r2ObjectDeleted'), result.key);
+      await invalidate();
+    },
+  });
+  const removeMany = useMutation({
+    mutationFn: (keys: string[]) => storageApi.r2DeleteObjects(accountId, bucket, keys),
+    onSuccess: async (result) => {
+      setDialog(null);
+      setSelected(new Set());
+      if (result.deleted) notify.success(t('sto_r2ObjectsDeleted', { count: result.deleted }));
+      if (result.failed) notify.warning(t('sto_r2ObjectsFailed', { count: result.failed }), result.errors.slice(0, 3).join('; '));
+      await invalidate();
+    },
+  });
+
+  const toggle = (key: string, on: boolean) => setSelected((current) => {
+    const next = new Set(current);
+    if (on) next.add(key); else next.delete(key);
+    return next;
+  });
+  const count = selected.size;
+  const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage).format(n);
+  const relative = (key: string) => (mode === 'folders' && key.startsWith(prefix) ? key.slice(prefix.length) : key) || key;
+  const empty = !folders.length && !files.length;
+
+  return <Panel title={<PrefixBreadcrumbs root={bucket.name} prefix={prefix} onNavigate={onPrefix} />}
+    actions={canWrite && <Button size="sm" variant="primary" icon={UploadSimpleIcon} onClick={() => setDialog({ kind: 'upload', files: [] })}>{t('sto_r2Upload')}</Button>}>
+    <Toolbar end={<>
+      {canWrite && <Button size="sm" variant="destructive" icon={TrashIcon} disabled={!count} onClick={() => { removeMany.reset(); setDialog({ kind: 'bulk' }); }}>
+        {t('sto_deleteSelected')}<span className="inline-block min-w-[2ch] text-right tabular-nums">{count || ''}</span>
+      </Button>}
+      <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')}
+        loading={objects.isFetching && !objects.isFetchingNextPage} onClick={() => void objects.refetch()} />
+    </>}>
+      <SearchField value={filter} onChange={setFilter} label={t('sto_r2SearchPrefix')} className="w-full sm:w-72"
+        placeholder={t(prefix ? 'sto_r2SearchInFolder' : 'sto_r2SearchPrefixPlaceholder')} />
+      <Segmented label={t('sto_r2ViewMode')} value={mode} onChange={setMode}
+        options={[{ value: 'folders', label: t('sto_r2Folders') }, { value: 'flat', label: t('sto_r2Flat') }]} />
+    </Toolbar>
+    {objects.isPending ? <SkeletonRows rows={8} columns={5} />
+      : objects.isError ? <PanelError error={objects.error} retry={() => void objects.refetch()} />
+        : <FixedTable label={t('sto_r2Objects')} minWidth="48rem" columns={[
+          { header: canWrite ? <SelectAll label={t('selectAll')} total={files.length} selected={count}
+            onChange={(all) => setSelected(all ? new Set(files.slice(0, R2_BULK_DELETE_MAX).map((o) => o.key)) : new Set())} /> : null, width: '2.75rem' },
+          { header: t('name') },
+          { header: t('sto_size'), width: '7rem' },
+          { header: t('sto_r2ContentType'), width: '12rem' },
+          { header: t('sto_r2LastModified'), width: '11.5rem' },
+          { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
+        ]} empty={empty ? <EmptyState compact icon={FolderSimpleIcon}
+          title={t(listPrefix ? 'sto_r2NoObjectsPrefix' : 'sto_r2NoObjects')}
+          description={listPrefix ? t('sto_r2NoObjectsPrefixHint', { prefix: listPrefix }) : t('sto_r2NoObjectsHint')}
+          action={canWrite ? <Button size="sm" icon={UploadSimpleIcon} onClick={() => setDialog({ kind: 'upload', files: [] })}>{t('sto_r2Upload')}</Button> : undefined} /> : undefined}>
+          {folders.map((folder) => <tr key={'d:' + folder}>
+            <td />
+            <td>
+              <button type="button" className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-kumo-link hover:underline"
+                onClick={() => onPrefix(folder)}>
+                <FolderSimpleIcon size={15} weight="fill" className="shrink-0 text-kumo-subtle" aria-hidden />
+                <Truncate mono text={relative(folder)} />
+              </button>
+            </td>
+            <td><span className="text-kumo-subtle">—</span></td>
+            <td className="text-xs text-kumo-subtle">{t('sto_r2Folder')}</td>
+            <td />
+            <td />
+          </tr>)}
+          {files.map((object) => <tr key={object.key} data-selected={selected.has(object.key) || undefined}>
+            <td>{canWrite && <Checkbox aria-label={t('sto_selectItem', { name: object.key })} checked={selected.has(object.key)}
+              disabled={!selected.has(object.key) && count >= R2_BULK_DELETE_MAX} onCheckedChange={(on) => toggle(object.key, Boolean(on))} />}</td>
+            <td>
+              <button type="button" className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-kumo-link hover:underline"
+                onClick={() => setDialog({ kind: 'view', object })}>
+                <FileIcon size={15} className="shrink-0 text-kumo-subtle" aria-hidden />
+                <Truncate mono text={relative(object.key)} />
+              </button>
+            </td>
+            <td><Bytes value={object.size} /></td>
+            <td><Truncate text={object.httpMetadata.contentType ?? '—'} className="text-xs text-kumo-subtle" /></td>
+            <td><IsoDate value={object.lastModified} /></td>
+            <td className="text-right">
+              <RowActions actions={[
+                { label: t('view'), icon: EyeIcon, onSelect: () => setDialog({ kind: 'view', object }) },
+                { label: t('sto_download'), icon: DownloadSimpleIcon, disabled: (object.size ?? 0) > R2_DOWNLOAD_LIMIT_BYTES,
+                  onSelect: () => triggerDownload(storageApi.r2DownloadUrl(accountId, bucket, object.key)) },
+                publicBase ? { label: t('sto_r2OpenPublic'), icon: ArrowSquareOutIcon, onSelect: () => { window.open(publicUrl(publicBase, object.key), '_blank', 'noopener,noreferrer'); } } : null,
+                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { removeOne.reset(); setDialog({ kind: 'delete', object }); } },
+              ]} />
+            </td>
+          </tr>)}
+        </FixedTable>}
+    {!objects.isPending && !objects.isError && <LoadMore hasMore={Boolean(objects.hasNextPage)} loading={objects.isFetchingNextPage}
+      onLoad={() => void objects.fetchNextPage()}
+      summary={!empty ? t('sto_r2ListedSummary', { folders: fmt(folders.length), objects: fmt(files.length) }) : undefined} />}
+
+    {dialog?.kind === 'view' && <ObjectDetail accountId={accountId} bucket={bucket} object={dialog.object} publicBase={publicBase} canWrite={canWrite}
+      onClose={() => setDialog(null)} onDelete={() => { removeOne.reset(); setDialog({ kind: 'delete', object: dialog.object }); }} />}
+    {dialog?.kind === 'upload' && <UploadDialog accountId={accountId} bucket={bucket} prefix={prefix} initialFiles={dialog.files}
+      onClose={() => setDialog(null)} onUploaded={() => void invalidate()} />}
+    {dialog?.kind === 'delete' && <Confirm title={t('sto_r2DeleteObjectTitle')}
+      description={t('sto_r2DeleteObjectPrompt', { key: dialog.object.key, bucket: bucket.name })}
+      action={t('delete')} busy={removeOne.isPending} error={removeOne.error}
+      onClose={() => setDialog(null)} onConfirm={() => removeOne.mutate(dialog.object.key)} />}
+    {dialog?.kind === 'bulk' && <Confirm title={t('sto_r2BulkDeleteTitle', { count })}
+      description={t('sto_r2BulkDeletePrompt', { count, bucket: bucket.name, sample: [...selected].slice(0, 5).join('\n') })}
+      action={t('sto_deleteCount', { count })} busy={removeMany.isPending} error={removeMany.error}
+      onClose={() => setDialog(null)} onConfirm={() => removeMany.mutate([...selected])} />}
+  </Panel>;
+}
