@@ -1,0 +1,185 @@
+import { isIP } from 'node:net';
+import { desc } from 'drizzle-orm';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { hasCapability } from '../auth/rbac';
+import { canAccessAccount, canAccessZone, resolveScopeFilter } from '../auth/scope';
+import { CloudflareApiError } from '../cloudflare/client';
+import { db, sqlite } from '../db';
+import { cfAccounts, cfZones } from '../db/schema';
+import { buildFtsQuery } from '../routes/assets';
+import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
+import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
+import { McpError, resourceId, type McpIdentity } from './tokens';
+
+const zoneId = { zone_id: resourceId };
+const reason = z.string().trim().max(1000).optional();
+const dnsRecord = z.object({
+  type: z.enum(['A', 'AAAA', 'CAA', 'CNAME', 'HTTPS', 'MX', 'NS', 'PTR', 'SRV', 'SVCB', 'TXT']),
+  name: z.string().trim().min(1).max(253), content: z.string().min(1).max(4096),
+  ttl: z.number().int().min(1).max(86400).optional(), proxied: z.boolean().optional(),
+  priority: z.number().int().min(0).max(65535).optional(), comment: z.string().max(500).optional(),
+}).strict();
+
+function requireRead(identity: McpIdentity, capability: 'asset:read' | 'openapi:read') {
+  if (!hasCapability(identity.principal, capability)) throw new McpError(403, `Missing capability: ${capability}`);
+}
+
+function visibleZones(identity: McpIdentity, accountId?: string) {
+  const zones = db.select().from(cfZones).orderBy(desc(cfZones.syncedAt)).all()
+    .filter((row) => (!accountId || accountId === row.cfAccountId) && canAccessZone(identity.principal, row));
+  const seen = new Set<string>();
+  return zones.filter((zone) => {
+    if (seen.has(zone.cfZoneId)) return false;
+    seen.add(zone.cfZoneId);
+    return true;
+  });
+}
+
+function listAccounts(identity: McpIdentity) {
+  requireRead(identity, 'asset:read');
+  const parentAccounts = new Set(visibleZones(identity).map(({ cfAccountId }) => cfAccountId));
+  const accounts = new Map<string, string>();
+  for (const row of db.select().from(cfAccounts).orderBy(desc(cfAccounts.syncedAt)).all()) {
+    if (!accounts.has(row.cfAccountId) && canAccessAccount(identity.principal, row.cfAccountId, parentAccounts)) {
+      accounts.set(row.cfAccountId, row.name);
+    }
+  }
+  return { accounts: [...accounts].map(([cfAccountId, name]) => ({ cfAccountId, name })) };
+}
+
+function searchAssets(identity: McpIdentity, query: string, limit: number) {
+  requireRead(identity, 'asset:read');
+  const terms = buildFtsQuery(query);
+  if (!terms) return { results: [] };
+  const scope = resolveScopeFilter(identity.principal);
+  const scopedAccounts = scope.all ? [] : scope.accountIds;
+  const scopedZones = scope.all ? [] : scope.zoneIds;
+  const visibleAccounts = scope.all ? [] : [...scopedAccounts, ...visibleZones(identity).map((zone) => zone.cfAccountId)];
+  const results = sqlite.query(`
+    WITH hits AS MATERIALIZED (
+      SELECT asset_type AS type, asset_id AS id, cf_account_id AS cfAccountId, cf_zone_id AS cfZoneId,
+             title, subtitle, bm25(cf_assets_fts) AS rank
+      FROM cf_assets_fts WHERE cf_assets_fts MATCH ?1 AND (
+        ?2 = 1 OR (asset_type = 'account' AND cf_account_id IN (SELECT value FROM json_each(?3)))
+        OR (asset_type <> 'account' AND (cf_account_id IN (SELECT value FROM json_each(?4))
+                                        OR cf_zone_id IN (SELECT value FROM json_each(?5))))
+      )
+    )
+    SELECT type, id, cfAccountId, cfZoneId, title, subtitle, MIN(rank) AS rank FROM hits
+    GROUP BY type, CASE type WHEN 'account' THEN cfAccountId WHEN 'zone' THEN cfZoneId ELSE id END
+    ORDER BY rank LIMIT ?6
+  `).all(terms, scope.all ? 1 : 0, JSON.stringify(visibleAccounts), JSON.stringify(scopedAccounts), JSON.stringify(scopedZones), limit);
+  return { results };
+}
+
+function operationForZone(zone: ReturnType<typeof resolveZone>, operation: Omit<Operation, 'cfZoneId' | 'cfAccountId' | 'credentialId'>): Operation {
+  return { ...operation, cfZoneId: zone.cfZoneId, cfAccountId: zone.cfAccountId, credentialId: zone.credentialId };
+}
+
+function zoneHostname(name: string, zoneName: string) {
+  return name === zoneName || name.endsWith(`.${zoneName}`);
+}
+
+async function reply(work: () => unknown) {
+  try {
+    const value = await work() as Record<string, unknown>;
+    return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], structuredContent: value };
+  } catch (err) {
+    const message = err instanceof CloudflareApiError || err instanceof McpError || err instanceof z.ZodError
+      ? err.message : 'Could not complete the MCP tool call';
+    return { isError: true, content: [{ type: 'text' as const, text: message }] };
+  }
+}
+
+export function createMcpServer(identity: McpIdentity) {
+  const server = new McpServer({ name: 'flarehub', version: '0.1.0' });
+  server.registerTool('list_accounts', { description: 'List accounts visible to this token', inputSchema: {} },
+    () => reply(() => listAccounts(identity)));
+  server.registerTool('list_zones', { description: 'List zones visible to this token', inputSchema: { account_id: resourceId.optional() } },
+    ({ account_id }) => reply(() => {
+      requireRead(identity, 'asset:read');
+      const zones = visibleZones(identity, account_id).map(({ cfZoneId, cfAccountId, name, status, planId, planName }) =>
+        ({ cfZoneId, cfAccountId, name, status, planId, planName }));
+      return { zones };
+    }));
+  server.registerTool('search_assets', { description: 'Search visible accounts, zones and DNS records',
+    inputSchema: { query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(100).default(20) } },
+    ({ query, limit }) => reply(() => searchAssets(identity, query, limit)));
+  server.registerTool('get_zone_plan_limits', { description: 'Read the zone plan, maximum upload size and HTTP/3 editability', inputSchema: zoneId },
+    ({ zone_id }) => reply(async () => {
+      const zone = resolveZone(zone_id);
+      const settings = await Promise.all(['max_upload', 'http3'].map(async (id) => {
+        const { result } = await guardOperation(identity, operationForZone(zone, {
+          kind: 'zone_read', method: 'GET', path: `/zones/${zone_id}/settings/${id}`,
+        }));
+        const current = z.object({ value: z.union([z.number(), z.string()]), editable: z.boolean().optional() }).parse(result);
+        return { id, ...current };
+      }));
+      return { plan: { id: zone.planId, name: zone.planName }, settings };
+    }));
+  server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
+    inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },
+    ({ zone_id, record_id, record, reason: why }) => reply(async () => {
+      const zone = resolveZone(zone_id);
+      const zoneName = zone.name.toLowerCase();
+      const inputName = record.name.toLowerCase().replace(/\.$/, '');
+      const name = inputName === '@' ? zoneName : inputName.includes('.') ? inputName : `${inputName}.${zoneName}`;
+      if (!zoneHostname(name, zoneName) || !/^(?:\*\.)?[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/.test(name)) {
+        throw new McpError(400, 'DNS name must belong to the target zone');
+      }
+      if ((record.type === 'A' && isIP(record.content) !== 4) || (record.type === 'AAAA' && isIP(record.content) !== 6)) {
+        throw new McpError(400, 'DNS record content must match its IP address family');
+      }
+      const path = `/zones/${zone_id}/dns_records`;
+      const operation = operationForZone(zone, { kind: 'dns', method: 'POST', path, reason: why, body: { ...record, name } });
+      if (!record_id) {
+        const records = await findDnsRecords(identity, operation, { 'name.exact': name, type: record.type });
+        const matching = records.filter((item) => item?.name?.toLowerCase() === name && item.type === record.type);
+        if (matching.length > 1) throw new McpError(409, 'Multiple DNS records match. Specify record_id.');
+        if (matching[0]) record_id = resourceId.parse(matching[0].id);
+      }
+      if (record_id) {
+        operation.method = 'PATCH';
+        operation.path = operation.previewPath = `${path}/${record_id}`;
+      }
+      return guardOperation(identity, operation);
+    }));
+  server.registerTool('purge_zone_cache', { description: 'Purge one URL or request approval to purge an entire zone',
+    inputSchema: { ...zoneId, url: z.string().url().max(2048).optional(), purge_everything: z.boolean().optional(), reason } },
+    ({ zone_id, url, purge_everything, reason: why }) => reply(() => {
+      const zone = resolveZone(zone_id);
+      if (Boolean(url) === Boolean(purge_everything)) throw new McpError(400, 'Specify one URL or purge_everything');
+      if (url) {
+        const parsed = new URL(url);
+        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.hash ||
+          !zoneHostname(parsed.hostname, zone.name.toLowerCase())) throw new McpError(400, 'Purge URL must belong to the zone');
+      }
+      return guardOperation(identity, operationForZone(zone, { kind: 'cache', method: 'POST',
+        path: `/zones/${zone_id}/purge_cache`, reason: why, body: url ? { files: [url] } : { purge_everything: true } }));
+    }));
+  server.registerTool('apply_power_tweak', { description: 'Set ECH, HTTP/3, or JavaScript detections',
+    inputSchema: { ...zoneId, setting: z.enum(['enable_js', 'ech', 'http3']), value: z.boolean(), reason } },
+    ({ zone_id, setting, value, reason: why }) => reply(() => {
+      const zone = resolveZone(zone_id);
+      const bot = setting === 'enable_js';
+      const path = `/zones/${zone_id}/${bot ? 'bot_management' : `settings/${setting}`}`;
+      return guardOperation(identity, operationForZone(zone, { kind: 'tweak', method: bot ? 'PUT' : 'PATCH', path,
+        previewPath: path, reason: why, body: bot ? { enable_js: value } : { value: value ? 'on' : 'off' } }));
+    }));
+  server.registerTool('cf_api_search', { description: 'Search Cloudflare OpenAPI operations',
+    inputSchema: { query: z.string().trim().min(1).max(200), tag: z.string().max(100).optional(), method: z.enum(methods).optional() } },
+    ({ query, tag, method }) => reply(() => {
+      requireRead(identity, 'openapi:read');
+      return { operations: searchOpenApi(query, tag, method) };
+    }));
+  server.registerTool('cf_api_inspect', { description: 'Inspect Cloudflare OpenAPI parameters and request schema',
+    inputSchema: { operation_id: rawInput.operation_id } },
+    ({ operation_id }) => reply(() => {
+      requireRead(identity, 'openapi:read');
+      return { operation: inspectOpenApi(operation_id) };
+    }));
+  server.registerTool('cf_api_execute', { description: 'Execute a scoped Cloudflare operation by ID. Raw writes require approval.', inputSchema: rawInput },
+    (input) => reply(() => guardOperation(identity, rawOperation(input))));
+  return server;
+}

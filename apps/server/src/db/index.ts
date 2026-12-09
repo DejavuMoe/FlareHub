@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { BUILTIN_ROLES } from '@flarehub/shared';
 import { config } from '../config';
 import * as schema from './schema';
+import { initMcpTables } from './mcp-tables';
 
 export const sqlite = new Database(config.dbPath, { create: true });
 
@@ -159,6 +160,7 @@ export function initDatabase(): void {
     );
   `);
 
+  initMcpTables(sqlite);
   // Seed built-in roles idempotently
   const now = Date.now();
   const upsertRole = sqlite.prepare(`
