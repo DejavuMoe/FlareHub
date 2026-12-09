@@ -93,6 +93,8 @@ export function templateRule(template: RuleTemplate): RulesetRule {
     expression: template.expression ?? 'true',
     action: template.action ?? 'block',
     ...(parameters ? { action_parameters: parameters } : {}),
+    // Rate-limiting rules (http_ratelimit) are invalid without their counter configuration.
+    ...(template.ratelimit ? { ratelimit: template.ratelimit } : {}),
   };
 }
 

@@ -584,6 +584,8 @@ export interface RuleTemplate {
   action?: string;
   action_parameters?: Record<string, unknown>;
   actionParameters?: Record<string, unknown>;
+  /** Rate-limiting counter configuration (http_ratelimit templates). */
+  ratelimit?: { characteristics: string[]; period: number; requests_per_period: number; mitigation_timeout: number };
 }
 export type RuleClause = string | {
   field?: string;
@@ -608,20 +610,20 @@ export interface DryRunRequest {
   headers?: Record<string, string>;
   cookie?: string;
 }
+/** One rule as evaluated by the server's `evaluateRulesetDryRun` (rule-evaluator.ts). */
 export interface DryRunEvaluation {
-  ruleId?: string | null;
-  index?: number;
-  description?: string;
-  expression?: string;
-  action?: string;
-  enabled?: boolean;
+  ruleId: string;
+  description: string;
+  enabled: boolean;
   matched: boolean;
-  skipped?: boolean;
-  /** Why it was skipped / did not match (e.g. disabled, unsupported field, earlier terminating action). */
-  reason?: string;
-  explanation?: LocalizedText | RuleExplanation;
+  action: string;
+  explanationZh: string;
+  explanationEn: string;
+  /** Set when the rule could not be evaluated (unparseable expression, field unavailable in dry run, …). */
+  error?: string;
 }
 export interface DryRunResult {
+  matchedRules?: DryRunEvaluation[];
   evaluations: DryRunEvaluation[];
   finalAction: string | null;
   stoppedAtRuleId: string | null;
@@ -677,7 +679,8 @@ export const dnssecApi = {
   get: (zoneId: string, signal?: AbortSignal) =>
     api<unknown>(zonePath(zoneId, '/dnssec'), { signal }).then(unwrapDnssec),
   update: (zoneId: string, status: 'active' | 'disabled') =>
-    api<unknown>(zonePath(zoneId, '/dnssec'), { method: 'PATCH', body: { status, confirm: status === 'disabled' || undefined } })
+    // The server's DNSSEC patch schema is strict: only `{ status }` is accepted (extra keys → 400).
+    api<unknown>(zonePath(zoneId, '/dnssec'), { method: 'PATCH', body: { status } })
       .then(unwrapDnssec),
 };
 

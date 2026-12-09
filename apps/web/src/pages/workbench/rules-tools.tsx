@@ -256,9 +256,10 @@ function actionVariant(action: string | null | undefined): BadgeVariant {
   return 'secondary';
 }
 
-function EvaluationState({ evaluation }: { evaluation: DryRunEvaluation }) {
+function EvaluationState({ evaluation, skipped }: { evaluation: DryRunEvaluation; skipped: boolean }) {
   const { t } = useTranslation();
-  if (evaluation.skipped) return <Badge variant="secondary">{t('evalSkipped')}</Badge>;
+  if (skipped) return <Badge variant="secondary">{t('evalSkipped')}</Badge>;
+  if (evaluation.error) return <Badge variant="error">{t('evalError')}</Badge>;
   return evaluation.matched ? <Badge variant="success">{t('evalMatched')}</Badge> : <Badge variant="neutral">{t('evalNotMatched')}</Badge>;
 }
 
@@ -288,6 +289,7 @@ function DryRunForm({ zoneId, zoneName, phase }: { zoneId: string; zoneName: str
   }
 
   const result = run.data;
+  const stopIndex = result?.stoppedAtRuleId ? result.evaluations.findIndex((item) => item.ruleId === result.stoppedAtRuleId) : -1;
   return <div className="grid gap-3">
     <form className="grid gap-2" onSubmit={submit}>
       <div className="grid gap-2 sm:grid-cols-[8rem_1fr]">
@@ -319,16 +321,17 @@ function DryRunForm({ zoneId, zoneName, phase }: { zoneId: string; zoneName: str
         empty={result.evaluations.length ? undefined : t('rulesEmpty')}>
         {result.evaluations.map((evaluation, index) => {
           const stopped = !!result.stoppedAtRuleId && evaluation.ruleId === result.stoppedAtRuleId;
-          const text = explanationText(evaluation.explanation, lang);
-          return <Table.Row key={String(evaluation.ruleId ?? index)} className={stopped ? 'bg-kumo-warning-tint' : undefined}>
-            <Table.Cell className="tabular-nums text-kumo-subtle">{(evaluation.index ?? index) + 1}</Table.Cell>
+          // Mirrors the server: disabled rules, and every rule after the terminating one, are skipped.
+          const skipped = !evaluation.enabled || (stopIndex >= 0 && index > stopIndex);
+          const text = lang === 'zh' ? evaluation.explanationZh || evaluation.explanationEn : evaluation.explanationEn || evaluation.explanationZh;
+          return <Table.Row key={evaluation.ruleId + ':' + index} className={stopped ? 'bg-kumo-warning-tint' : undefined}>
+            <Table.Cell className="tabular-nums text-kumo-subtle">{index + 1}</Table.Cell>
             <Table.Cell className="max-w-48 break-words">{evaluation.description || <span className="text-kumo-subtle">—</span>}</Table.Cell>
-            <Table.Cell><EvaluationState evaluation={evaluation} /></Table.Cell>
+            <Table.Cell><EvaluationState evaluation={evaluation} skipped={skipped} /></Table.Cell>
             <Table.Cell>{evaluation.action ? <Badge variant="outline">{evaluation.action}</Badge> : '—'}</Table.Cell>
             <Table.Cell className="max-w-[26rem]">
-              {text ? <span className="text-xs">{text}</span>
-                : evaluation.expression ? <RuleSummary expression={evaluation.expression} /> : null}
-              {evaluation.reason && <div className="mt-0.5 text-xs text-kumo-subtle">{evaluation.reason}</div>}
+              {text && <span className={'text-xs ' + (skipped ? 'text-kumo-subtle' : '')}>{text}</span>}
+              {evaluation.error && <div className="mt-0.5 text-xs break-words text-kumo-danger">{evaluation.error}</div>}
             </Table.Cell>
           </Table.Row>;
         })}
@@ -434,9 +437,10 @@ const accessRulesKey = (zoneId: string) => ['zone', zoneId, 'access-rules'] as c
 const TARGET_PATTERNS: Record<AccessRuleTarget, RegExp> = {
   ip: /^(\d{1,3}\.){3}\d{1,3}$/,
   ip6: /^[0-9a-f:]+$/i,
-  ip_range: /^((\d{1,3}\.){3}\d{1,3}\/(16|24)|[0-9a-f:]+\/(32|48|64))$/i,
+  ip_range: /^((\d{1,3}\.){3}\d{1,3}\/(16|24)|[0-9a-f:]+\/(32|48|64|128))$/i,
   asn: /^(AS)?\d{1,10}$/i,
-  country: /^[A-Z]{2}$/i,
+  /** ISO 3166-1 alpha-2, or Cloudflare's T1 pseudo-country for Tor exit nodes. */
+  country: /^(?:[A-Z]{2}|T1)$/i,
 };
 
 function modeVariant(mode: string): BadgeVariant {
@@ -446,6 +450,7 @@ function modeVariant(mode: string): BadgeVariant {
 }
 
 function regionLabel(code: string, lang: Lang) {
+  if (code.toUpperCase() === 'T1') return lang === 'zh' ? 'Tor 网络' : 'Tor network';
   try {
     return new Intl.DisplayNames([lang === 'zh' ? 'zh-CN' : 'en'], { type: 'region' }).of(code.toUpperCase()) ?? code;
   } catch {

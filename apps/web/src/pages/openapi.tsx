@@ -27,12 +27,12 @@ const route = getRouteApi('/_app/openapi');
 const OPENAPI_CATEGORIES: Array<{ key: string; icon: Icon; aliases: string[]; match: RegExp }> = [
   { key: 'dns', icon: GlobeHemisphereWestIcon, aliases: ['dns', 'domains', 'domain', 'zones'], match: /dns|domain|zone|registrar/i },
   { key: 'ssl', icon: LockKeyIcon, aliases: ['ssl', 'tls', 'ssl_tls', 'ssl-tls', 'certificates'], match: /ssl|tls|cert/i },
-  { key: 'cache', icon: LightningIcon, aliases: ['cache', 'speed', 'performance', 'caching'], match: /cach|speed|perf|accel|argo/i },
-  { key: 'security', icon: ShieldCheckIcon, aliases: ['security', 'waf', 'firewall'], match: /secur|waf|firewall|bot|ddos/i },
-  { key: 'rules', icon: ArrowsSplitIcon, aliases: ['rules', 'redirects', 'rulesets'], match: /rule|redirect|transform/i },
-  { key: 'developer', icon: CpuIcon, aliases: ['developer', 'dev', 'developer_platform', 'developer-platform', 'workers'], match: /dev|worker|pages|kv|d1|r2|platform/i },
-  { key: 'network', icon: ShareNetworkIcon, aliases: ['network', 'email', 'networking', 'tunnels'], match: /network|email|tunnel|spectrum|magic/i },
-  { key: 'account', icon: UsersThreeIcon, aliases: ['account', 'accounts', 'admin', 'management', 'iam'], match: /account|admin|user|iam|billing|member|manage/i },
+  { key: 'cache', icon: LightningIcon, aliases: ['caching_speed', 'cache', 'speed', 'performance', 'caching'], match: /cach|speed|perf|accel|argo/i },
+  { key: 'security', icon: ShieldCheckIcon, aliases: ['security_waf', 'security', 'waf', 'firewall'], match: /secur|waf|firewall|bot|ddos/i },
+  { key: 'rules', icon: ArrowsSplitIcon, aliases: ['rules_redirects', 'rules', 'redirects', 'rulesets'], match: /rule|redirect|transform/i },
+  { key: 'developer', icon: CpuIcon, aliases: ['dev_platform', 'developer', 'dev', 'developer_platform', 'developer-platform', 'workers'], match: /dev|worker|pages|kv|d1|r2|platform/i },
+  { key: 'network', icon: ShareNetworkIcon, aliases: ['network_email', 'network', 'email', 'networking', 'tunnels'], match: /network|email|tunnel|spectrum|magic/i },
+  { key: 'account', icon: UsersThreeIcon, aliases: ['account_admin', 'account', 'accounts', 'admin', 'management', 'iam'], match: /account|admin|user|iam|billing|member|manage/i },
 ];
 
 function categoryDef(id: string) {
