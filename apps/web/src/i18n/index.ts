@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { enV1, zhCNV1 } from './v1';
 
 const en = {
   initialSyncFailed: "The credential was saved, but its initial sync failed. Use Sync to try again.",
@@ -479,6 +480,9 @@ export default i18next.use(initReactI18next).init({
   lng: initialLanguage,
   supportedLngs: ['en', 'zh-CN'],
   fallbackLng: 'en',
-  resources: { en: { translation: en }, 'zh-CN': { translation: zhCN } },
+  resources: {
+    en: { translation: { ...en, ...enV1 } },
+    'zh-CN': { translation: { ...zhCN, ...zhCNV1 } },
+  },
   interpolation: { escapeValue: false },
 });

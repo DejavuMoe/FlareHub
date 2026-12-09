@@ -1,0 +1,303 @@
+import { Badge } from '@cloudflare/kumo/components/badge';
+import { Button } from '@cloudflare/kumo/components/button';
+import { Checkbox } from '@cloudflare/kumo/components/checkbox';
+import { Input } from '@cloudflare/kumo/components/input';
+import { Switch } from '@cloudflare/kumo/components/switch';
+import { Table } from '@cloudflare/kumo/components/table';
+import { BellIcon, ChecksIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select, formText } from '../components/ui';
+import { CopyButton, Panel, Segmented, SuccessNote } from '../components/workbench-ui';
+import {
+  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, IM_PLATFORMS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
+  type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type User,
+} from '../lib/api';
+import { usePrincipal } from './auth';
+
+const channelsKey = ['notifications', 'channels'] as const;
+const bindingsKey = ['notifications', 'im-bindings'] as const;
+
+function Inbox() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const inbox = useQuery(inboxQuery);
+  const markRead = useMutation({
+    mutationFn: (ids: string[]) => Promise.all(ids.map((id) => notificationsApi.markRead(id))),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: inboxQuery.queryKey }),
+  });
+  const items = inbox.data?.notifications ?? [];
+  const unread = items.filter((item) => !item.readAt);
+  const visible = unreadOnly ? unread : items;
+
+  function open(item: InAppNotification) {
+    if (!item.readAt) markRead.mutate([item.id]);
+    if (item.link?.startsWith('/')) void navigate({ to: item.link });
+  }
+
+  return <Panel
+    title={<span className="flex items-center gap-2">{t('inbox')}{unread.length > 0 && <Badge variant="error">{unread.length}</Badge>}</span>}
+    description={t('inboxDescription')}
+    actions={<>
+      <Checkbox label={t('unreadOnly')} checked={unreadOnly} onCheckedChange={(checked) => setUnreadOnly(Boolean(checked))} />
+      <Button size="sm" icon={ChecksIcon} disabled={!unread.length} loading={markRead.isPending}
+        onClick={() => markRead.mutate(unread.map((item) => item.id))}>{t('markAllRead')}</Button>
+    </>}
+  >
+    <ErrorNotice error={markRead.error} />
+    {inbox.isPending ? <Loading /> : inbox.isError ? <div className="p-4"><ErrorNotice error={inbox.error} retry={() => void inbox.refetch()} /></div>
+      : <ul className="divide-y divide-kumo-line">
+        {visible.map((item) => <li key={item.id} className={'flex gap-3 px-3 py-3 sm:px-4 ' + (item.readAt ? '' : 'bg-kumo-info-tint/40')}>
+          <BellIcon className={'mt-0.5 shrink-0 ' + (item.readAt ? 'text-kumo-subtle' : 'text-kumo-info')} weight={item.readAt ? 'regular' : 'fill'} aria-hidden />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className={'text-left text-sm ' + (item.readAt ? '' : 'font-semibold') + (item.link ? ' text-kumo-link hover:underline' : '')}
+                onClick={() => open(item)}>{item.title}</button>
+              <Badge variant="secondary">{item.type}</Badge>
+            </div>
+            <p className="mt-1 line-clamp-3 text-xs whitespace-pre-line text-kumo-subtle">{item.body}</p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1 text-xs">
+            <DateValue value={item.createdAt} />
+            {!item.readAt && <Button size="xs" variant="ghost" onClick={() => markRead.mutate([item.id])}>{t('markRead')}</Button>}
+          </div>
+        </li>)}
+        {!visible.length && <li className="p-6 text-center text-sm text-kumo-subtle">{t('inboxEmpty')}</li>}
+      </ul>}
+  </Panel>;
+}
+
+type FeishuMode = 'app' | 'webhook';
+
+function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationChannel; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const [type, setType] = useState<ChannelType>(channel?.type ?? 'telegram');
+  const [feishuMode, setFeishuMode] = useState<FeishuMode>('app');
+  const [longPolling, setLongPolling] = useState(true);
+  const editing = Boolean(channel);
+  const [replaceConfig, setReplaceConfig] = useState(!editing);
+  const [approvalEvent, setApprovalEvent] = useState(channel ? channel.events.includes(APPROVAL_EVENT) : true);
+  const save = useMutation({
+    mutationFn: async (form: FormData) => {
+      const text = (name: string) => formText(form, name).trim();
+      const optional = (name: string) => text(name) || undefined;
+      let config: Record<string, unknown> = {};
+      if (type === 'webhook') {
+        const payload = text('payload');
+        let parsed: Record<string, unknown> | undefined;
+        if (payload) {
+          try { parsed = JSON.parse(payload) as Record<string, unknown>; } catch { throw new ApiError(400); }
+        }
+        config = { webhookUrl: text('webhookUrl'), secret: optional('secret'), payload: parsed };
+      } else if (type === 'slack' || type === 'discord') {
+        config = { webhookUrl: text('webhookUrl') };
+      } else if (type === 'telegram') {
+        config = { botToken: text('botToken'), chatId: text('chatId'), secret: optional('secret'), longPolling };
+      } else if (feishuMode === 'app') {
+        config = { appId: text('appId'), appSecret: text('appSecret'), chatId: text('chatId'), secret: text('secret'), encryptKey: optional('encryptKey') };
+      } else {
+        config = { webhookUrl: text('webhookUrl'), secret: optional('secret') };
+      }
+      config = Object.fromEntries(Object.entries(config).filter(([, value]) => value !== undefined));
+      const events = approvalEvent ? [APPROVAL_EVENT] as Array<typeof APPROVAL_EVENT> : [];
+      const keepConfig = editing && !replaceConfig;
+      if (channel) {
+        return notificationsApi.updateChannel(channel.id, { name: text('name'), events, ...(keepConfig ? {} : { config }) });
+      }
+      return notificationsApi.createChannel({ name: text('name'), type, enabled: true, events, config });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: channelsKey });
+      onSaved();
+    },
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    save.mutate(new FormData(event.currentTarget));
+  }
+
+  return <Modal title={t(editing ? 'editChannel' : 'addChannel')} busy={save.isPending} onClose={onClose}>
+    <form className="grid gap-4" onSubmit={submit}>
+      <Input label={t('name')} name="name" required maxLength={100} defaultValue={channel?.name} />
+      {!editing && <Select label={t('channelType')} value={type} onChange={(event) => setType(event.target.value as ChannelType)}>
+        {CHANNEL_TYPES.map((value) => <option key={value} value={value}>{t('ch_' + value)}</option>)}
+      </Select>}
+      <Checkbox label={t('eventApprovalPending')} checked={approvalEvent} onCheckedChange={(checked) => setApprovalEvent(Boolean(checked))} />
+      {editing && <Checkbox label={t('replaceConfig')} checked={replaceConfig} onCheckedChange={(checked) => setReplaceConfig(Boolean(checked))} />}
+      {replaceConfig && <fieldset className="grid gap-3 rounded-lg border border-kumo-line p-3">
+        <legend className="px-1 text-sm font-medium">{t('channelConfig')}</legend>
+        {(type === 'webhook' || type === 'slack' || type === 'discord' || (type === 'feishu' && feishuMode === 'webhook')) && <>
+          {type === 'feishu' && <Segmented label={t('feishuMode')} value={feishuMode} onChange={setFeishuMode}
+            options={[{ value: 'app', label: t('feishuApp') }, { value: 'webhook', label: t('feishuWebhook') }]} />}
+          <Input label={t('webhookUrl')} name="webhookUrl" type="url" required pattern="https://.*" placeholder="https://" />
+          {(type === 'webhook' || type === 'feishu') && <Input label={t('signingSecretOptional')} name="secret" type="password" autoComplete="off" />}
+          {type === 'webhook' && <label className="grid gap-1.5 text-sm">
+            <span className="font-medium">{t('customPayloadOptional')}</span>
+            <textarea className="code-input min-h-20" name="payload" spellCheck={false} placeholder='{"text": "{{title}}"}' />
+          </label>}
+        </>}
+        {type === 'telegram' && <>
+          <Input label={t('botToken')} name="botToken" type="password" required autoComplete="off" pattern="\d+:[A-Za-z0-9_\-]{10,128}" />
+          <Input label={t('chatId')} name="chatId" required pattern="-?\d{1,16}" />
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium">{t('telegramMode')}</span>
+            <Segmented label={t('telegramMode')} value={longPolling ? 'polling' : 'webhook'} onChange={(value) => setLongPolling(value === 'polling')}
+              options={[{ value: 'polling', label: t('longPolling') }, { value: 'webhook', label: t('webhookMode') }]} />
+            <p className="text-xs text-kumo-subtle">{t(longPolling ? 'longPollingHelp' : 'telegramWebhookHelp')}</p>
+          </div>
+          {!longPolling && <Input label={t('webhookSecretOptional')} name="secret" type="password" autoComplete="off" pattern="[A-Za-z0-9_\-]{1,256}" />}
+        </>}
+        {type === 'feishu' && feishuMode === 'app' && <>
+          <Segmented label={t('feishuMode')} value={feishuMode} onChange={setFeishuMode}
+            options={[{ value: 'app', label: t('feishuApp') }, { value: 'webhook', label: t('feishuWebhook') }]} />
+          <Input label="App ID" name="appId" required />
+          <Input label="App Secret" name="appSecret" type="password" required autoComplete="off" />
+          <Input label={t('chatId')} name="chatId" required />
+          <Input label={t('verificationToken')} name="secret" type="password" required autoComplete="off" />
+          <Input label={t('encryptKeyOptional')} name="encryptKey" type="password" autoComplete="off" />
+        </>}
+      </fieldset>}
+      <ErrorNotice error={save.error} />
+      <FormActions submit={t('save')} onClose={onClose} busy={save.isPending} />
+    </form>
+  </Modal>;
+}
+
+function Channels() {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState<NotificationChannel | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<NotificationChannel | null>(null);
+  const [notice, setNotice] = useState('');
+  const channels = useQuery({ queryKey: channelsKey, queryFn: ({ signal }) => notificationsApi.channels(signal) });
+  const toggle = useMutation({
+    mutationFn: ({ channel, enabled }: { channel: NotificationChannel; enabled: boolean }) => notificationsApi.updateChannel(channel.id, { enabled }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: channelsKey }),
+  });
+  const test = useMutation({
+    mutationFn: (channel: NotificationChannel) => notificationsApi.testChannel(channel.id),
+    onMutate: () => setNotice(''),
+    onSuccess: () => setNotice(t('testSent')),
+  });
+  const remove = useMutation({
+    mutationFn: (channel: NotificationChannel) => notificationsApi.removeChannel(channel.id),
+    onSuccess: async () => { setDeleting(null); await queryClient.invalidateQueries({ queryKey: channelsKey }); },
+  });
+  const list = channels.data?.channels ?? [];
+  const origin = window.location.origin;
+
+  return <Panel title={t('notificationChannels')} description={t('notificationChannelsDescription')}
+    actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addChannel')}</Button>}>
+    <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
+      <SuccessNote>{notice}</SuccessNote>
+      <ErrorNotice error={toggle.error ?? test.error} />
+    </div>
+    {channels.isPending ? <Loading /> : channels.isError ? <div className="p-4"><ErrorNotice error={channels.error} retry={() => void channels.refetch()} /></div>
+      : <DataTable title={t('notificationChannels')} headers={[t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), t('actions')]}
+        empty={list.length ? undefined : t('channelsEmpty')}>
+        {list.map((channel) => {
+          const callback = channel.type === 'telegram' || channel.type === 'feishu' ? `${origin}/api/webhooks/${channel.type}/${channel.id}` : '';
+          return <Table.Row key={channel.id}>
+            <Table.Cell className="font-medium">{channel.name}<div className="text-xs font-normal text-kumo-subtle"><DateValue value={channel.createdAt} /></div></Table.Cell>
+            <Table.Cell><Badge variant="outline">{t('ch_' + channel.type)}</Badge></Table.Cell>
+            <Table.Cell className="text-xs">{channel.events.length ? channel.events.join(', ') : '—'}</Table.Cell>
+            <Table.Cell>{callback ? <div className="flex items-center gap-1.5">
+              <code className="max-w-56 truncate text-xs" title={callback}>{callback}</code>
+              <CopyButton text={callback} size="xs" />
+            </div> : '—'}</Table.Cell>
+            <Table.Cell><Switch size="sm" aria-label={t('enabled')} checked={channel.enabled} disabled={toggle.isPending}
+              onCheckedChange={(enabled) => toggle.mutate({ channel, enabled })} /></Table.Cell>
+            <Table.Cell>
+              <div className="flex justify-end gap-1">
+                <Button size="sm" icon={PaperPlaneTiltIcon} loading={test.isPending && test.variables?.id === channel.id}
+                  disabled={test.isPending} onClick={() => test.mutate(channel)}>{t('sendTest')}</Button>
+                <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t('edit')} onClick={() => setEditing(channel)} />
+                <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')} onClick={() => { remove.reset(); setDeleting(channel); }} />
+              </div>
+            </Table.Cell>
+          </Table.Row>;
+        })}
+      </DataTable>}
+    {editing && <ChannelDialog channel={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
+      onSaved={() => { setEditing(null); setNotice(t('saved')); }} />}
+    {deleting && <Confirm title={t('deleteChannel')} description={t('deleteChannelPrompt', { name: deleting.name })} action={t('delete')}
+      busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
+  </Panel>;
+}
+
+function Bindings() {
+  const { t } = useTranslation();
+  const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState<ImBinding | null>(null);
+  const [platform, setPlatform] = useState<ImPlatform>('telegram');
+  const bindings = useQuery({ queryKey: bindingsKey, queryFn: ({ signal }) => notificationsApi.bindings(signal) });
+  const users = useQuery({ queryKey: ['rbac', 'users'], queryFn: ({ signal }) => api<{ users: User[] }>('/rbac/users', { signal }) });
+  const userLabel = (id: string) => {
+    const user = users.data?.users.find((item) => item.id === id);
+    return user ? (user.displayName ? `${user.displayName} (${user.email})` : user.email) : id;
+  };
+  const create = useMutation({
+    mutationFn: (form: FormData) => notificationsApi.createBinding({
+      userId: formText(form, 'userId'), platform, externalUserId: formText(form, 'externalUserId').trim(),
+      displayLabel: formText(form, 'displayLabel').trim() || null,
+    }),
+    onSuccess: async () => { setAdding(false); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
+  });
+  const remove = useMutation({
+    mutationFn: (binding: ImBinding) => notificationsApi.removeBinding(binding.id),
+    onSuccess: async () => { setDeleting(null); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
+  });
+  const list = bindings.data?.bindings ?? [];
+
+  return <Panel title={t('imBindings')} description={t('imBindingsDescription')}
+    actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => { create.reset(); setAdding(true); }}>{t('addBinding')}</Button>}>
+    {bindings.isPending ? <Loading /> : bindings.isError ? <div className="p-4"><ErrorNotice error={bindings.error} retry={() => void bindings.refetch()} /></div>
+      : <DataTable title={t('imBindings')} headers={[t('platform'), t('externalUserId'), t('label'), t('flarehubUser'), t('created'), t('actions')]}
+        empty={list.length ? undefined : t('bindingsEmpty')}>
+        {list.map((binding) => <Table.Row key={binding.id}>
+          <Table.Cell><Badge variant="outline">{t('ch_' + binding.platform)}</Badge></Table.Cell>
+          <Table.Cell><code className="text-xs">{binding.externalUserId}</code></Table.Cell>
+          <Table.Cell>{binding.displayLabel ?? '—'}</Table.Cell>
+          <Table.Cell className="text-sm">{userLabel(binding.userId)}</Table.Cell>
+          <Table.Cell><DateValue value={binding.createdAt} /></Table.Cell>
+          <Table.Cell><Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')}
+            onClick={() => { remove.reset(); setDeleting(binding); }} /></Table.Cell>
+        </Table.Row>)}
+      </DataTable>}
+    {adding && <Modal title={t('addBinding')} busy={create.isPending} onClose={() => setAdding(false)}>
+      <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); create.mutate(new FormData(event.currentTarget)); }}>
+        <Select label={t('platform')} value={platform} onChange={(event) => setPlatform(event.target.value as ImPlatform)}>
+          {IM_PLATFORMS.map((value) => <option key={value} value={value}>{t('ch_' + value)}</option>)}
+        </Select>
+        <Input label={t('externalUserId')} name="externalUserId" required maxLength={128}
+          pattern={platform === 'telegram' ? '\\d{1,16}' : undefined} placeholder={platform === 'telegram' ? '123456789' : 'ou_xxx'} />
+        <p className="-mt-2 text-xs text-kumo-subtle">{t(platform === 'telegram' ? 'telegramUserIdHelp' : 'feishuUserIdHelp')}</p>
+        <Input label={t('labelOptional')} name="displayLabel" maxLength={100} />
+        <Select label={t('flarehubUser')} name="userId" required defaultValue="">
+          <option value="" disabled>{t('choose')}</option>
+          {(users.data?.users ?? []).filter((user) => user.status === 'active').map((user) =>
+            <option key={user.id} value={user.id}>{user.displayName ? `${user.displayName} (${user.email})` : user.email}</option>)}
+        </Select>
+        <ErrorNotice error={create.error ?? users.error} />
+        <FormActions submit={t('addBinding')} onClose={() => setAdding(false)} busy={create.isPending} />
+      </form>
+    </Modal>}
+    {deleting && <Confirm title={t('deleteBinding')} description={t('deleteBindingPrompt', { id: deleting.externalUserId })} action={t('delete')}
+      busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
+  </Panel>;
+}
+
+export function NotificationsPage() {
+  const { t } = useTranslation();
+  const user = usePrincipal();
+  const admin = hasCapability(user, 'system:admin');
+  return <>
+    <PageHeading title={t('notifications')} description={t('notificationsDescription')} />
+    <Inbox />
+    {admin && <Channels />}
+    {admin && <Bindings />}
+  </>;
+}
