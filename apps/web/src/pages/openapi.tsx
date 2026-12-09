@@ -3,15 +3,17 @@ import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import {
-  ArrowsClockwiseIcon, ArrowsSplitIcon, CaretLeftIcon, CaretRightIcon, CpuIcon, GithubLogoIcon, GlobeHemisphereWestIcon,
-  LightningIcon, LockKeyIcon, PlayIcon, ShareNetworkIcon, ShieldCheckIcon, SquaresFourIcon, TagIcon, UsersThreeIcon, type Icon,
+  ArrowsSplitIcon, CaretLeftIcon, CaretRightIcon, CpuIcon, GithubLogoIcon, GlobeHemisphereWestIcon,
+  LightningIcon, LockKeyIcon, PlayIcon, ShareNetworkIcon, ShieldCheckIcon, SquaresFourIcon, TagIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DateValue, ErrorNotice, Loading, PageHeading, Select } from '../components/ui';
-import { CopyButton, JsonView, MethodBadge, Panel, RiskBadge, SuccessNote } from '../components/workbench-ui';
+import { EmptyState, PageHeader, PanelError, SkeletonBlock, SkeletonRows } from '../components/layout';
+import { Confirm, DateValue, ErrorNotice, Select } from '../components/ui';
+import { CopyButton, JsonView, MethodBadge, Panel, RiskBadge } from '../components/workbench-ui';
+import { notify } from '../lib/toast';
 import {
   accountsQuery, credentialsQuery, hasCapability, openapiApi, queryClient, zonesQuery,
   type OpenApiParameter, type OperationDetail,
@@ -119,8 +121,8 @@ function Inspector({ operationId }: { operationId: string }) {
     onSettled: () => setConfirming(false),
   });
 
-  if (detail.isPending) return <Panel><Loading /></Panel>;
-  if (detail.isError || !op) return <Panel><div className="p-4"><ErrorNotice error={detail.error} retry={() => void detail.refetch()} /></div></Panel>;
+  if (detail.isPending) return <Panel><div className="grid gap-3 p-4"><SkeletonBlock className="h-8 w-2/3" /><SkeletonBlock className="h-64" /></div></Panel>;
+  if (detail.isError || !op) return <Panel><PanelError error={detail.error} retry={() => void detail.refetch()} /></Panel>;
   const pathParams = op.parameters.filter((parameter) => parameter.in === 'path');
   const queryParams = op.parameters.filter((parameter) => parameter.in === 'query');
   const needsZone = pathParams.some((parameter) => parameter.name === 'zone_id');
@@ -239,7 +241,6 @@ export function OpenApiPage() {
   const [tag, setTag] = useState('');
   const [category, setCategory] = useState('');
   const [offset, setOffset] = useState(0);
-  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     const timer = window.setTimeout(() => { setQ(input.trim()); setOffset(0); }, 220);
@@ -256,10 +257,9 @@ export function OpenApiPage() {
   });
   const sync = useMutation({
     mutationFn: openapiApi.sync,
-    onMutate: () => setNotice(''),
     onSuccess: (data) => {
       queryClient.setQueryData(['openapi', 'meta'], data.meta);
-      setNotice(t('openapiSynced', { count: data.operationCount, ms: data.durationMs }));
+      notify.success(t('openapiSynced', { count: data.operationCount, ms: data.durationMs }));
       return queryClient.invalidateQueries({ queryKey: ['openapi', 'search'] });
     },
   });
@@ -270,15 +270,17 @@ export function OpenApiPage() {
   const total = results.data?.total ?? 0;
 
   return <>
-    <PageHeading title={t('openapi')} description={t('openapiDescription')} actions={hasCapability(user, 'system:admin') &&
+    <PageHeader title={t('nav_openapi')} description={<>
+      {t('openapiDescription')}
+      <span className="mt-1.5 flex min-h-5 flex-wrap gap-x-4 gap-y-1 text-xs">
+        {meta.data && <>
+          <span>{t('operationCount')}: <strong className="font-medium text-kumo-default tabular-nums">{meta.data.operationCount.toLocaleString()}</strong></span>
+          <span>{t('schemaCommit')}: <code className="font-mono text-kumo-default">{meta.data.schemaCommitSha?.slice(0, 12) ?? t('bundledSnapshot')}</code></span>
+          <span>{t('lastSynced')} <DateValue value={meta.data.syncedAt} /></span>
+        </>}
+      </span>
+    </>} actions={hasCapability(user, 'system:admin') &&
       <Button icon={GithubLogoIcon} loading={sync.isPending} onClick={() => sync.mutate()}>{t('syncOpenapi')}</Button>} />
-    {meta.data && <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-kumo-subtle">
-      <span>{t('operationCount')}: <strong className="text-kumo-default tabular-nums">{meta.data.operationCount.toLocaleString()}</strong></span>
-      <span>{t('schemaCommit')}: <code className="text-xs text-kumo-default">{meta.data.schemaCommitSha?.slice(0, 12) ?? t('bundledSnapshot')}</code></span>
-      <span>{t('source')}: {meta.data.source}</span>
-      <span>{t('lastSynced')} <DateValue value={meta.data.syncedAt} /></span>
-    </div>}
-    <SuccessNote>{notice}</SuccessNote>
     <ErrorNotice error={meta.error ?? sync.error} />
     {categories.length > 0 && <nav aria-label={t('opCategories')} className="flex flex-wrap gap-2">
       {[{ id: '', count: meta.data?.operationCount ?? 0, def: undefined }, ...categories].map((item) => {
@@ -286,8 +288,8 @@ export function OpenApiPage() {
         const CategoryIcon = item.id ? item.def?.icon ?? TagIcon : SquaresFourIcon;
         return <button key={item.id || 'all'} type="button" aria-pressed={active}
           onClick={() => { setCategory(item.id); setTag(''); setOffset(0); }}
-          className={'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] transition-colors duration-200 ease-out '
-            + (active ? 'border-kumo-brand bg-kumo-info-tint font-medium text-kumo-default'
+          className={'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] whitespace-nowrap transition-colors duration-150 ease-out '
+            + (active ? 'border-kumo-brand bg-kumo-info-tint text-kumo-default'
               : 'border-kumo-line bg-kumo-base text-kumo-subtle hover:border-kumo-hairline hover:bg-kumo-tint hover:text-kumo-default')}>
           <CategoryIcon size={15} weight="regular" aria-hidden />
           {item.id ? (item.def ? t('opcat_' + item.def.key) : item.id) : t('allCategories')}
@@ -295,9 +297,9 @@ export function OpenApiPage() {
         </button>;
       })}
     </nav>}
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(22rem,30rem)_1fr]">
-      <Panel>
-        <div className="grid gap-2 border-b border-kumo-line p-3">
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(22rem,28rem)_minmax(0,1fr)]">
+      <Panel className="xl:sticky xl:top-[calc(var(--fh-topbar-height)+1rem)]">
+        <div className="grid gap-2 border-b border-kumo-hairline p-3">
           <Input type="search" className="w-full" aria-label={t('searchOperations')} placeholder={t('searchOperations')}
             value={input} onChange={(event) => setInput(event.target.value)} />
           <div className="flex gap-2">
@@ -309,18 +311,19 @@ export function OpenApiPage() {
               options={[{ value: '', label: t('allTags') }, ...tags.map((item) => ({ value: item.tag, label: `${item.tag} (${item.count})` }))]} />
           </div>
         </div>
-        {results.isPending ? <Loading /> : results.isError ? <div className="p-3"><ErrorNotice error={results.error} retry={() => void results.refetch()} /></div> : <>
-          <ul className={'max-h-[65vh] overflow-auto ' + (results.isFetching ? 'opacity-70' : '')}>
+        {results.isPending ? <SkeletonRows rows={10} columns={2} /> : results.isError ? <PanelError error={results.error} retry={() => void results.refetch()} /> : <>
+          <ul className={'max-h-[calc(100dvh-22rem)] min-h-64 overflow-auto transition-opacity ' + (results.isFetching ? 'opacity-70' : '')}>
             {results.data.results.map((op) => <li key={op.operationId}>
               <button type="button" onClick={() => void navigate({ to: '/openapi', search: { q: q || undefined, op: op.operationId }, replace: true })}
-                className={'grid w-full gap-1 border-b border-kumo-line px-3 py-2 text-left ' + (search.op === op.operationId ? 'bg-kumo-info-tint' : 'hover:bg-kumo-tint')}>
+                aria-current={search.op === op.operationId || undefined}
+                className={'grid w-full cursor-pointer gap-1 border-b border-kumo-hairline px-3 py-2.5 text-left transition-colors ' + (search.op === op.operationId ? 'bg-kumo-info-tint' : 'hover:bg-kumo-tint')}>
                 <span className="flex min-w-0 items-center gap-2">
                   <MethodBadge method={op.method} />
                   <code className="truncate text-xs">{op.path}</code>
                 </span>
                 <span className="flex items-center justify-between gap-2 text-xs text-kumo-subtle">
                   <span className="truncate">{op.summary}</span>
-                  <span className="shrink-0">{op.riskLevel}</span>
+                  <span className="shrink-0 font-mono">{op.riskLevel}</span>
                 </span>
               </button>
             </li>)}
@@ -336,10 +339,7 @@ export function OpenApiPage() {
         </>}
       </Panel>
       {search.op ? <Inspector key={search.op} operationId={search.op} /> : <Panel>
-        <div className="grid place-items-center gap-2 p-10 text-center text-sm text-kumo-subtle">
-          <ArrowsClockwiseIcon size={28} aria-hidden />
-          {t('selectOperation')}
-        </div>
+        <EmptyState icon={TerminalWindowIcon} title={t('selectOperation')} />
       </Panel>}
     </div>
   </>;

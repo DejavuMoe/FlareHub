@@ -6,19 +6,22 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Switch } from '@cloudflare/kumo/components/switch';
 import { Table } from '@cloudflare/kumo/components/table';
 import {
-  ArrowsClockwiseIcon, CaretDownIcon, CaretRightIcon, MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon, WrenchIcon,
+  ArrowsClockwiseIcon, CaretDownIcon, CaretRightIcon, CheckCircleIcon, GitDiffIcon, MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, PulseIcon,
+  TrashIcon, WarningCircleIcon, WrenchIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ToneBadge } from '../components/platform-ui';
-import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select, formText } from '../components/ui';
-import { Panel, SuccessNote, formatValue } from '../components/workbench-ui';
+import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows, Stat } from '../components/layout';
+import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, Select, formText } from '../components/ui';
+import { Panel, formatValue } from '../components/workbench-ui';
 import {
   blueprintsApi, driftApi, findZoneByCfId, hasCapability, queryClient, zonesQuery,
   type DriftMonitor, type DriftReconcileResult, type DriftRun,
 } from '../lib/api';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
 const monitorsKey = ['drift', 'monitors'] as const;
@@ -30,18 +33,22 @@ function intervalLabel(minutes: number, t: (key: string, options?: Record<string
   return t('everyMinutes', { count: minutes });
 }
 
+const INTERVAL_PRESETS = [15, 30, 60, 180, 360, 720, 1440, 10_080];
+
 function MonitorDialog({ monitor, onClose, onSaved }: { monitor?: DriftMonitor; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation();
   const blueprints = useQuery({ queryKey: ['blueprints', 'list'], queryFn: ({ signal }) => blueprintsApi.list(signal) });
   const zones = useQuery(zonesQuery);
   const [enabled, setEnabled] = useState(monitor?.enabled ?? true);
   const [alertOnDrift, setAlertOnDrift] = useState(monitor?.alertOnDrift ?? true);
+  const [interval, setIntervalMinutes] = useState(String(monitor?.intervalMinutes ?? 60));
+  const intervals = [...new Set([...INTERVAL_PRESETS, Number(interval)])].sort((a, b) => a - b);
   const save = useMutation({
     mutationFn: (form: FormData) => {
       const fields = {
         name: formText(form, 'name').trim(),
         blueprintId: formText(form, 'blueprintId'),
-        intervalMinutes: Number(formText(form, 'intervalMinutes')),
+        intervalMinutes: Number(interval),
         enabled,
         alertOnDrift,
       };
@@ -67,8 +74,8 @@ function MonitorDialog({ monitor, onClose, onSaved }: { monitor?: DriftMonitor; 
           value: zone.cfZoneId, label: zone.name + (zone.accountName ? ` · ${zone.accountName}` : ''),
         }))} />
       {monitor && <p className="-mt-2 text-xs text-kumo-subtle">{t('driftZoneFixed')}</p>}
-      <Input label={t('intervalMinutes')} name="intervalMinutes" type="number" required min={1} max={525_600} step={1}
-        defaultValue={monitor?.intervalMinutes ?? 60} />
+      <Select label={t('interval')} value={interval} onChange={setIntervalMinutes}
+        options={intervals.map((minutes) => ({ value: String(minutes), label: intervalLabel(minutes, t) }))} />
       <div className="flex flex-wrap gap-5">
         <Checkbox label={t('enabled')} checked={enabled} onCheckedChange={(checked) => setEnabled(Boolean(checked))} />
         <Checkbox label={t('alertOnDrift')} checked={alertOnDrift} onCheckedChange={(checked) => setAlertOnDrift(Boolean(checked))} />
@@ -91,9 +98,9 @@ function DriftDiffTable({ run }: { run: DriftRun }) {
         <thead><tr><th>{t('driftTarget')}</th><th>{t('expected')}</th><th>{t('actual')}</th></tr></thead>
         <tbody>
           {run.diff.map((entry) => <tr key={entry.target} className="diff-modified">
-            <td><code className="break-all">{entry.target}</code></td>
-            <td><code className="break-all text-kumo-success">{formatValue(entry.expected)}</code></td>
-            <td><code className="break-all text-kumo-danger">{formatValue(entry.actual)}</code></td>
+            <td><code className="wrap-anywhere">{entry.target}</code></td>
+            <td><code className="line-clamp-4 wrap-anywhere text-kumo-success">{formatValue(entry.expected)}</code></td>
+            <td><code className="line-clamp-4 wrap-anywhere text-kumo-danger">{formatValue(entry.actual)}</code></td>
           </tr>)}
         </tbody>
       </table>
@@ -132,7 +139,7 @@ function RunHistory({ monitor }: { monitor: DriftMonitor }) {
 
 function ReconcileResultView({ result, onClose }: { result: DriftReconcileResult; onClose: () => void }) {
   const { t } = useTranslation();
-  return <Modal title={t('reconcileResult')} wide onClose={onClose}>
+  return <Modal title={t('reconcileResult')} size="xl" onClose={onClose}>
     <div className="grid gap-3">
       <Banner variant={result.errors.length ? 'alert' : 'default'} size="sm"
         description={t('reconcileSummary', { applied: result.applied.length, errors: result.errors.length })} />
@@ -167,7 +174,6 @@ export function DriftPage() {
   const [reconciling, setReconciling] = useState<DriftMonitor | null>(null);
   const [reconciled, setReconciled] = useState<DriftReconcileResult | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [notice, setNotice] = useState('');
 
   const refresh = async (id?: string) => {
     await queryClient.invalidateQueries({ queryKey: monitorsKey, exact: true });
@@ -175,15 +181,15 @@ export function DriftPage() {
   };
   const check = useMutation({
     mutationFn: (monitor: DriftMonitor) => driftApi.check(monitor.id),
-    onMutate: () => setNotice(''),
     onSuccess: async ({ run }, monitor) => {
-      setNotice(t('driftCheckDone', { name: monitor.name, status: t('v2st_' + run.status), count: run.driftCount }));
+      (run.status === 'clean' ? notify.success : notify.warning)(t('driftCheckDone', { name: monitor.name, status: t('v2st_' + run.status), count: run.driftCount }));
       if (run.status !== 'clean') setExpanded((prev) => new Set(prev).add(monitor.id));
       await refresh(monitor.id);
     },
   });
   const toggle = useMutation({
     mutationFn: ({ monitor, enabled }: { monitor: DriftMonitor; enabled: boolean }) => driftApi.update(monitor.id, { enabled }),
+    onError: (error) => notify.error(t('error'), error instanceof Error ? error.message : undefined),
     onSettled: () => refresh(),
   });
   const reconcile = useMutation({
@@ -198,7 +204,7 @@ export function DriftPage() {
     mutationFn: (monitor: DriftMonitor) => driftApi.remove(monitor.id),
     onSuccess: async () => {
       setDeleting(null);
-      setNotice(t('driftMonitorDeleted'));
+      notify.success(t('driftMonitorDeleted'));
       await refresh();
     },
   });
@@ -214,67 +220,76 @@ export function DriftPage() {
   });
 
   return <>
-    <PageHeading title={t('driftDetection')} description={t('driftDescription')}
+    <PageHeader title={t('driftDetection')} description={t('driftDescription')}
       actions={<>
         <Button icon={ArrowsClockwiseIcon} loading={monitors.isFetching} onClick={() => void monitors.refetch()}>{t('refresh')}</Button>
         {canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button>}
       </>} />
-    {(counts.drifted > 0 || counts.error > 0) && <Banner variant="alert" size="sm"
-      description={t('driftAttention', { drifted: counts.drifted, error: counts.error })} />}
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Stat label={t('driftMonitors')} icon={PulseIcon} value={monitors.data ? list.length : '—'} />
+      <Stat label={t('enabled')} icon={CheckCircleIcon} value={monitors.data ? list.filter((m) => m.enabled).length : '—'} />
+      <Stat label={t('v2st_drifted')} icon={GitDiffIcon} value={monitors.data ? counts.drifted : '—'} />
+      <Stat label={t('v2st_error')} icon={WarningCircleIcon} value={monitors.data ? counts.error : '—'} />
+    </div>
     <Panel title={t('driftMonitors')} description={t('driftSchedulerHint')}>
-      <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-        <SuccessNote>{notice}</SuccessNote>
-        <ErrorNotice error={check.error ?? toggle.error} />
-      </div>
-      {monitors.isPending ? <Loading /> : monitors.isError ? <div className="p-4"><ErrorNotice error={monitors.error} retry={() => void monitors.refetch()} /></div>
-        : <DataTable title={t('driftMonitors')}
-          headers={['', t('name'), t('zone'), t('blueprint'), t('interval'), t('status'), t('driftCount'), t('lastChecked'), t('enabled'), t('actions')]}
-          empty={list.length ? undefined : t('noDriftMonitors')}>
+      {check.error ? <PanelError error={check.error} /> : null}
+      {monitors.isPending ? <SkeletonRows rows={4} columns={6} /> : monitors.isError ? <PanelError error={monitors.error} retry={() => void monitors.refetch()} />
+        : !list.length ? <EmptyState icon={PulseIcon} title={t('noDriftMonitors')} description={t('dr_emptyHint')}
+          action={canWrite ? <Button variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button> : undefined} />
+        : <DataTable title={t('driftMonitors')} minWidth="64rem"
+          columns={['w-11', '', 'w-[18%]', 'w-28', 'w-36', 'w-40', 'w-20', 'w-40']}
+          headers={[<span className="sr-only">{t('runHistory')}</span>, t('name'), t('zone'), t('interval'), t('status'), t('lastChecked'), t('enabled'), <span className="sr-only">{t('actions')}</span>]}>
           {list.map((monitor) => {
             const open = expanded.has(monitor.id);
             return <Fragment key={monitor.id}>
               <Table.Row>
-                <Table.Cell className="w-8">
+                <Table.Cell>
                   <Button size="xs" variant="ghost" shape="square" icon={open ? CaretDownIcon : CaretRightIcon}
                     aria-label={t('runHistory')} aria-expanded={open} onClick={() => toggleExpanded(monitor.id)} />
                 </Table.Cell>
-                <Table.Cell className="font-medium">
-                  {monitor.name}
-                  {monitor.alertOnDrift && <Badge className="ml-2" variant="outline">{t('alerting')}</Badge>}
-                </Table.Cell>
                 <Table.Cell>
-                  <Link to="/zones/$zoneId" params={{ zoneId: monitor.cfZoneId }} search={{ tab: 'tweaks' }} className="text-kumo-link hover:underline">
-                    {zoneName(monitor.cfZoneId)}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium" title={monitor.name}>{monitor.name}</span>
+                    {monitor.alertOnDrift && <Badge variant="outline">{t('alerting')}</Badge>}
+                  </div>
+                  <Link to="/blueprints" search={{ id: monitor.blueprintId }} className="block truncate text-xs text-kumo-subtle hover:text-kumo-link">
+                    {blueprintName(monitor.blueprintId)}
                   </Link>
                 </Table.Cell>
                 <Table.Cell>
-                  <Link to="/blueprints" search={{ id: monitor.blueprintId }} className="text-kumo-link hover:underline">{blueprintName(monitor.blueprintId)}</Link>
+                  <Link to="/zones/$zoneId" params={{ zoneId: monitor.cfZoneId }} search={{ tab: 'tweaks' }} className="block truncate text-kumo-link hover:underline">
+                    {zoneName(monitor.cfZoneId)}
+                  </Link>
                 </Table.Cell>
-                <Table.Cell className="whitespace-nowrap">{intervalLabel(monitor.intervalMinutes, t)}</Table.Cell>
-                <Table.Cell><ToneBadge value={monitor.lastStatus} /></Table.Cell>
-                <Table.Cell>{monitor.lastStatus === 'never' ? '—'
-                  : <span className={monitor.lastDriftCount ? 'font-semibold text-kumo-warning' : ''}>{monitor.lastDriftCount}</span>}</Table.Cell>
-                <Table.Cell><DateValue value={monitor.lastCheckedAt} /></Table.Cell>
+                <Table.Cell className="whitespace-nowrap text-kumo-strong">{intervalLabel(monitor.intervalMinutes, t)}</Table.Cell>
+                <Table.Cell>
+                  <div className="flex items-center gap-2">
+                    <ToneBadge value={monitor.lastStatus} />
+                    {monitor.lastStatus !== 'never' && monitor.lastDriftCount > 0 && <span className="text-xs tabular-nums text-kumo-warning">{monitor.lastDriftCount}</span>}
+                  </div>
+                </Table.Cell>
+                <Table.Cell className="text-kumo-subtle"><DateValue value={monitor.lastCheckedAt} /></Table.Cell>
                 <Table.Cell><Switch size="sm" aria-label={t('enabled')} checked={monitor.enabled} disabled={!canWrite || toggle.isPending}
                   onCheckedChange={(enabled) => toggle.mutate({ monitor, enabled })} /></Table.Cell>
                 <Table.Cell>
-                  <div className="flex justify-end gap-1">
-                    <Button size="sm" icon={MagnifyingGlassIcon} loading={check.isPending && check.variables?.id === monitor.id}
-                      disabled={check.isPending} onClick={() => check.mutate(monitor)}>{t('checkNow')}</Button>
-                    {canWrite && <>
-                      <Button size="sm" variant={monitor.lastStatus === 'drifted' ? 'primary' : 'secondary'} icon={WrenchIcon}
-                        onClick={() => { reconcile.reset(); setReconciling(monitor); }}>{t('reconcile')}</Button>
-                      <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t('edit')} onClick={() => setEditing(monitor)} />
-                      <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')}
-                        onClick={() => { remove.reset(); setDeleting(monitor); }} />
-                    </>}
+                  <div className="flex items-center justify-end gap-1">
+                    {canWrite && monitor.lastStatus === 'drifted'
+                      ? <Button size="sm" variant="primary" icon={WrenchIcon} onClick={() => { reconcile.reset(); setReconciling(monitor); }}>{t('reconcile')}</Button>
+                      : <Button size="sm" icon={MagnifyingGlassIcon} loading={check.isPending && check.variables?.id === monitor.id}
+                        disabled={check.isPending} onClick={() => check.mutate(monitor)}>{t('checkNow')}</Button>}
+                    <RowActions actions={[
+                      monitor.lastStatus === 'drifted' && { label: t('checkNow'), icon: MagnifyingGlassIcon, disabled: check.isPending, onSelect: () => check.mutate(monitor) },
+                      canWrite && monitor.lastStatus !== 'drifted' && { label: t('reconcile'), icon: WrenchIcon, onSelect: () => { reconcile.reset(); setReconciling(monitor); } },
+                      canWrite && { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(monitor) },
+                      canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(monitor); } },
+                    ]} />
                   </div>
                 </Table.Cell>
               </Table.Row>
               {open && <Table.Row>
-                <Table.Cell colSpan={10} className="bg-kumo-tint">
+                <Table.Cell colSpan={8} className="bg-kumo-recessed">
                   <div className="grid gap-2 py-1">
-                    <p className="text-sm font-medium">{t('runHistory')}</p>
+                    <p className="fh-section-title">{t('runHistory')}</p>
                     <RunHistory monitor={monitor} />
                   </div>
                 </Table.Cell>
@@ -284,7 +299,7 @@ export function DriftPage() {
         </DataTable>}
     </Panel>
     {editing && <MonitorDialog monitor={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
-      onSaved={() => { setEditing(null); setNotice(t('saved')); void refresh(); }} />}
+      onSaved={() => { setEditing(null); notify.success(t('saved')); void refresh(); }} />}
     {deleting && <Confirm title={t('deleteDriftMonitor')} description={t('deleteDriftMonitorPrompt', { name: deleting.name })}
       action={t('delete')} busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
     {reconciling && <Confirm title={t('reconcileTitle', { name: reconciling.name })}

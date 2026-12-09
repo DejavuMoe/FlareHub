@@ -6,17 +6,20 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
 import type { Capability } from '@flarehub/shared';
-import { CheckIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
+import { CheckIcon, KeyIcon, PlusIcon, ProhibitIcon, SealCheckIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, PageHeading, Select } from '../components/ui';
+import { EmptyState, PageHeader, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../components/layout';
+import { Confirm, DataTable, DateValue, ErrorNotice, Modal, Select } from '../components/ui';
 import { CopyButton, DryRunView, JobStatusBadge, JsonView, Panel, RiskBadge, Segmented } from '../components/workbench-ui';
 import {
   ApiError, accountsQuery, approvalsQuery, hasCapability, mcpApi, queryClient, zonesQuery,
   type Approval, type CreateMcpTokenInput, type McpToken, type RiskLevel,
 } from '../lib/api';
+import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
 const route = getRouteApi('/_app/integrations/mcp');
@@ -45,11 +48,11 @@ function TokenCreated({ token, onClose }: { token: McpToken & { token: string };
   const { t } = useTranslation();
   const [client, setClient] = useState<'claudeCli' | 'json' | 'codex'>('claudeCli');
   const configs = clientConfigs(token.token);
-  return <Modal title={t('tokenCreated')} wide onClose={onClose}>
+  return <Modal title={t('tokenCreated')} size="xl" onClose={onClose}>
     <div className="grid gap-4">
       <Banner variant="alert" size="sm" description={t('tokenShownOnce')} />
       <div className="flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 rounded-md border border-kumo-line bg-kumo-elevated px-3 py-2 text-xs break-all">{token.token}</code>
+        <code className="min-w-0 flex-1 truncate rounded-md bg-kumo-recessed px-3 py-2 font-mono text-xs" title={token.token}>{token.token}</code>
         <CopyButton text={token.token} size="base" />
       </div>
       <div className="grid gap-2">
@@ -106,7 +109,7 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
     create.mutate(new FormData(event.currentTarget));
   }
 
-  return <Modal title={t('createMcpToken')} wide busy={create.isPending} onClose={onClose}>
+  return <Modal title={t('createMcpToken')} size="xl" busy={create.isPending} onClose={onClose}>
     <form className="grid gap-4" onSubmit={submit}>
       <Input label={t('name')} name="name" required maxLength={100} placeholder="claude-code-laptop" />
       <div className="grid gap-1.5">
@@ -146,7 +149,9 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
           <Checkbox label={t('allEligible')} checked={caps === null} onCheckedChange={(checked) => setCaps(checked ? null : [...eligible])} />
         </legend>
         <div className="grid gap-1.5 sm:grid-cols-2">
-          {eligible.map((cap) => <Checkbox key={cap} label={cap} disabled={caps === null} checked={caps === null || caps.includes(cap)}
+          {eligible.map((cap) => <Checkbox key={cap} label={<span className="flex min-w-0 items-baseline gap-2">
+            {t(CAPABILITY_LABEL_KEYS[cap])}<code className="truncate text-[0.7rem] text-kumo-subtle">{cap}</code>
+          </span>} disabled={caps === null} checked={caps === null || caps.includes(cap)}
             onCheckedChange={(checked) => setCaps((caps ?? []).filter((item) => item !== cap).concat(checked ? [cap] : []))} />)}
         </div>
       </fieldset>
@@ -174,49 +179,70 @@ function TokensPanel() {
   const [created, setCreated] = useState<(McpToken & { token: string }) | null>(null);
   const [revoking, setRevoking] = useState<McpToken | null>(null);
   const tokens = useQuery({ queryKey: tokensKey, queryFn: ({ signal }) => mcpApi.tokens(signal) });
+  const accounts = useQuery(accountsQuery);
+  const zones = useQuery(zonesQuery);
+  const scopeNames = new Map<string, string>([
+    ...(accounts.data?.accounts ?? []).map((account) => [account.cfAccountId, account.name] as const),
+    ...(zones.data?.zones ?? []).map((zone) => [zone.cfZoneId, zone.name] as const),
+  ]);
   const revoke = useMutation({
     mutationFn: (token: McpToken) => mcpApi.revokeToken(token.id),
-    onSuccess: async () => { setRevoking(null); await queryClient.invalidateQueries({ queryKey: tokensKey }); },
+    onSuccess: async (_, token) => {
+      setRevoking(null);
+      notify.success(t('mcp_revoked'), token.name);
+      await queryClient.invalidateQueries({ queryKey: tokensKey });
+    },
   });
   const list = tokens.data?.tokens ?? [];
 
   return <>
-    <Panel title={t('mcpTokens')} description={<>{t('mcpEndpoint')}: <code className="text-xs">{mcpUrl()}</code></>}
+    <Panel title={t('mcpTokens')} description={<span className="flex min-w-0 flex-wrap items-center gap-1.5">{t('mcpEndpoint')}:
+      <code className="text-xs">{mcpUrl()}</code><CopyButton text={mcpUrl()} size="xs" /></span>}
       actions={canCreate && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('createMcpToken')}</Button>}>
-      {tokens.isPending ? <Loading /> : tokens.isError ? <div className="p-4"><ErrorNotice error={tokens.error} retry={() => void tokens.refetch()} /></div>
-        : <DataTable title={t('mcpTokens')}
-          headers={[t('name'), t('maxRiskLevel'), t('tokenScopes'), t('created'), t('lastUsed'), t('expires'), t('status'), t('actions')]}
-          empty={list.length ? undefined : t('mcpTokensEmpty')}>
-          {list.map((token) => {
-            const status = tokenStatus(token);
-            return <Table.Row key={token.id}>
-              <Table.Cell>
-                <div className="font-medium">{token.name}</div>
-                <code className="text-xs text-kumo-subtle">{token.tokenPrefix}…</code>
-              </Table.Cell>
-              <Table.Cell>
-                <RiskBadge level={token.maxRiskLevel} />
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {token.allowRawOpenapi && <Badge variant="secondary">{t('rawOpenapi')}</Badge>}
-                  {token.autoApproveL1 && <Badge variant="secondary">{t('autoL1')}</Badge>}
-                </div>
-              </Table.Cell>
-              <Table.Cell className="max-w-64 text-xs">
-                {token.grants.map((grant, index) => <div key={index} className="break-all">
-                  <strong>{grant.scopeType === 'global' ? t('global') : `${t(grant.scopeType)} ${grant.scopeId}`}</strong>
-                  <span className="text-kumo-subtle"> · {grant.capabilities.join(', ')}</span>
-                </div>)}
-              </Table.Cell>
-              <Table.Cell><DateValue value={token.createdAt} /></Table.Cell>
-              <Table.Cell><DateValue value={token.lastUsedAt} /></Table.Cell>
-              <Table.Cell>{token.expiresAt ? <DateValue value={token.expiresAt} /> : <span className="text-kumo-subtle">{t('neverExpires')}</span>}</Table.Cell>
-              <Table.Cell><Badge appearance="dot" variant={status === 'active' ? 'success' : 'neutral'}>{t('tok_' + status)}</Badge></Table.Cell>
-              <Table.Cell>
-                {status !== 'revoked' && <Button size="sm" variant="secondary-destructive" onClick={() => { revoke.reset(); setRevoking(token); }}>{t('revoke')}</Button>}
-              </Table.Cell>
-            </Table.Row>;
-          })}
-        </DataTable>}
+      {tokens.isPending ? <SkeletonRows rows={3} columns={6} /> : tokens.isError ? <PanelError error={tokens.error} retry={() => void tokens.refetch()} />
+        : !list.length ? <EmptyState icon={KeyIcon} title={t('mcpTokensEmpty')} description={t('mcp_emptyHint')}
+          action={canCreate ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('createMcpToken')}</Button> : undefined} />
+          : <DataTable title={t('mcpTokens')} minWidth="60rem" columns={['w-[22%]', 'w-36', '', 'w-36', 'w-36', 'w-24', 'w-14']}
+            headers={[t('name'), t('maxRiskLevel'), t('tokenScopes'), t('lastUsed'), t('expires'), t('status'), <span className="sr-only">{t('actions')}</span>]}>
+            {list.map((token) => {
+              const status = tokenStatus(token);
+              return <Table.Row key={token.id}>
+                <Table.Cell>
+                  <div className="truncate font-medium" title={token.name}>{token.name}</div>
+                  <code className="text-xs text-kumo-subtle">{token.tokenPrefix}…</code>
+                </Table.Cell>
+                <Table.Cell>
+                  <RiskBadge level={token.maxRiskLevel} />
+                  {(token.allowRawOpenapi || token.autoApproveL1) && <div className="mt-1 flex flex-wrap gap-1">
+                    {token.allowRawOpenapi && <Badge variant="secondary">{t('rawOpenapi')}</Badge>}
+                    {token.autoApproveL1 && <Badge variant="secondary">{t('autoL1')}</Badge>}
+                  </div>}
+                </Table.Cell>
+                <Table.Cell>
+                  <div className="grid gap-1">
+                    {token.grants.slice(0, 3).map((grant, index) => {
+                      const target = grant.scopeType === 'global' ? t('global') : `${t(grant.scopeType)} · ${scopeNames.get(grant.scopeId ?? '') ?? grant.scopeId}`;
+                      return <div key={index} className="flex min-w-0 items-center gap-2 text-xs">
+                        <span className="truncate font-medium" title={grant.scopeId ?? undefined}>{target}</span>
+                        <span className="shrink-0 text-kumo-subtle" title={grant.capabilities.map((cap) => t(CAPABILITY_LABEL_KEYS[cap as Capability] ?? cap)).join(', ')}>
+                          {t('mcp_capCount', { count: grant.capabilities.length })}
+                        </span>
+                      </div>;
+                    })}
+                    {token.grants.length > 3 && <span className="text-xs text-kumo-subtle">{t('mcp_moreScopes', { count: token.grants.length - 3 })}</span>}
+                  </div>
+                </Table.Cell>
+                <Table.Cell className="text-kumo-subtle">{token.lastUsedAt ? <DateValue value={token.lastUsedAt} /> : t('mcp_never')}</Table.Cell>
+                <Table.Cell className="text-kumo-subtle">{token.expiresAt ? <DateValue value={token.expiresAt} /> : t('neverExpires')}</Table.Cell>
+                <Table.Cell><Badge appearance="dot" variant={status === 'active' ? 'success' : 'neutral'}>{t('tok_' + status)}</Badge></Table.Cell>
+                <Table.Cell className="text-right">
+                  <RowActions actions={[status !== 'revoked' && canCreate && {
+                    label: t('revoke'), icon: ProhibitIcon, danger: true, onSelect: () => { revoke.reset(); setRevoking(token); },
+                  }]} />
+                </Table.Cell>
+              </Table.Row>;
+            })}
+          </DataTable>}
     </Panel>
     {creating && <CreateTokenDialog onClose={() => setCreating(false)} onCreated={(token) => { setCreating(false); setCreated(token); }} />}
     {created && <TokenCreated token={created} onClose={() => setCreated(null)} />}
@@ -227,13 +253,14 @@ function TokensPanel() {
 
 type ApprovalFilter = 'pending' | 'executed' | 'rejected' | 'all';
 
-function ApprovalCard({ approval, zoneName, highlight }: { approval: Approval; zoneName?: string; highlight: boolean }) {
+function ApprovalCard({ approval, zoneName, accountName, highlight }: { approval: Approval; zoneName?: string; accountName?: string; highlight: boolean }) {
   const { t } = useTranslation();
   const user = usePrincipal();
   const canDecide = hasCapability(user, 'approval:decide');
   const [open, setOpen] = useState(highlight || approval.status === 'pending');
   const decide = useMutation({
     mutationFn: (decision: 'approve' | 'reject') => decision === 'approve' ? mcpApi.approve(approval.id) : mcpApi.reject(approval.id),
+    onSuccess: (_, decision) => notify.success(t(decision === 'approve' ? 'mcp_approved' : 'mcp_rejected'), approval.actionType),
     onSettled: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: approvalsQuery.queryKey }),
       queryClient.invalidateQueries({ queryKey: ['notifications'] }),
@@ -250,7 +277,7 @@ function ApprovalCard({ approval, zoneName, highlight }: { approval: Approval; z
           <JobStatusBadge value={approval.status} />
         </div>
         <p className="mt-1 text-xs text-kumo-subtle">
-          {zoneName ?? approval.cfZoneId ?? t('accountWide')} · {t('account')} <code>{approval.cfAccountId}</code>
+          {zoneName ?? approval.cfZoneId ?? t('accountWide')} · {accountName ?? <code>{approval.cfAccountId}</code>}
         </p>
       </div>
       <div className="text-right text-xs text-kumo-subtle">
@@ -258,7 +285,7 @@ function ApprovalCard({ approval, zoneName, highlight }: { approval: Approval; z
         {pending && <div>{t('expiresAt')} <DateValue value={approval.expiresAt} /></div>}
       </div>
     </div>
-    <blockquote className="rounded-md border-l-4 border-kumo-brand bg-kumo-elevated px-3 py-2 text-sm">
+    <blockquote className="rounded-md border-l-2 border-kumo-brand bg-kumo-recessed px-3 py-2 text-sm">
       <span className="block text-xs font-medium text-kumo-subtle">{t('aiReason')}</span>
       {approval.reason}
     </blockquote>
@@ -288,7 +315,9 @@ function ApprovalsPanel({ highlight }: { highlight?: string }) {
   const [filter, setFilter] = useState<ApprovalFilter>('pending');
   const approvals = useQuery(approvalsQuery);
   const zones = useQuery(zonesQuery);
+  const accounts = useQuery(accountsQuery);
   const zoneNames = new Map((zones.data?.zones ?? []).map((zone) => [zone.cfZoneId, zone.name]));
+  const accountNames = new Map((accounts.data?.accounts ?? []).map((account) => [account.cfAccountId, account.name]));
   const list = approvals.data?.approvals ?? [];
   const counts = {
     pending: list.filter((a) => a.status === 'pending').length,
@@ -307,10 +336,11 @@ function ApprovalsPanel({ highlight }: { highlight?: string }) {
         }))} />
       <span className="ml-auto text-xs text-kumo-subtle">{t('autoRefresh30')}</span>
     </div>
-    {approvals.isPending ? <Loading /> : approvals.isError ? <ErrorNotice error={approvals.error} retry={() => void approvals.refetch()} />
+    {approvals.isPending ? <SkeletonBlock className="h-40" /> : approvals.isError ? <ErrorNotice error={approvals.error} retry={() => void approvals.refetch()} />
       : filtered.length ? filtered.map((approval) => <ApprovalCard key={approval.id} approval={approval}
-        zoneName={approval.cfZoneId ? zoneNames.get(approval.cfZoneId) : undefined} highlight={approval.id === highlight} />)
-        : <Panel><p className="p-6 text-center text-sm text-kumo-subtle">{t('approvalsEmpty')}</p></Panel>}
+        zoneName={approval.cfZoneId ? zoneNames.get(approval.cfZoneId) : undefined}
+        accountName={accountNames.get(approval.cfAccountId)} highlight={approval.id === highlight} />)
+        : <Panel><EmptyState icon={SealCheckIcon} title={t('approvalsEmpty')} /></Panel>}
   </div>;
 }
 
@@ -321,12 +351,12 @@ export function McpPage() {
   const approvals = useQuery(approvalsQuery);
   const pending = approvals.data?.approvals.filter((item) => item.status === 'pending').length ?? 0;
   return <>
-    <PageHeading title={t('mcpGateway')} description={t('mcpGatewayDescription')} />
+    <PageHeader title={t('mcpGateway')} description={t('mcpGatewayDescription')} />
     <Tabs variant="underline" value={tab}
       onValueChange={(value) => void navigate({ to: '/integrations/mcp', search: { tab: value === 'approvals' ? 'approvals' : 'tokens' }, replace: true })}
       tabs={[
         { value: 'tokens', label: t('mcpTokens') },
-        { value: 'approvals', label: <span className="flex items-center gap-1.5">{t('approvalQueue')}{pending > 0 && <span className="nav-badge ml-0">{pending}</span>}</span> },
+        { value: 'approvals', label: <span className="flex items-center gap-1.5">{t('approvalQueue')}{pending > 0 && <span className="fh-nav-count">{pending}</span>}</span> },
       ]} />
     {tab === 'approvals' ? <ApprovalsPanel highlight={approval} /> : <TokensPanel />}
   </>;

@@ -2,14 +2,16 @@ import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Switch } from '@cloudflare/kumo/components/switch';
 import { ArchiveIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
-import { Panel, Segmented, SettingRow, SuccessNote, compactNumber, formatBytes } from '../../components/workbench-ui';
+import { SkeletonBlock, Stat } from '../../components/layout';
+import { Panel, Segmented, SettingRow, compactNumber, formatBytes } from '../../components/workbench-ui';
 import {
   analyticsApi, hasCapability, queryClient, type AnalyticsRange, type ArchivePolicy, type Granularity,
 } from '../../lib/api';
+import { notify } from '../../lib/toast';
 import { usePrincipal } from '../auth';
 
 const RANGES: AnalyticsRange[] = ['24h', '7d', '30d', 'archive'];
@@ -78,20 +80,17 @@ function TimeChart({ title, points, kind, color, secondaryColor, format, granula
 
 function ArchivePanel({ zoneId, canWrite }: { zoneId: string; canWrite: boolean }) {
   const { t } = useTranslation();
-  const [notice, setNotice] = useState('');
   const key = ['zone', zoneId, 'analytics-policy'];
   const policy = useQuery({ queryKey: key, queryFn: ({ signal }) => analyticsApi.policy(zoneId, signal) });
   const update = useMutation({
     mutationFn: (patch: Partial<Pick<ArchivePolicy, 'enabled' | 'granularity' | 'retentionDays'>>) => analyticsApi.setPolicy(zoneId, patch),
-    onMutate: () => setNotice(''),
-    onSuccess: (data) => { queryClient.setQueryData(key, data); setNotice(t('saved')); },
+    onSuccess: (data) => { queryClient.setQueryData(key, data); notify.success(t('saved')); },
   });
   const archive = useMutation({
     mutationFn: () => analyticsApi.archiveNow(zoneId),
-    onMutate: () => setNotice(''),
     onSuccess: (data) => {
       queryClient.setQueryData(key, { policy: data.policy });
-      setNotice(t('archivePulled', { http: data.pulled.http, dns: data.pulled.dns, pruned: data.pulled.pruned }));
+      notify.success(t('archivePulled', { http: data.pulled.http, dns: data.pulled.dns, pruned: data.pulled.pruned }));
       return queryClient.invalidateQueries({ queryKey: ['zone', zoneId, 'analytics', 'archive'] });
     },
   });
@@ -101,7 +100,6 @@ function ArchivePanel({ zoneId, canWrite }: { zoneId: string; canWrite: boolean 
   return <Panel title={t('longTermArchive')} description={t('longTermArchiveDescription')} actions={canWrite && <Button size="sm" icon={ArchiveIcon}
     loading={archive.isPending} disabled={!data?.enabled} onClick={() => archive.mutate()}>{t('archiveNow')}</Button>}>
     <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-      <SuccessNote>{notice}</SuccessNote>
       <ErrorNotice error={update.error ?? archive.error} />
       {data?.lastError && <p className="text-xs text-kumo-danger">{data.lastError}</p>}
     </div>
@@ -135,6 +133,7 @@ export function AnalyticsTab({ zoneId }: { zoneId: string }) {
     queryKey: ['zone', zoneId, 'analytics', range],
     queryFn: ({ signal }) => analyticsApi.get(zoneId, range, signal),
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
   const locale = i18n.resolvedLanguage;
   const num = (value: number) => compactNumber(value, locale);
@@ -151,8 +150,11 @@ export function AnalyticsTab({ zoneId }: { zoneId: string }) {
       <Button size="sm" className="ml-auto" icon={ArrowsClockwiseIcon} loading={analytics.isFetching}
         onClick={() => void analytics.refetch()}>{t('refresh')}</Button>
     </div>
-    {analytics.isPending ? <Loading /> : analytics.isError ? <ErrorNotice error={analytics.error} retry={() => void analytics.refetch()} />
-      : data && totals && <>
+    {analytics.isPending ? <div className="grid gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">{Array.from({ length: 5 }, (_, i) => <SkeletonBlock key={i} className="h-[5.25rem]" />)}</div>
+      <div className="grid gap-4 xl:grid-cols-2">{Array.from({ length: 4 }, (_, i) => <SkeletonBlock key={i} className="h-64" />)}</div>
+    </div> : analytics.isError ? <ErrorNotice error={analytics.error} retry={() => void analytics.refetch()} />
+      : data && totals && <div className={'grid gap-4 transition-opacity ' + (analytics.isPlaceholderData ? 'opacity-60' : '')}>
         {data.notes.map((note) => <Banner key={note} variant="secondary" size="sm" description={note} />)}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           {([
@@ -161,10 +163,7 @@ export function AnalyticsTab({ zoneId }: { zoneId: string }) {
             ['bandwidth', formatBytes(totals.bytes, locale)],
             ['threats', num(totals.threats)],
             ['dnsQueries', num(totals.dnsQueries)],
-          ] as const).map(([label, value]) => <div key={label} className="panel p-3 sm:p-4">
-            <div className="text-xs font-medium text-kumo-subtle">{t(label)}</div>
-            <div className="mt-1.5 text-2xl leading-none font-semibold tabular-nums">{value}</div>
-          </div>)}
+          ] as const).map(([label, value]) => <Stat key={label} label={t(label)} value={value} />)}
         </div>
         <div className="grid gap-4 xl:grid-cols-2">
           <Panel><div className="p-3 sm:p-4">
@@ -199,7 +198,7 @@ export function AnalyticsTab({ zoneId }: { zoneId: string }) {
               </span>)}
           </div>
         </Panel>}
-      </>}
+      </div>}
     <ArchivePanel zoneId={zoneId} canWrite={canWrite} />
   </div>;
 }
