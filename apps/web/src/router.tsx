@@ -183,6 +183,9 @@ export const router = createRouter({
   routeTree,
   defaultPendingComponent: Loading,
   defaultErrorComponent: RouteError,
+  // Show the pending UI only for slow transitions, and keep it long enough not to flash.
+  defaultPendingMs: 400,
+  defaultPendingMinMs: 300,
 });
 
 declare module '@tanstack/react-router' {

@@ -4,6 +4,7 @@ import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Availability, BulkItemStatus, BulkJobStatus, DiffEntry, PlanId, RiskLevel } from '../lib/api';
+import { notify } from '../lib/toast';
 
 /** A titled bordered section used across workbench tabs. */
 export function Panel({ title, description, actions, children, className = '' }: {
@@ -14,10 +15,10 @@ export function Panel({ title, description, actions, children, className = '' }:
   className?: string;
 }) {
   return <section className={'panel overflow-hidden ' + className}>
-    {(title || actions) && <div className="flex flex-wrap items-start justify-between gap-3 border-b border-kumo-line p-3 sm:px-4">
+    {(title || actions) && <div className="fh-panel-header">
       <div className="min-w-0">
-        {title && <h2 className="text-base font-semibold">{title}</h2>}
-        {description && <p className="mt-0.5 text-sm text-kumo-subtle">{description}</p>}
+        {title && <h2 className="fh-panel-title">{title}</h2>}
+        {description && <p className="fh-panel-description">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>}
@@ -32,7 +33,7 @@ export function SettingRow({ label, description, children, warning }: {
   children: ReactNode;
   warning?: ReactNode;
 }) {
-  return <div className="setting-row flex flex-wrap items-center justify-between gap-3 border-b border-kumo-line px-3 last:border-b-0 sm:px-4">
+  return <div className="setting-row flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline px-4 last:border-b-0">
     <div className="min-w-0 flex-1 basis-64">
       <div className="text-sm font-medium">{label}</div>
       {description && <div className="mt-0.5 text-xs text-kumo-subtle">{description}</div>}
@@ -42,9 +43,16 @@ export function SettingRow({ label, description, children, warning }: {
   </div>;
 }
 
+/**
+ * Success feedback. Renders nothing in place: each new non-empty message is shown as a toast, so a confirmation
+ * never pushes the page content down (no layout shift).
+ */
 export function SuccessNote({ children }: { children: ReactNode }) {
-  if (!children) return null;
-  return <p role="status" className="text-sm text-kumo-success">{children}</p>;
+  const text = typeof children === 'string' || typeof children === 'number' ? String(children) : '';
+  useEffect(() => {
+    if (text) notify.success(text);
+  }, [text]);
+  return null;
 }
 
 /** Compact human-readable rendering of an arbitrary JSON value. */
@@ -81,12 +89,14 @@ export function useCopy() {
   return { copy, copied, failed };
 }
 
+/** Copy button with a constant label: only the icon flips to a check, so the button never changes width. */
 export function CopyButton({ text, label, size = 'sm' }: { text: string; label?: string; size?: 'xs' | 'sm' | 'base' }) {
   const { t } = useTranslation();
   const { copy, copied, failed } = useCopy();
   return <Button size={size} icon={copied ? CheckIcon : CopyIcon} onClick={() => void copy(text)}
-    aria-live="polite" title={failed ? t('copyFailed') : undefined}>
-    {copied ? t('copied') : failed ? t('copyFailed') : label ?? t('copy')}
+    title={failed ? t('copyFailed') : copied ? t('copied') : undefined}>
+    {label ?? t('copy')}
+    <span className="sr-only" aria-live="polite">{copied ? t('copied') : failed ? t('copyFailed') : ''}</span>
   </Button>;
 }
 

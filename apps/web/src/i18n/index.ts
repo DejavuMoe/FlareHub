@@ -3,6 +3,7 @@ import { initReactI18next } from 'react-i18next';
 import { enV1, zhCNV1 } from './v1';
 import { enV2, zhCNV2 } from './v2';
 import { enV3, zhCNV3 } from './v3';
+import { enV4, zhCNV4 } from './v4';
 
 const en = {
   initialSyncFailed: "The credential was saved, but its initial sync failed. Use Sync to try again.",
@@ -527,8 +528,16 @@ export default i18next.use(initReactI18next).init({
   supportedLngs: ['en', 'zh-CN'],
   fallbackLng: 'en',
   resources: {
-    en: { translation: { ...en, ...enV1, ...enV2, ...enV3 } },
-    'zh-CN': { translation: { ...zhCN, ...zhCNV1, ...zhCNV2, ...zhCNV3 } },
+    en: {
+      translation: {
+        ...en, ...enV1, ...enV2, ...enV3, ...enV4,
+      },
+    },
+    'zh-CN': {
+      translation: {
+        ...zhCN, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
+      },
+    },
   },
   interpolation: { escapeValue: false },
 });

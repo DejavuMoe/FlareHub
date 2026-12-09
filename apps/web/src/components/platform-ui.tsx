@@ -1,15 +1,76 @@
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { BuildingsIcon } from '@phosphor-icons/react';
+import { EmptyState, PageHeader, SkeletonBlock } from './layout';
 import { useTranslation } from 'react-i18next';
 import { ApiError, accountsQuery, zonesQuery, type Account, type Zone } from '../lib/api';
 import { ErrorNotice, Select } from './ui';
 
+const ACCOUNT_KEY = 'flarehub.account';
+
+function storedAccount() {
+  try { return localStorage.getItem(ACCOUNT_KEY) ?? undefined; } catch { return undefined; }
+}
+
 /**
- * Account selector for account-level V2 products. Picks the first visible account when the
- * current value is missing or no longer visible, so deep links and fresh visits both work.
+ * Resolves the account an account-level page works on: the `account` search param when it is visible to the
+ * user, else the last account used on any account-level page, else the first account. No navigation happens
+ * on mount, so the page renders once with a stable account.
  */
+export function useAccountSelection(requested: string | undefined) {
+  const accounts = useQuery(accountsQuery);
+  const list: Account[] = accounts.data?.accounts ?? [];
+  const has = (id: string | undefined) => Boolean(id && list.some((account) => account.cfAccountId === id));
+  const remembered = storedAccount();
+  const accountId = has(requested) ? requested : has(remembered) ? remembered : list[0]?.cfAccountId;
+  return { accounts, list, accountId, account: list.find((item) => item.cfAccountId === accountId) };
+}
+
+/** Compact account switcher for page headers. Remembers the choice across account-level pages. */
+export function AccountSwitcher({ value, onChange, list, disabled }: {
+  value: string | undefined;
+  onChange: (accountId: string) => void;
+  list: Account[];
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  return <Select aria-label={t('account')} size="sm" className="w-56 max-w-full" value={value ?? ''} disabled={disabled || !list.length}
+    placeholder={t('chooseAccount')}
+    onChange={(next) => {
+      try { localStorage.setItem(ACCOUNT_KEY, next); } catch { /* storage unavailable */ }
+      onChange(next);
+    }}
+    options={list.map((account) => ({ value: account.cfAccountId, label: account.name }))} />;
+}
+
+/**
+ * Page frame for account-level products (Workers, Pages, KV, D1, R2, Tunnels): header with the account
+ * switcher on the right and the body rendered for the resolved account (re-mounted when it changes).
+ */
+export function AccountPage({ title, description, account, onAccount, actions, children }: {
+  title: string;
+  description?: ReactNode;
+  account: string | undefined;
+  onAccount: (accountId: string) => void;
+  /** Extra header actions (primary "Create …" button), rendered left of the switcher. */
+  actions?: (accountId: string) => ReactNode;
+  children: (accountId: string) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  const { accounts, list, accountId } = useAccountSelection(account);
+  return <>
+    <PageHeader title={title} description={description}
+      actions={<>{accountId && actions?.(accountId)}<AccountSwitcher value={accountId} list={list} onChange={onAccount} /></>} />
+    {accounts.isPending ? <SkeletonBlock className="h-64 rounded-xl" />
+      : accounts.isError ? <ErrorNotice error={accounts.error} retry={() => void accounts.refetch()} />
+        : !accountId ? <div className="panel"><EmptyState icon={BuildingsIcon} title={t('noAccounts')} description={t('noAccountsHint')} /></div>
+          : <div key={accountId} className="grid min-w-0 gap-4">{children(accountId)}</div>}
+  </>;
+}
+
+/** Account selector form field (dialogs). */
 export function AccountPicker({ value, onChange }: { value: string | undefined; onChange: (accountId: string) => void }) {
   const { t } = useTranslation();
   const accounts = useQuery(accountsQuery);
@@ -23,19 +84,21 @@ export function AccountPicker({ value, onChange }: { value: string | undefined; 
 
   if (accounts.isError) return <ErrorNotice error={accounts.error} retry={() => void accounts.refetch()} />;
   if (accounts.isSuccess && !list.length) return <Banner variant="alert" size="sm" description={t('noAccounts')} />;
-  return <div className="w-full max-w-sm">
-    <Select label={t('account')} value={valid && value ? value : ''} disabled={!list.length} onChange={onChange}
-      placeholder={accounts.isPending ? t('loading') : t('choose')}
-      options={list.map((account) => ({ value: account.cfAccountId, label: account.name }))} />
-  </div>;
+  return <Select label={t('account')} value={valid && value ? value : ''} disabled={!list.length} onChange={onChange}
+    placeholder={accounts.isPending ? t('loading') : t('choose')}
+    options={list.map((account) => ({ value: account.cfAccountId, label: account.name }))} />;
 }
 
-/** Zone selector for zone-level V2 features (Email Routing). */
-export function ZonePicker({ value, onChange, accountId }: {
+/**
+ * Zone selector. `compact` renders the header variant (no label, small); otherwise a labelled form field.
+ * Falls back to the first visible zone when the value is missing.
+ */
+export function ZonePicker({ value, onChange, accountId, compact }: {
   value: string | undefined;
   onChange: (zone: Zone) => void;
   /** Restrict to one account's zones. */
   accountId?: string;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const zones = useQuery(zonesQuery);
@@ -49,15 +112,16 @@ export function ZonePicker({ value, onChange, accountId }: {
 
   if (zones.isError) return <ErrorNotice error={zones.error} retry={() => void zones.refetch()} />;
   if (zones.isSuccess && !list.length) return <Banner variant="alert" size="sm" description={t('noZonesAvailable')} />;
-  return <div className="w-full max-w-sm">
-    <Select label={t('zone')} value={current ? current.cfZoneId : ''} disabled={!list.length}
-      placeholder={zones.isPending ? t('loading') : t('choose')}
-      onChange={(id) => {
-        const next = list.find((zone) => zone.cfZoneId === id);
-        if (next) onChange(next);
-      }}
-      options={list.map((zone) => ({ value: zone.cfZoneId, label: zone.name + (zone.accountName ? ` · ${zone.accountName}` : '') }))} />
-  </div>;
+  const options = list.map((zone) => ({ value: zone.cfZoneId, label: zone.name + (zone.accountName && !compact ? ` · ${zone.accountName}` : '') }));
+  const change = (id: string) => {
+    const next = list.find((zone) => zone.cfZoneId === id);
+    if (next) onChange(next);
+  };
+  return compact
+    ? <Select aria-label={t('zone')} size="sm" className="w-56 max-w-full" value={current ? current.cfZoneId : ''} disabled={!list.length}
+      placeholder={zones.isPending ? t('loading') : t('choose')} onChange={change} options={options} />
+    : <Select label={t('zone')} value={current ? current.cfZoneId : ''} disabled={!list.length}
+      placeholder={zones.isPending ? t('loading') : t('choose')} onChange={change} options={options} />;
 }
 
 /** Cloudflare ISO timestamps (Workers, Pages, Tunnels …) in the UI locale. */
