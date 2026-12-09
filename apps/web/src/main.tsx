@@ -6,10 +6,13 @@ import { router } from './router';
 import { queryClient } from './lib/api';
 import { DensityProvider, ThemeProvider } from './lib/preferences';
 import i18n from './i18n';
+import { trackScrollActivity } from './lib/scroll-activity';
 import './index.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing app root');
+
+trackScrollActivity();
 
 void i18n.then(() => {
   createRoot(root).render(

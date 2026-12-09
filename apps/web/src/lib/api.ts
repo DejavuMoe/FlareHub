@@ -558,6 +558,159 @@ export const rulesetsApi = {
 };
 
 // ---------------------------------------------------------------------------------------
+// Rules UX (PR #13) — templates, natural-language explain, dry-run & live probe
+// ---------------------------------------------------------------------------------------
+
+export const RULE_TEMPLATE_CATEGORIES = ['security', 'performance', 'seo', 'compliance'] as const;
+export type RuleTemplateCategory = (typeof RULE_TEMPLATE_CATEGORIES)[number];
+/** A bilingual text, or a plain string when the server only ships one language. */
+export type LocalizedText = string | { zh?: string; 'zh-CN'?: string; en?: string };
+export interface RuleTemplate {
+  id: string;
+  category: RuleTemplateCategory | string;
+  phase: string;
+  title?: LocalizedText;
+  name?: LocalizedText;
+  description?: LocalizedText;
+  /** Works on the Free plan (no regex, no paid-only fields). */
+  freePlan?: boolean;
+  free?: boolean;
+  plans?: string[];
+  minPlan?: string;
+  tags?: string[];
+  /** The rule to insert; older payloads put expression / action at the top level instead. */
+  rule?: RulesetRule;
+  expression?: string;
+  action?: string;
+  action_parameters?: Record<string, unknown>;
+  actionParameters?: Record<string, unknown>;
+}
+export type RuleClause = string | {
+  field?: string;
+  operator?: string;
+  value?: unknown;
+  negated?: boolean;
+  zh?: string;
+  en?: string;
+  text?: LocalizedText;
+};
+export interface RuleExplanation {
+  zh: string;
+  en: string;
+  clauses: RuleClause[];
+}
+export interface DryRunRequest {
+  url: string;
+  method?: string;
+  ip?: string;
+  country?: string;
+  userAgent?: string;
+  headers?: Record<string, string>;
+  cookie?: string;
+}
+export interface DryRunEvaluation {
+  ruleId?: string | null;
+  index?: number;
+  description?: string;
+  expression?: string;
+  action?: string;
+  enabled?: boolean;
+  matched: boolean;
+  skipped?: boolean;
+  /** Why it was skipped / did not match (e.g. disabled, unsupported field, earlier terminating action). */
+  reason?: string;
+  explanation?: LocalizedText | RuleExplanation;
+}
+export interface DryRunResult {
+  evaluations: DryRunEvaluation[];
+  finalAction: string | null;
+  stoppedAtRuleId: string | null;
+}
+export interface ProbeResult {
+  status: number;
+  statusText: string;
+  latencyMs: number;
+  cfCacheStatus: string | null;
+  cfRay: string | null;
+  server: string | null;
+  location: string | null;
+  headers: Record<string, string> | Array<[string, string]>;
+}
+
+export const rulesToolsApi = {
+  templates: (signal?: AbortSignal) => api<{ templates: RuleTemplate[] }>('/rules/templates', { signal }),
+  explain: (expression: string, signal?: AbortSignal) =>
+    api<RuleExplanation>('/rules/explain', { method: 'POST', body: { expression }, signal }),
+  dryRun: (zoneId: string, input: { phase?: string; rules?: RulesetRule[]; request: DryRunRequest }) =>
+    api<DryRunResult>(zonePath(zoneId, '/rulesets/dry-run'), { method: 'POST', body: input }),
+  probe: (zoneId: string, input: { url: string; method?: string }) =>
+    api<ProbeResult>(zonePath(zoneId, '/rulesets/probe'), { method: 'POST', body: input }),
+};
+
+// ---------------------------------------------------------------------------------------
+// DNSSEC & IP Access Rules (PR #13)
+// ---------------------------------------------------------------------------------------
+
+export type DnssecStatus = 'active' | 'pending' | 'disabled' | 'pending-disabled' | 'error' | string;
+export interface DnssecState {
+  status: DnssecStatus;
+  ds?: string | null;
+  digest?: string | null;
+  digest_type?: string | null;
+  digest_algorithm?: string | null;
+  algorithm?: string | null;
+  key_tag?: number | null;
+  key_type?: string | null;
+  flags?: number | null;
+  public_key?: string | null;
+  modified_on?: string | null;
+}
+
+/** Accepts `{ dnssec }`, `{ result }` or the bare Cloudflare object. */
+function unwrapDnssec(value: unknown): DnssecState {
+  const record = (value ?? {}) as Record<string, unknown>;
+  const inner = (record.dnssec ?? record.result ?? record) as DnssecState;
+  return { ...inner, status: inner.status ?? 'disabled' };
+}
+
+export const dnssecApi = {
+  get: (zoneId: string, signal?: AbortSignal) =>
+    api<unknown>(zonePath(zoneId, '/dnssec'), { signal }).then(unwrapDnssec),
+  update: (zoneId: string, status: 'active' | 'disabled') =>
+    api<unknown>(zonePath(zoneId, '/dnssec'), { method: 'PATCH', body: { status, confirm: status === 'disabled' || undefined } })
+      .then(unwrapDnssec),
+};
+
+export const ACCESS_RULE_MODES = ['block', 'challenge', 'managed_challenge', 'js_challenge', 'whitelist'] as const;
+export type AccessRuleMode = (typeof ACCESS_RULE_MODES)[number];
+export const ACCESS_RULE_TARGETS = ['ip', 'ip_range', 'asn', 'country', 'ip6'] as const;
+export type AccessRuleTarget = (typeof ACCESS_RULE_TARGETS)[number];
+export interface AccessRule {
+  id: string;
+  mode: AccessRuleMode | string;
+  configuration: { target: AccessRuleTarget | string; value: string };
+  notes?: string;
+  created_on?: string;
+  modified_on?: string;
+  scope?: { type?: string };
+}
+export interface AccessRuleInput {
+  mode: AccessRuleMode;
+  configuration: { target: AccessRuleTarget; value: string };
+  notes?: string;
+}
+
+export const accessRulesApi = {
+  list: (zoneId: string, signal?: AbortSignal) =>
+    api<{ rules?: AccessRule[]; accessRules?: AccessRule[]; result?: AccessRule[] }>(zonePath(zoneId, '/firewall/access-rules'), { signal })
+      .then((data) => data.rules ?? data.accessRules ?? data.result ?? []),
+  create: (zoneId: string, input: AccessRuleInput) =>
+    api<unknown>(zonePath(zoneId, '/firewall/access-rules'), { method: 'POST', body: input }),
+  remove: (zoneId: string, ruleId: string) =>
+    api<unknown>(endpoint(zonePath(zoneId, '/firewall/access-rules'), ruleId), { method: 'DELETE' }),
+};
+
+// ---------------------------------------------------------------------------------------
 // Analytics — /api/zones/:zoneId/analytics
 // ---------------------------------------------------------------------------------------
 
@@ -797,6 +950,8 @@ export interface OpenApiMeta {
   operationCount: number;
   schemaUrl: string;
   tags: Array<{ tag: string; count: number }>;
+  /** Product categories (PR #13): dns / ssl / cache / security / rules / developer / network / account. */
+  categories?: Array<{ id: string; count: number }>;
 }
 export interface OperationSummary {
   operationId: string;
@@ -851,7 +1006,7 @@ export type OpenApiExecuteResult =
 
 export const openapiApi = {
   meta: (signal?: AbortSignal) => api<OpenApiMeta>('/openapi/meta', { signal }),
-  search: (params: { q?: string; tag?: string; method?: string; limit?: number; offset?: number }, signal?: AbortSignal) =>
+  search: (params: { q?: string; tag?: string; category?: string; method?: string; limit?: number; offset?: number }, signal?: AbortSignal) =>
     api<OpenApiSearch>('/openapi/search' + qs(params), { signal }),
   operation: (operationId: string, signal?: AbortSignal) =>
     api<{ operation: OperationDetail }>(endpoint('/openapi/operations', operationId), { signal }),

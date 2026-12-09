@@ -4,7 +4,7 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Meter } from '@cloudflare/kumo/components/meter';
 import { Table } from '@cloudflare/kumo/components/table';
-import { ArrowsClockwiseIcon, PencilSimpleIcon, WarningIcon } from '@phosphor-icons/react';
+import { ArrowsClockwiseIcon, BooksIcon, PencilSimpleIcon, SlidersIcon, WarningIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,9 @@ import { DataTable, ErrorNotice, Loading, Modal } from '../../components/ui';
 import { Panel, PlanBadge, SuccessNote } from '../../components/workbench-ui';
 import { ApiError, hasCapability, queryClient, rulesetsApi, type RulesetPhase, type RulesetRule } from '../../lib/api';
 import { usePrincipal } from '../auth';
+import { LOCAL_RULE_TEMPLATES, templateTitle } from './rule-templates';
+import { AccessRulesPanel, ConditionBuilder, RuleSummary, RuleTester, TemplatesModal } from './rules-tools';
+import { langOf } from '../../lib/wirefilter';
 
 const rulesetsKey = (zoneId: string) => ['zone', zoneId, 'rulesets'] as const;
 
@@ -21,30 +24,22 @@ export function usesRegex(expression: string) {
   return /\bmatches\b|\s~\s|\bregex_replace\s*\(/.test(stripped);
 }
 
-const TEMPLATES: Record<string, Array<{ key: string; rule: RulesetRule }>> = {
-  http_request_firewall_custom: [
-    { key: 'tplBlockCountry', rule: { description: 'Block selected countries', expression: '(ip.src.country in {"XX"})', action: 'block' } },
-    { key: 'tplProtectAdmin', rule: { description: 'Challenge /admin', expression: '(starts_with(http.request.uri.path, "/admin"))', action: 'managed_challenge' } },
-    { key: 'tplBlockUa', rule: { description: 'Block bad user agents', expression: '(lower(http.user_agent) contains "badbot")', action: 'block' } },
-  ],
-  http_request_cache_settings: [
-    { key: 'tplBypassCache', rule: { description: 'Bypass cache for API', expression: '(starts_with(http.request.uri.path, "/api/"))', action: 'set_cache_settings', action_parameters: { cache: false } } },
-    { key: 'tplCacheEverything', rule: { description: 'Cache static assets', expression: '(http.request.uri.path.extension in {"css" "js" "png" "jpg" "svg" "woff2"})', action: 'set_cache_settings', action_parameters: { cache: true } } },
-  ],
-  http_request_dynamic_redirect: [
-    { key: 'tplRedirectWww', rule: { description: 'Redirect www to apex', expression: '(http.host eq "www.example.com")', action: 'redirect', action_parameters: { from_value: { status_code: 301, target_url: { expression: 'concat("https://example.com", http.request.uri.path)' }, preserve_query_string: true } } } },
-  ],
-};
-
-function RuleEditor({ zoneId, phase, regexAllowed, onClose, onSaved }: {
+function RuleEditor({ zoneId, phase, regexAllowed, append = [], onClose, onSaved }: {
   zoneId: string;
   phase: RulesetPhase;
   regexAllowed: boolean;
+  /** Rules to append to the current list when the editor opens (template insert). */
+  append?: RulesetRule[];
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const { t } = useTranslation();
-  const [text, setText] = useState(() => JSON.stringify(phase.rules.map(({ id: _id, version: _v, last_updated: _l, ref: _r, ...rule }) => rule), null, 2));
+  const { t, i18n } = useTranslation();
+  const lang = langOf(i18n.resolvedLanguage);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [text, setText] = useState(() => JSON.stringify([
+    ...phase.rules.map(({ id: _id, version: _v, last_updated: _l, ref: _r, ...rule }) => rule),
+    ...append,
+  ], null, 2));
   const [description, setDescription] = useState('');
   let parsed: RulesetRule[] | null = null;
   let parseError = '';
@@ -55,6 +50,7 @@ function RuleEditor({ zoneId, phase, regexAllowed, onClose, onSaved }: {
   } catch (error) {
     parseError = (error as Error).message;
   }
+  const quickTemplates = LOCAL_RULE_TEMPLATES.filter((template) => template.phase === phase.phase && template.rule).slice(0, 3);
   const regexRules = (parsed ?? []).filter((rule) => typeof rule.expression === 'string' && usesRegex(rule.expression));
   const overQuota = parsed !== null && parsed.length > phase.limit;
   const save = useMutation({
@@ -67,11 +63,16 @@ function RuleEditor({ zoneId, phase, regexAllowed, onClose, onSaved }: {
 
   return <Modal title={t('editRules', { phase: t('phase_' + phase.phase, { defaultValue: phase.label }) })} wide busy={save.isPending} onClose={onClose}>
     <div className="grid gap-3">
-      {TEMPLATES[phase.phase] && <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-kumo-subtle">{t('templates')}:</span>
-        {TEMPLATES[phase.phase]!.map((template) => <Button key={template.key} size="xs" disabled={!parsed}
-          onClick={() => parsed && setText(JSON.stringify([...parsed, template.rule], null, 2))}>+ {t(template.key)}</Button>)}
-      </div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" icon={SlidersIcon} aria-expanded={builderOpen} onClick={() => setBuilderOpen(!builderOpen)}>
+          {t(builderOpen ? 'hideConditionBuilder' : 'conditionBuilder')}
+        </Button>
+        {quickTemplates.length > 0 && <span className="ml-1 text-xs text-kumo-subtle">{t('templates')}:</span>}
+        {quickTemplates.map((template) => <Button key={template.id} size="sm" variant="ghost" disabled={!parsed}
+          onClick={() => parsed && setText(JSON.stringify([...parsed, template.rule!], null, 2))}>+ {templateTitle(template, lang)}</Button>)}
+      </div>
+      {builderOpen && <ConditionBuilder phase={phase.phase} regexAllowed={regexAllowed}
+        onAppend={(rule) => parsed && setText(JSON.stringify([...parsed, rule], null, 2))} />}
       <textarea className="code-input min-h-80" aria-label={t('rulesJson')} spellCheck={false} value={text}
         onChange={(event) => { setText(event.target.value); save.reset(); }} />
       <Input size="sm" className="w-full" aria-label={t('rulesetDescription')} placeholder={t('rulesetDescription')} maxLength={500}
@@ -98,7 +99,8 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const user = usePrincipal();
   const canWrite = hasCapability(user, 'rulesets:write');
   const [selected, setSelected] = useState<string>('');
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<false | { append: RulesetRule[] }>(false);
+  const [browsing, setBrowsing] = useState(false);
   const [notice, setNotice] = useState('');
   const rulesets = useQuery({ queryKey: rulesetsKey(zoneId), queryFn: ({ signal }) => rulesetsApi.list(zoneId, undefined, signal) });
 
@@ -138,7 +140,8 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
         description={<code className="text-xs">{current.phase}</code>}
         actions={<>
           <Button size="sm" icon={ArrowsClockwiseIcon} loading={rulesets.isFetching} onClick={() => void rulesets.refetch()}>{t('refresh')}</Button>
-          {canWrite && !current.error && <Button size="sm" variant="primary" icon={PencilSimpleIcon} onClick={() => setEditing(true)}>{t('editRulesShort')}</Button>}
+          {canWrite && <Button size="sm" icon={BooksIcon} onClick={() => setBrowsing(true)}>{t('ruleTemplates')}</Button>}
+          {canWrite && !current.error && <Button size="sm" variant="primary" icon={PencilSimpleIcon} onClick={() => setEditing({ append: [] })}>{t('editRulesShort')}</Button>}
         </>}
       >
         <div className="grid gap-3 p-3 sm:px-4">
@@ -160,8 +163,10 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
             return <Table.Row key={String(rule.id ?? index)}>
               <Table.Cell className="text-kumo-subtle tabular-nums">{index + 1}</Table.Cell>
               <Table.Cell className="max-w-56 break-words">{String(rule.description ?? '') || <span className="text-kumo-subtle">—</span>}</Table.Cell>
-              <Table.Cell className="max-w-[28rem]">
+              <Table.Cell className="max-w-[30rem]">
                 <code className="text-xs break-all">{expression}</code>
+                <RuleSummary className="mt-1" expression={expression} action={typeof rule.action === 'string' ? rule.action : undefined}
+                  parameters={rule.action_parameters} />
                 {!regexAllowed && usesRegex(expression) && <div className="mt-1 text-xs font-medium text-kumo-warning">{t('regexRuleWarning')}</div>}
               </Table.Cell>
               <Table.Cell><Badge variant="outline">{String(rule.action ?? '—')}</Badge></Table.Cell>
@@ -172,8 +177,22 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
           })}
         </DataTable>}
       </Panel>
+      <RuleTester zoneId={zoneId} zoneName={zone.name} phase={current.phase} phaseLabel={label(current)} />
     </div>}
-    {editing && current && <RuleEditor zoneId={zoneId} phase={current} regexAllowed={regexAllowed}
+    <AccessRulesPanel zoneId={zoneId} />
+    {browsing && current && <TemplatesModal
+      currentPhase={current.phase}
+      availablePhases={phases.filter((phase) => !phase.error).map((phase) => phase.phase)}
+      onClose={() => setBrowsing(false)}
+      onInsert={(template, rule) => {
+        setBrowsing(false);
+        setSelected(template.phase);
+        setNotice('');
+        setEditing({ append: [rule] });
+      }}
+    />}
+    {editing && current && <RuleEditor key={current.phase} zoneId={zoneId} phase={current} regexAllowed={regexAllowed}
+      append={editing.append}
       onClose={() => setEditing(false)}
       onSaved={(message) => {
         setEditing(false);

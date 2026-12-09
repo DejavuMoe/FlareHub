@@ -1,7 +1,7 @@
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Availability, BulkItemStatus, BulkJobStatus, DiffEntry, PlanId, RiskLevel } from '../lib/api';
 
@@ -177,7 +177,9 @@ export function DryRunView({ value }: { value: unknown }) {
 }
 
 /**
- * Segmented control in the flat Kumo style (single recessed track, raised active pill — no nested borders).
+ * Segmented control in the flat Kumo style: one recessed track, options spaced by `gap-1`, and a raised
+ * highlight pill that slides to the checked option (measured with offsetLeft/offsetTop + ResizeObserver,
+ * so it follows wrapping, font loading and language switches).
  * Radio semantics: arrow keys move the selection, only the checked option is in the tab order.
  */
 export function Segmented<T extends string>({ value, options, onChange, label, disabled, fullWidth, className = '' }: {
@@ -191,7 +193,36 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
   className?: string;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const track = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [animate, setAnimate] = useState(false);
   const checkedIndex = Math.max(0, options.findIndex((option) => option.value === value));
+  const hasChecked = options.some((option) => option.value === value);
+
+  useLayoutEffect(() => {
+    const container = track.current;
+    if (!container) return;
+    const measure = () => {
+      const node = refs.current[checkedIndex];
+      if (!node || !hasChecked) { setPill(null); return; }
+      const next = { x: node.offsetLeft, y: node.offsetTop, w: node.offsetWidth, h: node.offsetHeight };
+      setPill((prev) => prev && prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h ? prev : next);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    for (const node of refs.current) if (node) observer.observe(node);
+    return () => observer.disconnect();
+  }, [checkedIndex, hasChecked, options.length]);
+
+  // Enable the slide only after the first placement, so the pill never flies in from the corner on mount.
+  useEffect(() => {
+    if (!pill || animate) return;
+    const frame = window.requestAnimationFrame(() => setAnimate(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [pill, animate]);
+
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (!step || disabled || !options.length) return;
@@ -200,8 +231,10 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
     onChange(options[next]!.value);
     refs.current[next]?.focus();
   }
-  return <div role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={keys}
-    className={(fullWidth ? 'flex w-full ' : 'inline-flex max-w-full flex-wrap ') + 'items-center gap-0.5 rounded-lg bg-kumo-recessed p-0.5 ' + className}>
+  return <div ref={track} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={keys}
+    className={'segmented ' + (fullWidth ? 'flex w-full ' : 'inline-flex max-w-full flex-wrap ') + 'items-center gap-1 rounded-lg bg-kumo-recessed p-0.5 ' + className}>
+    {pill && <span aria-hidden className="segmented-pill"
+      style={{ width: pill.w, height: pill.h, transform: `translate(${pill.x}px, ${pill.y}px)`, transitionProperty: animate ? undefined : 'none' }} />}
     {options.map((option, index) => {
       const checked = index === checkedIndex && option.value === value;
       return <button
@@ -209,12 +242,12 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
         type="button" role="radio" aria-checked={checked} disabled={disabled}
         tabIndex={index === checkedIndex ? 0 : -1}
         onClick={() => onChange(option.value)}
-        className={(fullWidth ? 'min-w-0 flex-1 truncate ' : '') + 'cursor-pointer rounded-md px-2.5 py-1 text-[0.8125rem] leading-5 whitespace-nowrap transition-colors '
+        className={(fullWidth ? 'min-w-0 flex-1 truncate ' : '') + 'cursor-pointer rounded-md px-3 py-1 text-[0.8125rem] leading-5 whitespace-nowrap transition-colors duration-200 ease-out '
           + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/80 '
           + 'disabled:cursor-not-allowed disabled:opacity-50 '
           + (checked
-            ? 'bg-kumo-base font-medium text-kumo-default shadow-xs'
-            : 'text-kumo-subtle hover:text-kumo-default')}
+            ? 'font-medium text-kumo-default ' + (pill ? '' : 'bg-kumo-base shadow-xs')
+            : 'text-kumo-subtle hover:bg-kumo-base/40 hover:text-kumo-default')}
       >{option.label}</button>;
     })}
   </div>;
