@@ -1,5 +1,6 @@
 services:
   flarehub:
+    container_name: flarehub
     image: ghcr.io/dejavumoe/flarehub:v0.3.0
     # build: . # For a local build, comment out image and enable build.
     restart: unless-stopped
