@@ -386,7 +386,11 @@ afterAll(() => {
     // ignore
   }
   try {
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // Windows may hold SQLite WAL handles briefly (EBUSY); the temp dir is harmless.
+    }
   } catch {
     // Windows may keep WAL handles briefly.
   }
