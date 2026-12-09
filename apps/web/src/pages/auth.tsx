@@ -8,7 +8,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Navigate } from '@tanstack/react-router';
 import { type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Brand, ErrorNotice, Loading, TotpInput, formText } from '../components/ui';
+import { BrandWordmark, PoweredByFooter } from '../components/brand-logo';
+import { ErrorNotice, Loading, TotpInput, formText } from '../components/ui';
 import { api, authQuery, queryClient } from '../lib/api';
 
 export function useAuth() {
@@ -76,10 +77,10 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
   const busy = passwordLogin.isPending || passkeyLogin.isPending;
   const supportsPasskeys = browserSupportsWebAuthn();
   return (
-    <main className="grid min-h-dvh place-items-center bg-kumo-elevated px-5 py-20">
+    <main className="relative grid min-h-dvh place-items-center bg-kumo-elevated px-5 py-20">
       <div className="absolute top-5 right-5"><LanguageButton /></div>
       <div className="panel w-full max-w-md p-7 sm:p-9">
-        <Brand />
+        <BrandWordmark size={32} />
         <h1 className="mt-7 text-2xl font-semibold tracking-tight">{t(setup ? 'setup' : 'login')}</h1>
         <p className="mt-2 mb-6 text-sm text-kumo-subtle">{t(setup ? 'setupDescription' : 'loginDescription')}</p>
         {status.isPending ? <Loading /> : status.isError ? (
@@ -123,6 +124,7 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
           </>}
         </form>}
       </div>
+      <PoweredByFooter className="absolute inset-x-0 bottom-0" />
     </main>
   );
 }

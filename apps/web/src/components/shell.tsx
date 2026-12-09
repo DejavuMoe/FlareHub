@@ -2,9 +2,8 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { CommandPalette } from '@cloudflare/kumo/components/command-palette';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import {
-  ArrowSquareOutIcon, BellIcon, BuildingsIcon, CaretDownIcon, CheckIcon, ChartLineIcon, ClockCounterClockwiseIcon, CloudIcon, CodeIcon,
-  CubeIcon, FileCodeIcon, GitDiffIcon, GlobeHemisphereWestIcon, ShareNetworkIcon, KeyIcon, ListBulletsIcon, ListIcon, LockIcon, MagnifyingGlassIcon, PlugsConnectedIcon, RowsIcon,
-  SealCheckIcon, ShieldCheckIcon, SignOutIcon, SlidersHorizontalIcon, StackIcon, SunIcon, UsersThreeIcon, WrenchIcon,
+  ArrowsInLineVerticalIcon, ArrowsOutLineVerticalIcon, BellIcon, BuildingsIcon, CaretDownIcon, CheckIcon, CloudIcon, FingerprintIcon,
+  ListIcon, MagnifyingGlassIcon, MoonIcon, SealCheckIcon, SignOutIcon, SunIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -14,10 +13,13 @@ import {
   api, approvalsQuery, blueprintsApi, clearSession, findZoneByCfId, hasCapability, inboxQuery, openapiApi, zonesQuery,
   type AssetMatch, type Principal,
 } from '../lib/api';
-import { WORKBENCH_TABS, integrationPages, platformPages, workspacePages, type WorkbenchTab } from '../lib/navigation';
+import {
+  NAV_ICONS, WORKBENCH_TABS, WORKBENCH_TAB_ICONS, integrationPages, platformPages, workspacePages, type WorkbenchTab,
+} from '../lib/navigation';
 import { themes, useDensity, useTheme } from '../lib/preferences';
 import { LanguageButton } from '../pages/auth';
-import { Brand, ErrorNotice } from './ui';
+import { BrandWordmark, PoweredByFooter } from './brand-logo';
+import { ErrorNotice } from './ui';
 
 type PaletteItem = {
   id: string;
@@ -28,11 +30,16 @@ type PaletteItem = {
   go: () => void;
 };
 
-const TAB_ICONS: Record<WorkbenchTab, ReactNode> = {
-  dns: <CloudIcon weight="regular" />, ssl: <LockIcon weight="regular" />, rulesets: <ShieldCheckIcon weight="regular" />,
-  tweaks: <WrenchIcon weight="regular" />, analytics: <ChartLineIcon weight="regular" />,
-  snapshots: <ClockCounterClockwiseIcon weight="regular" />, terraform: <FileCodeIcon weight="regular" />,
-};
+const TAB_ICONS = Object.fromEntries(WORKBENCH_TABS.map((tab) => {
+  const Icon = WORKBENCH_TAB_ICONS[tab];
+  return [tab, <Icon size={16} weight="regular" aria-hidden />];
+})) as Record<WorkbenchTab, ReactNode>;
+
+/** Palette icon for a navigation destination: same glyph as the sidebar. */
+function navIcon(key: keyof typeof NAV_ICONS) {
+  const Icon = NAV_ICONS[key];
+  return <Icon weight="regular" />;
+}
 
 function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => void; user: Principal }) {
   const { t } = useTranslation();
@@ -72,20 +79,20 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
   const ready = !!current && query === current;
 
   const commands: PaletteItem[] = [
-    { id: 'cmd:zones', title: t('zones'), description: t('cmdZones'), icon: <GlobeHemisphereWestIcon />, href: '/', go: () => void navigate({ to: '/', search: {} }) },
-    { id: 'cmd:reverse', title: t('reverseSearch'), description: t('cmdReverse'), icon: <MagnifyingGlassIcon />, href: '/dns/reverse-search',
+    { id: 'cmd:zones', title: t('zones'), description: t('cmdZones'), icon: navIcon('zones'), href: '/', go: () => void navigate({ to: '/', search: {} }) },
+    { id: 'cmd:reverse', title: t('reverseSearch'), description: t('cmdReverse'), icon: navIcon('reverseSearch'), href: '/dns/reverse-search',
       go: () => void navigate({ to: '/dns/reverse-search', search: current ? { q: current } : {} }) },
-    { id: 'cmd:blueprints', title: t('blueprints'), description: t('cmdBlueprints'), icon: <StackIcon />, href: '/blueprints', go: () => void navigate({ to: '/blueprints', search: {} }) },
-    { id: 'cmd:dev', title: t('devPlatform'), description: t('cmdDevPlatform'), icon: <CubeIcon />, href: '/dev', go: () => void navigate({ to: '/dev', search: {} }) },
-    { id: 'cmd:network', title: t('networkTunnels'), description: t('cmdNetwork'), icon: <ShareNetworkIcon />, href: '/network', go: () => void navigate({ to: '/network', search: {} }) },
-    { id: 'cmd:drift', title: t('driftDetection'), description: t('cmdDrift'), icon: <GitDiffIcon />, href: '/drift', go: () => void navigate({ to: '/drift' }) },
-    ...(canOpenapi ? [{ id: 'cmd:openapi', title: t('openapi'), description: t('cmdOpenapi'), icon: <CodeIcon />, href: '/openapi',
+    { id: 'cmd:blueprints', title: t('blueprints'), description: t('cmdBlueprints'), icon: navIcon('blueprints'), href: '/blueprints', go: () => void navigate({ to: '/blueprints', search: {} }) },
+    { id: 'cmd:dev', title: t('devPlatform'), description: t('cmdDevPlatform'), icon: navIcon('devPlatform'), href: '/dev', go: () => void navigate({ to: '/dev', search: {} }) },
+    { id: 'cmd:network', title: t('networkTunnels'), description: t('cmdNetwork'), icon: navIcon('networkTunnels'), href: '/network', go: () => void navigate({ to: '/network', search: {} }) },
+    { id: 'cmd:drift', title: t('driftDetection'), description: t('cmdDrift'), icon: navIcon('driftDetection'), href: '/drift', go: () => void navigate({ to: '/drift' }) },
+    ...(canOpenapi ? [{ id: 'cmd:openapi', title: t('openapi'), description: t('cmdOpenapi'), icon: navIcon('openapi'), href: '/openapi',
       go: () => void navigate({ to: '/openapi', search: current ? { q: current } : {} }) }] : []),
-    { id: 'cmd:approvals', title: t('approvalQueue'), description: t('cmdApprovals'), icon: <SealCheckIcon />, href: '/integrations/mcp?tab=approvals',
+    { id: 'cmd:approvals', title: t('approvalQueue'), description: t('cmdApprovals'), icon: <SealCheckIcon weight="regular" />, href: '/integrations/mcp?tab=approvals',
       go: () => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } }) },
-    { id: 'cmd:mcp', title: t('mcpTokens'), description: t('cmdMcp'), icon: <PlugsConnectedIcon />, href: '/integrations/mcp', go: () => void navigate({ to: '/integrations/mcp', search: {} }) },
-    { id: 'cmd:notifications', title: t('notifications'), description: t('cmdNotifications'), icon: <BellIcon />, href: '/notifications', go: () => void navigate({ to: '/notifications' }) },
-    { id: 'cmd:audit', title: t('audit'), description: t('cmdAudit'), icon: <ListBulletsIcon />, href: '/audit', go: () => void navigate({ to: '/audit' }) },
+    { id: 'cmd:mcp', title: t('mcpTokens'), description: t('cmdMcp'), icon: navIcon('mcp'), href: '/integrations/mcp', go: () => void navigate({ to: '/integrations/mcp', search: {} }) },
+    { id: 'cmd:notifications', title: t('notifications'), description: t('cmdNotifications'), icon: navIcon('notifications'), href: '/notifications', go: () => void navigate({ to: '/notifications' }) },
+    { id: 'cmd:audit', title: t('audit'), description: t('cmdAudit'), icon: navIcon('audit'), href: '/audit', go: () => void navigate({ to: '/audit' }) },
   ];
   const needle = current.toLowerCase();
   const matchingCommands = current
@@ -97,7 +104,7 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
       const zoneId = item.cfZoneId;
       const base: PaletteItem = {
         id: item.type + ':' + item.id, title: item.title, description: item.subtitle,
-        icon: item.type === 'zone' ? <GlobeHemisphereWestIcon /> : <CloudIcon />,
+        icon: item.type === 'zone' ? navIcon('zones') : <CloudIcon weight="regular" />,
         href: `/zones/${encodeURIComponent(zoneId)}?tab=dns`,
         go: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } }),
       };
@@ -110,19 +117,19 @@ function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => 
     }
     const account = item.cfAccountId ?? '';
     return [{
-      id: item.type + ':' + item.id, title: item.title, description: item.subtitle, icon: <BuildingsIcon />,
+      id: item.type + ':' + item.id, title: item.title, description: item.subtitle, icon: <BuildingsIcon weight="regular" />,
       href: '/?' + new URLSearchParams({ account }), go: () => void navigate({ to: '/', search: { account } }),
     }];
   });
   const operationItems: PaletteItem[] = (ready ? operations.data?.results ?? [] : []).map((op) => ({
-    id: 'op:' + op.operationId, title: `${op.method} ${op.path}`, description: op.summary || op.operationId, icon: <CodeIcon />,
+    id: 'op:' + op.operationId, title: `${op.method} ${op.path}`, description: op.summary || op.operationId, icon: navIcon('openapi'),
     href: '/openapi?' + new URLSearchParams({ op: op.operationId }),
     go: () => void navigate({ to: '/openapi', search: { op: op.operationId, q: current } }),
   }));
   const blueprintItems: PaletteItem[] = current ? (blueprints.data?.blueprints ?? [])
     .filter((blueprint) => blueprint.name.toLowerCase().includes(needle)).slice(0, 4)
     .map((blueprint) => ({
-      id: 'bp:' + blueprint.id, title: blueprint.name, description: t('blueprints'), icon: <StackIcon />,
+      id: 'bp:' + blueprint.id, title: blueprint.name, description: t('blueprints'), icon: navIcon('blueprints'),
       href: '/blueprints?' + new URLSearchParams({ id: blueprint.id }),
       go: () => void navigate({ to: '/blueprints', search: { id: blueprint.id } }),
     })) : [];
@@ -190,6 +197,7 @@ export function Shell({ user }: { user: Principal }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const apple = /Mac|iPhone|iPad/.test(navigator.platform);
+  const dark = theme === 'dark' || (theme === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
   const logout = useMutation({
     mutationFn: () => api('/auth/logout', { method: 'POST' }),
     onSuccess: clearSession,
@@ -207,10 +215,10 @@ export function Shell({ user }: { user: Principal }) {
   }, []);
 
   const adminLinks = [
-    { to: '/credentials', label: 'credentials', icon: KeyIcon, show: hasCapability(user, 'credential:manage') },
-    { to: '/rbac', label: 'rbac', icon: UsersThreeIcon, show: hasCapability(user, 'system:admin') },
-    { to: '/audit', label: 'audit', icon: ListBulletsIcon, show: true },
-    { to: '/settings/security', label: 'security', icon: ShieldCheckIcon, show: true },
+    { to: '/credentials', label: 'credentials', icon: NAV_ICONS.credentials, show: hasCapability(user, 'credential:manage') },
+    { to: '/rbac', label: 'rbac', icon: NAV_ICONS.rbac, show: hasCapability(user, 'system:admin') },
+    { to: '/audit', label: 'audit', icon: NAV_ICONS.audit, show: true },
+    { to: '/settings/security', label: 'security', icon: NAV_ICONS.security, show: true },
   ] as const;
   const integrationLinks = integrationPages.filter((page) => page.to !== '/openapi' || hasCapability(user, 'openapi:read'));
   const links = [...adminLinks, ...workspacePages, ...platformPages, ...integrationLinks];
@@ -234,14 +242,14 @@ export function Shell({ user }: { user: Principal }) {
         className={(navOpen ? 'block' : 'hidden') + ' fixed inset-y-0 left-0 z-30 w-60 overflow-y-auto border-r border-kumo-hairline bg-kumo-base md:block'}
       >
         <div className="flex h-16 items-center justify-between gap-2 border-b border-kumo-hairline px-5">
-          <Link to="/" search={{}} aria-label="FlareHub" onClick={closeNav}><Brand /></Link>
+          <Link to="/" search={{}} aria-label="FlareHub" className="rounded-lg" onClick={closeNav}><BrandWordmark size={28} /></Link>
           <Button className="md:hidden" variant="ghost" onClick={closeNav}>{t('close')}</Button>
         </div>
         <nav aria-label={t('navigation')} className="grid gap-4 px-2.5 py-3">
           <div>
             <p className="nav-section pt-1">{t('workspace')}</p>
             <Link to="/" search={{}} activeOptions={{ exact: true, includeSearch: false }} className="nav-link" onClick={closeNav}>
-              <GlobeHemisphereWestIcon size={16} weight="regular" aria-hidden />{t('zones')}
+              <NAV_ICONS.zones size={16} weight="regular" aria-hidden />{t('zones')}
             </Link>
             {workspacePages.map(({ to, label, icon: Icon }) => (
               <Link key={to} to={to} className="nav-link" onClick={closeNav}>
@@ -258,13 +266,19 @@ export function Shell({ user }: { user: Principal }) {
             ))}
           </div>
           {zoneId && <div>
-            <p className="nav-section truncate" title={zoneName}>{t('siteWorkbench')} · {zoneName}</p>
-            {WORKBENCH_TABS.map((tab) => (
-              <Link key={tab} to="/zones/$zoneId" params={{ zoneId }} search={{ tab }}
-                activeOptions={{ includeSearch: true }} className="nav-link" onClick={closeNav}>
-                {TAB_ICONS[tab]}{t('tab_' + tab)}
-              </Link>
-            ))}
+            <p className="nav-section">{t('siteWorkbench')}</p>
+            <Link to="/zones/$zoneId" params={{ zoneId }} search={{ tab: 'dns' }} activeOptions={{ includeSearch: false }}
+              className="nav-link nav-parent" title={zoneName} onClick={closeNav}>
+              <NAV_ICONS.zones size={16} weight="regular" aria-hidden /><span className="truncate">{zoneName}</span>
+            </Link>
+            <div role="group" aria-label={t('siteWorkbench') + ' · ' + zoneName} className="nav-sub ml-3 space-y-0.5 border-l border-kumo-line pl-3">
+              {WORKBENCH_TABS.map((tab) => (
+                <Link key={tab} to="/zones/$zoneId" params={{ zoneId }} search={{ tab }}
+                  activeOptions={{ includeSearch: true }} className="nav-link" onClick={closeNav}>
+                  {TAB_ICONS[tab]}{t('tab_' + tab)}
+                </Link>
+              ))}
+            </div>
           </div>}
           <div>
             <p className="nav-section">{t('integrations')}</p>
@@ -285,7 +299,7 @@ export function Shell({ user }: { user: Principal }) {
           </div>
         </nav>
       </aside>
-      <div className="md:pl-60">
+      <div className="flex min-h-dvh flex-col md:pl-60">
         <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-2 border-b border-kumo-hairline bg-kumo-base px-3 py-2 sm:px-5">
           <Button
             className="md:hidden" variant="ghost" shape="square" icon={ListIcon}
@@ -322,14 +336,14 @@ export function Shell({ user }: { user: Principal }) {
               {unread > 0 && <span className="topbar-badge">{unread > 99 ? '99+' : unread}</span>}
             </Button>
             <Button
-              variant="ghost" shape="square" icon={density === 'compact' ? RowsIcon : SlidersHorizontalIcon}
+              variant="ghost" shape="square" icon={density === 'compact' ? ArrowsOutLineVerticalIcon : ArrowsInLineVerticalIcon}
               aria-label={t('compact')} aria-pressed={density === 'compact'} title={t('compact')}
               onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
             />
             <LanguageButton />
             <DropdownMenu>
               <DropdownMenu.Trigger render={(props) => (
-                <Button {...props} variant="ghost" shape="square" icon={SunIcon} aria-label={t('theme')} />
+                <Button {...props} variant="ghost" shape="square" icon={dark ? MoonIcon : SunIcon} aria-label={t('theme')} />
               )} />
               <DropdownMenu.Content>
                 <DropdownMenu.RadioGroup value={theme} onValueChange={(value) => {
@@ -361,7 +375,7 @@ export function Shell({ user }: { user: Principal }) {
                   </DropdownMenu.Label>
                 </DropdownMenu.Group>
                 <DropdownMenu.Separator />
-                <DropdownMenu.Item icon={ArrowSquareOutIcon} onClick={() => void navigate({ to: '/settings/security' })}>
+                <DropdownMenu.Item icon={FingerprintIcon} onClick={() => void navigate({ to: '/settings/security' })}>
                   {t('security')}
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
@@ -370,10 +384,11 @@ export function Shell({ user }: { user: Principal }) {
             </DropdownMenu>
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto grid max-w-[93rem] gap-5 p-4 sm:p-6 lg:p-8">
+        <main id="main" tabIndex={-1} className="mx-auto grid w-full max-w-[93rem] flex-1 content-start gap-5 p-4 sm:p-6 lg:p-8">
           <ErrorNotice error={logout.error} />
           <Outlet />
         </main>
+        <PoweredByFooter className="border-t border-kumo-hairline" />
       </div>
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} user={user} />
     </div>

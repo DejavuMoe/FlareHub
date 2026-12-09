@@ -5,22 +5,11 @@ import { Dialog } from '@cloudflare/kumo/components/dialog';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Select as KumoSelect } from '@cloudflare/kumo/components/select';
 import { Table } from '@cloudflare/kumo/components/table';
-import { CloudIcon, SpinnerGapIcon } from '@phosphor-icons/react';
+import { SpinnerGapIcon } from '@phosphor-icons/react';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../lib/api';
 import { useDensity } from '../lib/preferences';
-
-export function Brand() {
-  return (
-    <div className="inline-flex items-center gap-2.5 whitespace-nowrap font-semibold tracking-tight">
-      <span className="grid size-8 place-items-center rounded-lg bg-orange-500 text-white">
-        <CloudIcon size={21} weight="fill" aria-hidden />
-      </span>
-      <span className="text-[1.05rem]">FlareHub</span>
-    </div>
-  );
-}
 
 export function PageHeading({ title, description, actions }: {
   title: string;
@@ -256,10 +245,12 @@ export function FormActions({ submit, onClose, busy }: {
   </div>;
 }
 
-export function Confirm({ title, description, action, onClose, onConfirm, busy, error }: {
+export function Confirm({ title, description, action, onClose, onConfirm, busy, error, variant = 'destructive' }: {
   title: string;
   description: string;
   action: string;
+  /** `primary` for confirmations that are not destructive (e.g. enabling a feature). */
+  variant?: 'destructive' | 'primary';
   onClose: () => void;
   onConfirm: () => void;
   busy: boolean;
@@ -273,7 +264,7 @@ export function Confirm({ title, description, action, onClose, onConfirm, busy, 
       <ErrorNotice error={error} />
       <div className="flex justify-end gap-2">
         <Button onClick={onClose} disabled={busy}>{t('cancel')}</Button>
-        <Button variant="destructive" onClick={onConfirm} loading={busy}>{action}</Button>
+        <Button variant={variant} onClick={onConfirm} loading={busy}>{action}</Button>
       </div>
     </Dialog>
   </Dialog.Root>;
