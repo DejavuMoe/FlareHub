@@ -88,8 +88,9 @@ const str = (value: unknown) => (typeof value === 'string' && value ? value : un
 const zoneWorkbench = createRoute({
   getParentRoute: () => authLayout,
   path: '/zones/$zoneId',
-  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string } => ({
-    tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item),
+  /** `q` filters the DNS table; `add` carries a record typed into the command palette (see lib/intents). */
+  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string } => ({
+    tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item), q: str(search.q), add: str(search.add),
   }),
   component: lazyRouteComponent(() => import('./pages/zone-workbench'), 'ZoneWorkbenchPage'),
 });
@@ -226,6 +227,11 @@ const routeTree = root.addChildren([
   ]),
 ]);
 
+/** `/` is the parent of `/zones/…`; any other path is the parent of what lies below it. */
+function isParent(parent: string, child: string) {
+  return parent === '/' ? child.startsWith('/zones/') : child.startsWith(parent + '/');
+}
+
 export const router = createRouter({
   routeTree,
   defaultPendingComponent: Loading,
@@ -233,6 +239,23 @@ export const router = createRouter({
   // Show the pending UI only for slow transitions, and keep it long enough not to flash.
   defaultPendingMs: 400,
   defaultPendingMinMs: 300,
+  // Coming back to a list lands where the user left it.
+  scrollRestoration: true,
+  /*
+   * Spatial continuity (see "view transitions" in index.css): opening an item moves forward, going back
+   * moves back, switching sections cross-fades. Filters and tabs change in place without a transition.
+   */
+  defaultViewTransition: {
+    types: ({ fromLocation, toLocation, pathChanged }) => {
+      if (!fromLocation) return false;
+      const from = fromLocation.pathname;
+      const to = toLocation.pathname;
+      if (pathChanged) return [isParent(from, to) ? 'forward' : isParent(to, from) ? 'back' : 'switch'];
+      const had = Boolean((fromLocation.search as { item?: string }).item);
+      const has = Boolean((toLocation.search as { item?: string }).item);
+      return had === has ? false : [has ? 'forward' : 'back'];
+    },
+  },
 });
 
 declare module '@tanstack/react-router' {

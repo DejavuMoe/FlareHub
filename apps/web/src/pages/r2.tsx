@@ -6,7 +6,7 @@ import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
-import { ArrowLeftIcon, ArchiveIcon, ArrowsClockwiseIcon, FolderOpenIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import { ArrowLeftIcon, ArchiveIcon, ArrowsClockwiseIcon, FolderOpenIcon, MagnifyingGlassIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
@@ -158,10 +158,11 @@ function BucketList({ accountId, jurisdiction, onJurisdiction, onOpen, onCreate 
         : <FixedTable label={t('sto_r2Buckets')} minWidth="44rem" columns={[
           { header: t('name') }, { header: t('sto_r2Location'), width: '15rem' }, { header: t('sto_r2StorageClass'), width: '10rem' },
           { header: t('sto_created'), width: '11.5rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
-        ]} empty={list.length ? undefined : <EmptyState compact icon={ArchiveIcon}
+        ]} empty={list.length ? undefined : <EmptyState primary={!nameContains} icon={nameContains ? MagnifyingGlassIcon : ArchiveIcon}
           title={t(nameContains ? 'sto_r2NoBucketsMatch' : 'sto_r2NoBuckets')}
           description={nameContains ? t('sto_r2NoBucketsMatchHint', { q: nameContains }) : t('sto_r2NoBucketsHint')}
-          action={canWrite && !nameContains ? <Button size="sm" icon={PlusIcon} onClick={onCreate}>{t('sto_r2CreateBucket')}</Button> : undefined} />}>
+          action={nameContains ? <Button onClick={() => setSearch('')}>{t('ux_clearFilters')}</Button>
+            : canWrite ? <Button variant="primary" icon={PlusIcon} onClick={onCreate}>{t('sto_r2CreateBucket')}</Button> : undefined} />}>
           {list.map((bucket) => <tr key={bucket.name}>
             <td>
               <button type="button" className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-kumo-link hover:underline"

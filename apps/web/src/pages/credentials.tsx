@@ -23,6 +23,7 @@ import { CopyButton, Segmented } from '../components/workbench-ui';
 import {
   api, ApiError, credentialsQuery, endpoint, queryClient, refreshAssets, type Credential,
 } from '../lib/api';
+import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
 
 type EgressAddresses = { ipv4: string | null; ipv6: string | null };
@@ -253,14 +254,14 @@ export function CredentialsPage() {
     <PageHeader
       title={t('credentials')}
       description={t('credentialsDescription')}
-      primaryAction={<Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('addCredential')}</Button>}
+      primaryAction={<Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setAdding(true)}>{t('addCredential')}</Button>}
     />
     <Egress />
     {incompleteSync && <Banner variant="alert" description={t('initialSyncFailed')} />}
     <section className="panel overflow-hidden">
       {list.isPending ? <SkeletonRows rows={3} columns={5} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
         : !credentials.length ? <EmptyState primary icon={KeyIcon} title={t('cr_emptyTitle')} description={t('credentialEmpty')}
-          action={<Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('addCredential')}</Button>} />
+          action={<Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setAdding(true)}>{t('addCredential')}</Button>} />
           : <DataTable
             title={t('credentials')}
             minWidth="64rem"

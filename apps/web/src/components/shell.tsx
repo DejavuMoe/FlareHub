@@ -1,37 +1,22 @@
-import { CommandPalette } from '@cloudflare/kumo/components/command-palette';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import {
-  BellIcon, BuildingsIcon, CaretDownIcon, CheckIcon, CloudIcon, FingerprintIcon, ListIcon, MagnifyingGlassIcon, SealCheckIcon,
-  SignOutIcon, XIcon,
+  BellIcon, CaretDownIcon, CheckIcon, FingerprintIcon, KeyboardIcon, ListIcon, MagnifyingGlassIcon, SealCheckIcon, SignOutIcon,
+  WifiSlashIcon, XIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  api, approvalsQuery, blueprintsApi, clearSession, findZoneByCfId, hasCapability, inboxQuery, openapiApi, zonesQuery,
-  type AssetMatch, type Principal,
-} from '../lib/api';
-import {
-  NAV_GROUPS, NAV_ICONS, WORKBENCH_TABS, WORKBENCH_TAB_ICONS, findNav, type NavItem, type WorkbenchTab,
-} from '../lib/navigation';
+import { api, approvalsQuery, clearSession, findZoneByCfId, hasCapability, inboxQuery, zonesQuery, type Principal } from '../lib/api';
+import { goKeyFor } from '../lib/hotkeys';
+import { NAV_GROUPS, NAV_ICONS, findNav, type NavItem } from '../lib/navigation';
 import { themes, useDensity, useTheme } from '../lib/preferences';
+import { notify } from '../lib/toast';
+import { flushPendingUndo } from '../lib/undo';
 import { BrandWordmark, PoweredByFooter } from './brand-logo';
+import { CommandCenter } from './command-palette';
+import { GoHud, Hints, ShortcutSheet, useGlobalKeys } from './keyboard';
 import { ErrorNotice } from './ui';
-
-type PaletteItem = {
-  id: string;
-  title: string;
-  description: string;
-  icon: ReactNode;
-  href: string;
-  go: () => void;
-};
-
-const TAB_ICONS = Object.fromEntries(WORKBENCH_TABS.map((tab) => {
-  const Icon = WORKBENCH_TAB_ICONS[tab];
-  return [tab, <Icon size={16} weight="regular" aria-hidden />];
-})) as Record<WorkbenchTab, ReactNode>;
 
 function visibleNav(user: Principal) {
   return NAV_GROUPS
@@ -39,161 +24,35 @@ function visibleNav(user: Principal) {
     .filter((group) => group.items.length > 0);
 }
 
-function SearchPalette({ open, onClose, user }: { open: boolean; onClose: () => void; user: Principal }) {
+/** True while the browser reports no connection; announces when it comes back. */
+function useOffline() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
-  const current = input.trim();
-  const canOpenapi = hasCapability(user, 'openapi:read');
-
+  const [offline, setOffline] = useState(() => !navigator.onLine);
   useEffect(() => {
-    if (!open || !current) return;
-    const timer = window.setTimeout(() => setQuery(current), 180);
-    return () => window.clearTimeout(timer);
-  }, [current, open]);
-
-  const enabled = open && query.length > 0 && query === current;
-  const results = useQuery({
-    queryKey: ['assets', 'search', query],
-    queryFn: ({ signal }) => api<{ results: AssetMatch[] }>(
-      '/assets/search?' + new URLSearchParams({ q: query }), { signal },
-    ),
-    enabled,
-  });
-  const operations = useQuery({
-    queryKey: ['openapi', 'palette', query],
-    queryFn: ({ signal }) => openapiApi.search({ q: query, limit: 6 }, signal),
-    enabled: enabled && canOpenapi && query.length >= 2,
-    retry: false,
-  });
-  const blueprints = useQuery({
-    queryKey: ['blueprints', 'list'],
-    queryFn: ({ signal }) => blueprintsApi.list(signal),
-    enabled: open,
-    staleTime: 60_000,
-    retry: false,
-  });
-  const ready = !!current && query === current;
-
-  const commands: PaletteItem[] = visibleNav(user).flatMap((group) => group.items.map((item): PaletteItem => {
-    const Icon = NAV_ICONS[item.key];
-    const search = item.key === 'reverseSearch' && current ? { q: current }
-      : item.key === 'openapi' && current ? { q: current } : {};
-    return {
-      id: 'nav:' + item.key, title: t(item.label), description: t(group.label ?? 'navg_overview'), icon: <Icon weight="regular" />,
-      href: item.to, go: () => void navigate({ to: item.to, search: search as never }),
+    const down = () => setOffline(true);
+    const up = () => { setOffline(false); notify.success(t('ux_backOnline')); };
+    window.addEventListener('offline', down);
+    window.addEventListener('online', up);
+    return () => {
+      window.removeEventListener('offline', down);
+      window.removeEventListener('online', up);
     };
-  }));
-  commands.push({
-    id: 'cmd:approvals', title: t('approvalQueue'), description: t('cmdApprovals'), icon: <SealCheckIcon weight="regular" />,
-    href: '/integrations/mcp?tab=approvals', go: () => void navigate({ to: '/integrations/mcp', search: { tab: 'approvals' } }),
-  });
-  const needle = current.toLowerCase();
-  const matchingCommands = current
-    ? commands.filter((command) => (command.title + ' ' + command.description).toLowerCase().includes(needle))
-    : commands;
-
-  const assetItems: PaletteItem[] = (ready ? results.data?.results ?? [] : []).flatMap((item, index): PaletteItem[] => {
-    if (item.cfZoneId) {
-      const zoneId = item.cfZoneId;
-      const ZoneIcon = NAV_ICONS.zones;
-      const base: PaletteItem = {
-        id: item.type + ':' + item.id, title: item.title, description: item.subtitle,
-        icon: item.type === 'zone' ? <ZoneIcon weight="regular" /> : <CloudIcon weight="regular" />,
-        href: `/zones/${encodeURIComponent(zoneId)}?tab=dns`,
-        go: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } }),
-      };
-      if (item.type !== 'zone' || index > 1) return [base];
-      return [base, ...WORKBENCH_TABS.filter((tab) => tab !== 'dns').map((tab): PaletteItem => ({
-        id: `zone-tab:${zoneId}:${tab}`, title: `${item.title} › ${t('tab_' + tab)}`, description: t('cmdZoneTab'),
-        icon: TAB_ICONS[tab], href: `/zones/${encodeURIComponent(zoneId)}?tab=${tab}`,
-        go: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab } }),
-      }))];
-    }
-    const account = item.cfAccountId ?? '';
-    return [{
-      id: item.type + ':' + item.id, title: item.title, description: item.subtitle, icon: <BuildingsIcon weight="regular" />,
-      href: '/?' + new URLSearchParams({ account }), go: () => void navigate({ to: '/', search: { account } }),
-    }];
-  });
-  const OpenapiIcon = NAV_ICONS.openapi;
-  const operationItems: PaletteItem[] = (ready ? operations.data?.results ?? [] : []).map((op) => ({
-    id: 'op:' + op.operationId, title: `${op.method} ${op.path}`, description: op.summary || op.operationId, icon: <OpenapiIcon weight="regular" />,
-    href: '/openapi?' + new URLSearchParams({ op: op.operationId }),
-    go: () => void navigate({ to: '/openapi', search: { op: op.operationId, q: current } }),
-  }));
-  const BlueprintIcon = NAV_ICONS.blueprints;
-  const blueprintItems: PaletteItem[] = current ? (blueprints.data?.blueprints ?? [])
-    .filter((blueprint) => blueprint.name.toLowerCase().includes(needle)).slice(0, 4)
-    .map((blueprint) => ({
-      id: 'bp:' + blueprint.id, title: blueprint.name, description: t('nav_blueprints'), icon: <BlueprintIcon weight="regular" />,
-      href: '/blueprints?' + new URLSearchParams({ id: blueprint.id }),
-      go: () => void navigate({ to: '/blueprints', search: { id: blueprint.id } }),
-    })) : [];
-  const items = [...assetItems, ...blueprintItems, ...operationItems, ...matchingCommands];
-  const loading = !!current && (!ready || results.isPending);
-
-  function close() {
-    setInput('');
-    setQuery('');
-    onClose();
-  }
-
-  function select(item: PaletteItem, newTab: boolean) {
-    if (newTab) window.open(item.href, '_blank', 'noopener,noreferrer');
-    else item.go();
-    close();
-  }
-
-  return (
-    <CommandPalette.Root
-      open={open}
-      onOpenChange={(value) => { if (!value) close(); }}
-      items={items}
-      value={input}
-      onValueChange={setInput}
-      itemToStringValue={(item) => item.title}
-      filter={() => true}
-      onSelect={(item, { newTab }) => select(item, newTab)}
-    >
-      <CommandPalette.Input autoFocus maxLength={200} aria-label={t('globalSearch')} placeholder={t('globalSearchPlaceholder')} />
-      <CommandPalette.List>
-        <CommandPalette.Results>
-          {(item: PaletteItem) => <CommandPalette.ResultItem
-            key={item.id}
-            value={item}
-            title={item.title}
-            description={item.description}
-            icon={item.icon}
-            onClick={(event) => select(item, event.metaKey || event.ctrlKey)}
-          />}
-        </CommandPalette.Results>
-        {current && (
-          loading
-            ? <CommandPalette.Loading>{t('loading')}</CommandPalette.Loading>
-            : results.isError
-              ? <ErrorNotice error={results.error} retry={() => void results.refetch()} />
-              : !items.length && <CommandPalette.Empty>{t('noMatches')}</CommandPalette.Empty>
-        )}
-      </CommandPalette.List>
-      <CommandPalette.Footer>
-        <span><kbd>↑</kbd> <kbd>↓</kbd> {t('searchNavigate')}</span>
-        <span><kbd>↵</kbd> {t('searchOpen')}</span>
-        <span><kbd>Esc</kbd> {t('searchClose')}</span>
-      </CommandPalette.Footer>
-    </CommandPalette.Root>
-  );
+  }, [t]);
+  return offline;
 }
+
 
 function NavLink({ item, active, badge, onNavigate }: { item: NavItem; active: boolean; badge?: number; onNavigate: () => void }) {
   const { t } = useTranslation();
   const Icon = NAV_ICONS[item.key];
+  const goKey = goKeyFor(item.key);
   return <Link to={item.to} search={{} as never} activeOptions={{ exact: true, includeSearch: false }}
-    className="fh-nav-item" data-active={active || undefined} onClick={onNavigate}>
+    className="fh-nav-item" data-active={active || undefined} onClick={onNavigate}
+    aria-keyshortcuts={goKey ? `G ${goKey.toUpperCase()}` : undefined}>
     <Icon weight="regular" aria-hidden />
     <span className="fh-nav-text">{t(item.label)}</span>
     {(badge ?? 0) > 0 && <span className="fh-nav-count" aria-label={t('pendingCount', { count: badge })}>{badge! > 99 ? '99+' : badge}</span>}
+    {goKey && <span className="fh-nav-keys" aria-hidden><kbd>G</kbd><kbd>{goKey.toUpperCase()}</kbd></span>}
   </Link>;
 }
 
@@ -249,7 +108,7 @@ function InboxMenu({ approvals, unread }: { approvals: number; unread: number })
   const total = approvals + unread;
   return <DropdownMenu>
     <DropdownMenu.Trigger render={(props) => <button {...props} type="button" className="fh-icon-button"
-      aria-label={t('inboxLabel', { count: total })} title={t('inboxLabel', { count: total })}>
+      aria-label={t('inboxLabel', { count: total })}>
       <BellIcon aria-hidden />
       {total > 0 && <span className="fh-dot">{total > 99 ? '99+' : total}</span>}
     </button>} />
@@ -266,7 +125,7 @@ function InboxMenu({ approvals, unread }: { approvals: number; unread: number })
   </DropdownMenu>;
 }
 
-function UserMenu({ user, onLogout, busy }: { user: Principal; onLogout: () => void; busy: boolean }) {
+function UserMenu({ user, onLogout, onShortcuts, busy }: { user: Principal; onLogout: () => void; onShortcuts: () => void; busy: boolean }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
@@ -314,6 +173,9 @@ function UserMenu({ user, onLogout, busy }: { user: Principal; onLogout: () => v
         </DropdownMenu.RadioItem>)}
       </DropdownMenu.RadioGroup>
       <DropdownMenu.Separator />
+      <DropdownMenu.Item icon={KeyboardIcon} onClick={onShortcuts}>
+        <span className="flex-1">{t('ux_shortcuts')}</span><kbd className="ml-4">?</kbd>
+      </DropdownMenu.Item>
       <DropdownMenu.Item icon={FingerprintIcon} onClick={() => void navigate({ to: '/settings/security' })}>{t('nav_security')}</DropdownMenu.Item>
       <DropdownMenu.Item icon={SignOutIcon} variant="danger" onClick={onLogout}>{t('logout')}</DropdownMenu.Item>
     </DropdownMenu.Content>
@@ -325,23 +187,21 @@ export function Shell({ user }: { user: Principal }) {
   const location = useRouterState({ select: (state) => state.location });
   const pathname = location.pathname;
   const [searchOpen, setSearchOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const apple = /Mac|iPhone|iPad/.test(navigator.platform);
+  const offline = useOffline();
   const logout = useMutation({
-    mutationFn: () => api('/auth/logout', { method: 'POST' }),
+    // Deletes still inside their undo window are sent first: the session they need is about to end.
+    mutationFn: async () => {
+      await flushPendingUndo();
+      return api('/auth/logout', { method: 'POST' });
+    },
     onSuccess: clearSession,
   });
-
-  useEffect(() => {
-    function openSearch(event: KeyboardEvent) {
-      if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
-        setSearchOpen(true);
-      }
-    }
-    window.addEventListener('keydown', openSearch);
-    return () => window.removeEventListener('keydown', openSearch);
-  }, []);
+  const openPalette = useCallback(() => { setHelpOpen(false); setSearchOpen(true); }, []);
+  const openHelp = useCallback(() => { setSearchOpen(false); setHelpOpen(true); }, []);
+  const { goPending } = useGlobalKeys({ user, pathname, openPalette, openHelp, enabled: !searchOpen && !helpOpen });
 
   const approvals = useQuery(approvalsQuery);
   const inbox = useQuery(inboxQuery);
@@ -350,7 +210,8 @@ export function Shell({ user }: { user: Principal }) {
   const pendingApprovals = approvals.data?.approvals.filter((item) => item.status === 'pending').length ?? 0;
   const unread = inbox.data?.notifications.filter((item) => !item.readAt).length ?? 0;
   const zoneId = zoneMatch ? decodeURIComponent(zoneMatch[1]!) : undefined;
-  const zoneName = zoneId ? findZoneByCfId(zones.data?.zones, zoneId)?.name ?? zoneId : undefined;
+  const zone = zoneId ? findZoneByCfId(zones.data?.zones, zoneId) : undefined;
+  const zoneName = zoneId ? zone?.name ?? zoneId : undefined;
   const zoneTab = zoneId ? String((location.search as { tab?: string }).tab ?? 'dns') : undefined;
 
   return (
@@ -364,22 +225,29 @@ export function Shell({ user }: { user: Principal }) {
             aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}><ListIcon aria-hidden /></button>
           <Breadcrumbs pathname={pathname} zoneName={zoneName} zoneTab={zoneTab} />
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
-            <button type="button" className="fh-search-trigger w-40 sm:w-72" onClick={() => setSearchOpen(true)}
+            <button type="button" className="fh-search-trigger w-40 sm:w-72" onClick={openPalette}
               aria-keyshortcuts={apple ? 'Meta+K' : 'Control+K'}>
               <MagnifyingGlassIcon size={15} aria-hidden />
-              <span className="truncate">{t('globalSearch')}</span>
+              <span className="truncate">{t('ux_paletteTrigger')}</span>
               <kbd className="hidden sm:inline-flex">{apple ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
             <InboxMenu approvals={pendingApprovals} unread={unread} />
-            <UserMenu user={user} busy={logout.isPending} onLogout={() => logout.mutate()} />
+            <UserMenu user={user} busy={logout.isPending} onLogout={() => logout.mutate()} onShortcuts={openHelp} />
           </div>
         </header>
+        {offline && <div className="fh-offline" role="status">
+          <WifiSlashIcon size={15} aria-hidden />{t('ux_offline')}
+        </div>}
         <main id="main" tabIndex={-1} className="fh-page">
           <ErrorNotice error={logout.error} />
           <Outlet />
         </main>
       </div>
-      <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} user={user} />
+      <CommandCenter open={searchOpen} onClose={() => setSearchOpen(false)} user={user} contextZone={zone}
+        onShortcuts={openHelp} onLogout={() => logout.mutate()} />
+      {helpOpen && <ShortcutSheet user={user} onClose={() => setHelpOpen(false)} />}
+      {goPending && <GoHud user={user} />}
+      <Hints />
     </div>
   );
 }

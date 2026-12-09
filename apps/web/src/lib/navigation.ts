@@ -105,6 +105,12 @@ export function findNav(pathname: string): { group: NavGroup; item: NavItem } | 
   return undefined;
 }
 
+/**
+ * View-transition name shared by a zone's row in the list and the zone page title, so the name travels
+ * between the two on navigation instead of the page being swapped.
+ */
+export const zoneTransitionName = (zoneId: string) => 'zone-' + zoneId.replace(/[^a-zA-Z0-9_-]/g, '');
+
 /** Generic search params shared by resource pages: selected account, selected item, sub-view and a filter. */
 export interface ResourceSearch {
   account?: string;

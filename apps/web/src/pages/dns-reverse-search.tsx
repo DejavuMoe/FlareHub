@@ -4,22 +4,27 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
-import { ArrowRightIcon, MagnifyingGlassIcon, SwapIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, CaretRightIcon, ListMagnifyingGlassIcon, MagnifyingGlassIcon, SwapIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ClampedCode, PageHeader, SkeletonRows, Stat } from '../components/layout';
-import { Confirm, DataTable, ErrorNotice } from '../components/ui';
+import { ClampedCode, EmptyState, PageHeader, PanelError, SkeletonRows, Stat } from '../components/layout';
+import { DataTable, ErrorNotice } from '../components/ui';
 import { JobStatusBadge, Panel, Segmented } from '../components/workbench-ui';
 import {
-  accountsQuery, dnsApi, hasCapability, queryClient, type BulkReplaceExecution, type BulkReplacePreview, type MatchMode,
+  accountsQuery, dnsApi, hasCapability, queryClient, snapshotsApi, type BulkReplaceExecution, type BulkReplacePreview, type MatchMode,
 } from '../lib/api';
+import { describeError } from '../lib/optimistic';
+import { notify } from '../lib/toast';
+import { notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 
 const route = getRouteApi('/_app/dns/reverse-search');
 const SEARCH_TYPES = ['A', 'AAAA', 'CNAME', 'TXT', 'MX', 'NS', 'SRV', 'CAA'];
 const key = (zoneId: string, recordId: string) => zoneId + '|' + recordId;
+/** Shown on the empty page: one click runs a typical search. Documentation ranges, never real data. */
+const EXAMPLES = ['203.0.113.10', 'v=spf1', 'cdn.'];
 
 type BulkInput = { find: string; replace: string; mode: MatchMode; types?: string[]; zoneIds: string[] };
 /** A dry-run result pinned to the exact input and selection it was computed for. */
@@ -39,10 +44,15 @@ export function DnsReverseSearchPage() {
   const [pinned, setPinned] = useState<PinnedPreview | null>(null);
   const previewRequest = useRef(0);
   const [result, setResult] = useState<BulkReplaceExecution | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  // Rarely needed: the type filter stays folded away until it is used.
+  const [showTypes, setShowTypes] = useState(false);
   const accounts = useQuery(accountsQuery);
   const accountName = (id: string) => accounts.data?.accounts.find((account) => account.cfAccountId === id)?.name ?? id;
   const q = search.q?.trim() ?? '';
+  useEffect(() => {
+    setInput(search.q ?? '');
+    if (search.mode) setMode(search.mode);
+  }, [search.q, search.mode]);
   const results = useQuery({
     queryKey: ['dns', 'reverse', q, search.mode ?? 'contains', types.join(',')],
     queryFn: ({ signal }) => dnsApi.reverseSearch({ q, mode: search.mode ?? 'contains', types: types.length ? types : undefined, limit: 1000 }, signal),
@@ -81,20 +91,40 @@ export function DnsReverseSearchPage() {
       });
     },
     onSuccess: (data) => {
-      setConfirming(false);
       setResult(data);
       setPinned(null);
       setSelected(new Set());
+      setReplace('');
+      // Every zone was snapshotted before the write, so the whole replace can be taken back in one click.
+      const snapshots = [...new Set(data.items.filter((item) => item.status === 'ok' && item.snapshotId).map((item) => item.snapshotId!))];
+      if (data.report.ok > 0) {
+        const message = t('ux_replaceDone', { count: data.report.ok });
+        if (snapshots.length) notifyWithUndo(message, () => rollback.mutate(snapshots));
+        else notify.success(message);
+      }
       return queryClient.invalidateQueries({ queryKey: ['dns', 'reverse'] });
     },
   });
+  const rollback = useMutation({
+    mutationFn: (snapshots: string[]) => Promise.all(snapshots.map((id) => snapshotsApi.rollback(id))),
+    onSuccess: () => {
+      setResult(null);
+      notify.info(t('ux_replaceUndone'));
+    },
+    onError: (error) => notify.error(t('ux_changeReverted'), describeError(error)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['dns', 'reverse'] }),
+  });
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function run(value: string, nextMode: MatchMode = mode) {
     setSelected(new Set());
     setPinned(null);
     setResult(null);
-    void navigate({ to: '/dns/reverse-search', search: { q: input.trim() || undefined, mode }, replace: true });
+    void navigate({ to: '/dns/reverse-search', search: { q: value.trim() || undefined, mode: nextMode }, replace: true });
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    run(input);
   }
 
   const rows = results.data?.results ?? [];
@@ -103,79 +133,107 @@ export function DnsReverseSearchPage() {
   const previewSelected = (preview?.data.changes ?? []).filter((change) => previewKeys.has(key(change.cfZoneId, change.recordId)));
   const executable = previewSelected.filter((change) => change.writable);
 
+  const selecting = selected.size > 0;
+
   return <>
     <PageHeader title={t('reverseSearch')} description={t('reverseSearchDescription')} />
     <Panel>
-      <form className="grid gap-3 p-3 sm:p-4" onSubmit={submit}>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-56 flex-1">
-            <Input label={t('searchValue')} className="w-full" value={input} required maxLength={255}
-              placeholder="192.0.2.10 / old.example.net / v=spf1" onChange={(event) => setInput(event.target.value)} />
-          </div>
-          <Segmented label={t('matchMode')} value={mode} onChange={setMode}
+      <form className="grid gap-2 p-3 sm:p-4" onSubmit={submit}>
+        {/* One row, one height: field, match mode and submit are all default-size controls. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="search" aria-label={t('searchValue')} className="min-w-56 flex-1" value={input} required maxLength={255} autoFocus={!q}
+            placeholder="203.0.113.10 · old.example.net · v=spf1" onChange={(event) => setInput(event.target.value)} />
+          <Segmented size="base" label={t('matchMode')} value={mode} onChange={setMode}
             options={[{ value: 'contains', label: t('match_contains') }, { value: 'exact', label: t('match_exact') }]} />
           <Button type="submit" variant="primary" icon={MagnifyingGlassIcon} loading={results.isFetching}>{t('search')}</Button>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="text-xs text-kumo-subtle">{t('recordTypes')}:</span>
-          {SEARCH_TYPES.map((type) => <Checkbox key={type} label={type} checked={types.includes(type)}
+        <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" className="fh-disclosure -ml-2" aria-expanded={showTypes || types.length > 0}
+            onClick={() => setShowTypes(!showTypes)} disabled={types.length > 0}>
+            <CaretRightIcon size={12} aria-hidden />
+            {t('recordTypes')}
+            <span className="text-kumo-subtle">· {types.length ? types.join(', ') : t('ux_recordTypesAll')}</span>
+          </button>
+          {(showTypes || types.length > 0) && SEARCH_TYPES.map((type) => <Checkbox key={type} label={type} checked={types.includes(type)}
             onCheckedChange={(checked) => setTypes(checked ? [...types, type] : types.filter((item) => item !== type))} />)}
+          {types.length > 0 && <button type="button" className="text-xs text-kumo-link hover:underline"
+            onClick={() => { setTypes([]); setShowTypes(false); }}>{t('ux_clearFilters')}</button>}
         </div>
       </form>
     </Panel>
-    {q && (results.isPending ? <section className="panel overflow-hidden"><SkeletonRows rows={6} columns={6} /></section> : results.isError ? <ErrorNotice error={results.error} retry={() => void results.refetch()} /> : <>
-      <div className="grid grid-cols-3 gap-3">
-        {([['matches', results.data.total], ['zones', results.data.zones.length], ['accounts', results.data.accounts.length]] as const).map(([label, value]) =>
-          <Stat key={label} label={t(label)} value={value.toLocaleString()} />)}
-      </div>
-      <p className="text-xs text-kumo-subtle">{t('reverseSearchCacheNote')}</p>
-      <Panel title={t('searchResults')} actions={selected.size > 0 && <span className="text-sm text-kumo-subtle">{t('selectedCount', { count: selected.size })}</span>}>
-        <DataTable
-          title={t('searchResults')}
-          minWidth="60rem"
-          columns={['w-11', 'w-[14%]', 'w-[16%]', 'w-24', 'w-[22%]', '', 'w-20']}
-          headers={[
-            <Checkbox key="all" aria-label={t('selectAll')} checked={allSelected} indeterminate={selected.size > 0 && !allSelected}
-              onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => key(row.cfZoneId, row.record.id))) : new Set())} />,
-            t('account'), t('zone'), t('recordType'), t('recordName'), t('recordContent'), t('proxied'),
-          ]}
-          empty={rows.length ? undefined : t('noMatches')}
-        >
-          {rows.map((row) => {
-            const id = key(row.cfZoneId, row.record.id);
-            return <Table.Row key={id}>
-              <Table.Cell><Checkbox aria-label={t('selectRecord', { name: row.record.name })} checked={selected.has(id)}
-                onCheckedChange={(checked) => setSelected((current) => {
-                  const next = new Set(current);
-                  if (checked) next.add(id);
-                  else next.delete(id);
-                  return next;
-                })} /></Table.Cell>
-              <Table.Cell><span className="block truncate text-xs text-kumo-strong" title={accountName(row.cfAccountId)}>{accountName(row.cfAccountId)}</span></Table.Cell>
-              <Table.Cell><Link to="/zones/$zoneId" params={{ zoneId: row.cfZoneId }} search={{ tab: 'dns' }} className="block truncate text-kumo-link" title={row.zoneName}>{row.zoneName}</Link></Table.Cell>
-              <Table.Cell><Badge variant="outline" className="font-mono">{row.record.type}</Badge></Table.Cell>
-              <Table.Cell><span className="block truncate" title={row.record.name}>{row.record.name}</span></Table.Cell>
-              <Table.Cell><ClampedCode text={row.record.content} lines={2} className="text-xs" /></Table.Cell>
-              <Table.Cell>{row.record.proxied ? t('yes') : t('no')}</Table.Cell>
-            </Table.Row>;
-          })}
-        </DataTable>
-      </Panel>
-      <Panel title={t('bulkReplace')} description={t('bulkReplaceDescription')}>
-        <div className="grid gap-3 p-3 sm:p-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-56 flex-1">
-              <Input label={t('replacementValue')} className="w-full" value={replace} maxLength={4096}
-                onChange={(event) => setReplace(event.target.value)} />
-            </div>
-            <Button icon={SwapIcon} disabled={!replace.trim() || !selected.size} loading={dryRun.isPending}
-              onClick={() => dryRun.mutate()}>{t('dryRunDiff')}</Button>
+    {!q && <section className="panel">
+      <EmptyState icon={ListMagnifyingGlassIcon} title={t('ux_reverseEmptyTitle')} description={t('ux_reverseEmptyHint')}
+        action={EXAMPLES.map((example) => <button key={example} type="button" className="fh-chip font-mono" onClick={() => run(example, 'contains')}>{example}</button>)} />
+    </section>}
+    {q && (results.isPending ? <section className="panel overflow-hidden"><SkeletonRows rows={6} columns={6} /></section>
+      : results.isError ? <section className="panel"><PanelError error={results.error} retry={() => void results.refetch()} /></section>
+        : !rows.length ? <section className="panel">
+          <EmptyState icon={MagnifyingGlassIcon} title={t('ux_reverseNoMatchTitle', { query: q })} description={t('ux_reverseNoMatchHint')}
+            action={<>
+              {(search.mode ?? 'contains') === 'exact' && <Button variant="primary" onClick={() => { setMode('contains'); run(q, 'contains'); }}>{t('ux_tryContains')}</Button>}
+              {types.length > 0 && <Button onClick={() => { setTypes([]); setShowTypes(false); }}>{t('ux_clearFilters')}</Button>}
+            </>} />
+        </section> : <>
+          <div className="grid grid-cols-3 gap-3">
+            {([['matches', results.data.total], ['zones', results.data.zones.length], ['accounts', results.data.accounts.length]] as const).map(([label, value]) =>
+              <Stat key={label} label={t(label)} value={value.toLocaleString()} />)}
           </div>
-          {!selected.size && <p className="text-xs text-kumo-subtle">{t('selectRecordsFirst')}</p>}
-          <ErrorNotice error={dryRun.error ?? (confirming ? null : execute.error)} />
+          <Panel title={t('searchResults')} description={t('reverseSearchCacheNote')}>
+            {/*
+              Constant-height bar: a hint until something is selected, then the replace controls. Selecting
+              rows therefore reveals the next step without moving the table.
+            */}
+            <div className={'fh-toolbar' + (selecting ? ' bg-kumo-info-tint' : '')} role="toolbar" aria-label={t('bulkReplace')}>
+              {selecting ? <>
+                <span className="text-sm font-medium tabular-nums">{t('selectedCount', { count: selected.size })}</span>
+                <SwapIcon size={15} aria-hidden className="text-kumo-subtle" />
+                <Input size="sm" aria-label={t('replacementValue')} placeholder={t('ux_replaceWith', { value: q })} className="w-full sm:w-72"
+                  value={replace} maxLength={4096} onChange={(event) => setReplace(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && replace.trim()) { event.preventDefault(); dryRun.mutate(); } }} />
+                <Button size="sm" variant="primary" disabled={!replace.trim()} loading={dryRun.isPending}
+                  data-tip={replace.trim() ? undefined : t('ux_replaceNeedsValue')} onClick={() => dryRun.mutate()}>{t('dryRunDiff')}</Button>
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>{t('clearSelection')}</Button>
+              </> : <span className="flex h-8 items-center gap-2 text-sm text-kumo-subtle">
+                <SwapIcon size={15} aria-hidden />{t('ux_replaceHint')}
+              </span>}
+            </div>
+            <DataTable
+              title={t('searchResults')}
+              minWidth="60rem"
+              columns={['w-11', 'w-[14%]', 'w-[16%]', 'w-24', 'w-[22%]', '', 'w-20']}
+              headers={[
+                <Checkbox key="all" aria-label={t('selectAll')} checked={allSelected} indeterminate={selected.size > 0 && !allSelected}
+                  onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => key(row.cfZoneId, row.record.id))) : new Set())} />,
+                t('account'), t('zone'), t('recordType'), t('recordName'), t('recordContent'), t('proxied'),
+              ]}
+            >
+              {rows.map((row) => {
+                const id = key(row.cfZoneId, row.record.id);
+                return <Table.Row key={id} data-selected={selected.has(id) || undefined}>
+                  <Table.Cell><Checkbox aria-label={t('selectRecord', { name: row.record.name })} checked={selected.has(id)}
+                    onCheckedChange={(checked) => setSelected((current) => {
+                      const next = new Set(current);
+                      if (checked) next.add(id);
+                      else next.delete(id);
+                      return next;
+                    })} /></Table.Cell>
+                  <Table.Cell><span className="block truncate text-xs text-kumo-strong" title={accountName(row.cfAccountId)}>{accountName(row.cfAccountId)}</span></Table.Cell>
+                  <Table.Cell><Link to="/zones/$zoneId" params={{ zoneId: row.cfZoneId }} search={{ tab: 'dns', q: row.record.name }} className="block truncate text-kumo-link" title={row.zoneName}>{row.zoneName}</Link></Table.Cell>
+                  <Table.Cell><Badge variant="outline" className="font-mono">{row.record.type}</Badge></Table.Cell>
+                  <Table.Cell><span className="block truncate" title={row.record.name}>{row.record.name}</span></Table.Cell>
+                  <Table.Cell><ClampedCode text={row.record.content} lines={2} className="text-xs" /></Table.Cell>
+                  <Table.Cell>{row.record.proxied ? t('yes') : t('no')}</Table.Cell>
+                </Table.Row>;
+              })}
+            </DataTable>
+          </Panel>
+          {(dryRun.error || execute.error) && <ErrorNotice error={dryRun.error ?? execute.error} />}
           {pinned && !preview && !dryRun.isPending && <Banner variant="secondary" size="sm" description={t('dryRunStale')} />}
-          {preview && <>
-            <div className="max-h-96 overflow-auto rounded-lg border border-kumo-line">
+          {preview && <Panel title={t('dryRunDiff')}
+            description={t('dryRunSummary', { count: executable.length, zones: new Set(executable.map((c) => c.cfZoneId)).size })}
+            actions={canExecute && <Button size="sm" variant="primary" disabled={!executable.length} loading={execute.isPending}
+              onClick={() => execute.mutate(preview)}>{t('executeReplace', { count: executable.length })}</Button>}>
+            <div className="max-h-96 overflow-auto">
               <table className="diff-table w-full text-sm">
                 <thead><tr><th>{t('zone')}</th><th>{t('recordName')}</th><th>{t('before')}</th><th /><th>{t('after')}</th><th>{t('status')}</th></tr></thead>
                 <tbody>
@@ -191,17 +249,11 @@ export function DnsReverseSearchPage() {
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm text-kumo-subtle">{t('dryRunSummary', { count: executable.length, zones: new Set(executable.map((c) => c.cfZoneId)).size })}</span>
-              {canExecute && <Button variant="primary" disabled={!executable.length} onClick={() => { execute.reset(); setConfirming(true); }}>
-                {t('executeReplace', { count: executable.length })}
-              </Button>}
-            </div>
-            {!canExecute && <Banner variant="secondary" size="sm" description={t('bulkExecuteForbidden')} />}
-          </>}
-        </div>
-      </Panel>
-    </>)}
+            <p className="border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
+              {canExecute ? t('ux_replaceSafety') : t('bulkExecuteForbidden')}
+            </p>
+          </Panel>}
+        </>)}
     {result && <Panel title={t('bulkResult')} actions={<JobStatusBadge value={result.status} />}>
       <div className="flex flex-wrap gap-4 p-3 text-sm sm:px-4">
         <span>{t('total')}: <strong>{result.report.total}</strong></span>
@@ -225,14 +277,5 @@ export function DnsReverseSearchPage() {
         </Table.Row>)}
       </DataTable>
     </Panel>}
-    {confirming && preview && <Confirm
-      title={t('executeReplaceTitle')}
-      description={t('executeReplacePrompt', { count: executable.length, find: preview.input.find, replace: preview.input.replace })}
-      action={t('executeReplace', { count: executable.length })}
-      busy={execute.isPending}
-      error={execute.error}
-      onClose={() => setConfirming(false)}
-      onConfirm={() => execute.mutate(preview)}
-    />}
   </>;
 }
