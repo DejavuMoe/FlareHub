@@ -70,8 +70,7 @@ export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId:
     </>}>
     {routes.isError ? <PanelError error={routes.error} retry={() => void routes.refetch()} />
       : <NetTable label={t('net_privateNetworks')} columns={columns} loading={routes.isPending}
-        empty={!list.length ? <EmptyState compact icon={TreeStructureIcon} title={t('net_noRoutes')} description={t('net_noRoutesHint')}
-          action={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addRoute')}</Button>} /> : undefined}>
+        empty={!list.length ? <EmptyState compact icon={TreeStructureIcon} title={t('net_noRoutes')} description={t('net_noRoutesHint')} /> : undefined}>
         {list.map((route) => {
           const name = vnetName(route);
           const isDefault = route.virtualNetworkId ? route.virtualNetworkId === defaultVnet?.id : true;

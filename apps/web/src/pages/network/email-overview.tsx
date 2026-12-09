@@ -116,7 +116,7 @@ export function EmailOverviewTab({ zone, canWrite, onView }: { zone: Zone; canWr
 
     <Panel title={t('net_emailDnsRecords')} description={t('net_emailDnsRecordsDescription')}
       actions={<>
-        <Button size="sm" icon={ArrowsClockwiseIcon} loading={dns.isFetching} onClick={() => void dns.refetch()}>{t('refresh')}</Button>
+        <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('net_recheckDns')} loading={dns.isFetching} onClick={() => void dns.refetch()} />
         {canWrite && <Button size="sm" variant={broken ? 'primary' : 'secondary'} icon={WrenchIcon} disabled={!dns.isSuccess || !broken}
           onClick={() => setConfirm('repair')}>{t(enabled ? 'net_repairRecords' : 'net_addRecords')}</Button>}
         {canWrite && enabled && <RowActions label={t('net_dnsMoreActions')} actions={[
@@ -141,10 +141,15 @@ export function EmailOverviewTab({ zone, canWrite, onView }: { zone: Zone; canWr
           </Table.Row>}
         </NetTable>}
       {dns.isSuccess && (dns.data.extra.length > 0 || dns.data.errors.length > 0) && <div className="grid gap-2 border-t border-kumo-hairline p-4">
-        {dns.data.extra.length > 0 && <Banner variant="alert" size="sm" title={t('net_extraMxTitle')}
-          description={t('net_extraMxHint', { records: dns.data.extra.map((record) => `${record.content}${record.priority != null ? ` (${record.priority})` : ''}`).join(', ') })} />}
-        {dns.data.errors.length > 0 && <Banner variant="error" size="sm" title={t('net_emailDnsErrors')}
-          description={<ul className="list-disc pl-4">{dns.data.errors.map((error, index) => <li key={index}>{error.message ?? error.code}</li>)}</ul>} />}
+        {/* Title above the text: a compact banner sets them on one line, which reads as one run-on sentence. */}
+        {dns.data.extra.length > 0 && <Banner variant="alert" size="sm" description={<>
+          <strong className="block font-medium">{t('net_extraMxTitle')}</strong>
+          {t('net_extraMxHint', { records: dns.data.extra.map((record) => `${record.content}${record.priority != null ? ` (${record.priority})` : ''}`).join(', ') })}
+        </>} />}
+        {dns.data.errors.length > 0 && <Banner variant="error" size="sm" description={<>
+          <strong className="block font-medium">{t('net_emailDnsErrors')}</strong>
+          {[...new Set(dns.data.errors.map((error) => error.message ?? error.code))].join(' · ')}
+        </>} />}
       </div>}
     </Panel>
 

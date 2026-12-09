@@ -497,7 +497,7 @@ function KvConsole({ accountId, creating, onCreating }: { accountId: string; cre
   return <>
     {namespaces.isPending ? <SplitView list={<SkeletonBlock className="h-72 rounded-xl" />}><SkeletonBlock className="h-24 rounded-xl" /><SkeletonBlock className="h-96 rounded-xl" /></SplitView>
       : namespaces.isError ? <ErrorNotice error={namespaces.error} retry={() => void namespaces.refetch()} />
-        : !list.length ? <div className="panel"><EmptyState icon={TreeStructureIcon} title={t('sto_kvNoNamespaces')} description={t('sto_kvNoNamespacesHint')} action={createButton} /></div>
+        : !list.length ? <div className="panel"><EmptyState primary icon={TreeStructureIcon} title={t('sto_kvNoNamespaces')} description={t('sto_kvNoNamespacesHint')} action={createButton} /></div>
           : <SplitView list={<div className="panel overflow-hidden">
             <div className="border-b border-kumo-hairline p-2.5">
               <SearchField className="w-full" value={filter} onChange={setFilter} placeholder={t('sto_kvSearchNamespaces')} />

@@ -1,5 +1,4 @@
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
-import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
@@ -9,7 +8,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, Select } from '../../components/ui';
+import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
 import { Panel, Segmented } from '../../components/workbench-ui';
 import {
   ACCESS_RULE_MODES, ACCESS_RULE_TARGETS, accessRulesApi, hasCapability, queryClient,

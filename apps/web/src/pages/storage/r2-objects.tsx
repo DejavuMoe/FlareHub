@@ -322,9 +322,12 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
   return <Panel title={<PrefixBreadcrumbs root={bucket.name} prefix={prefix} onNavigate={onPrefix} />}
     actions={canWrite && <Button size="sm" variant="primary" icon={UploadSimpleIcon} onClick={() => setDialog({ kind: 'upload', files: [] })}>{t('sto_r2Upload')}</Button>}>
     <Toolbar end={<>
-      {canWrite && <Button size="sm" variant="destructive" icon={TrashIcon} disabled={!count} onClick={() => { removeMany.reset(); setDialog({ kind: 'bulk' }); }}>
-        {t('sto_deleteSelected')}<span className="inline-block min-w-[2ch] text-right tabular-nums">{count || ''}</span>
-      </Button>}
+      {/* Bulk actions appear with a selection instead of sitting disabled in the toolbar. */}
+      {canWrite && count > 0 && <>
+        <span className="text-sm text-kumo-subtle tabular-nums">{t('selectedCount', { count })}</span>
+        <Button size="sm" variant="secondary-destructive" icon={TrashIcon} onClick={() => { removeMany.reset(); setDialog({ kind: 'bulk' }); }}>{t('delete')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>{t('clearSelection')}</Button>
+      </>}
       <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')}
         loading={objects.isFetching && !objects.isFetchingNextPage} onClick={() => void objects.refetch()} />
     </>}>

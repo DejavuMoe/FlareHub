@@ -129,11 +129,12 @@ const statusLabels: Record<string, [string, 'success' | 'warning' | 'error' | 'n
   denied: ['denied', 'error'],
 };
 
-export function StatusBadge({ value }: { value: string }) {
+/** `kind="zone"` uses the zone wording for `pending` (waiting for nameservers), not the approval one. */
+export function StatusBadge({ value, kind }: { value: string; kind?: 'zone' }) {
   const { t } = useTranslation();
   const status = statusLabels[value];
   return <Badge appearance="dot" variant={status?.[1] ?? 'neutral'}>
-    {status ? t(status[0]) : value}
+    {kind === 'zone' && value === 'pending' ? t('zn_pending') : status ? t(status[0]) : value}
   </Badge>;
 }
 

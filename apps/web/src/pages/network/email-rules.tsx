@@ -183,8 +183,7 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
       </>}>
       {routing.isError ? <PanelError error={routing.error} retry={() => void routing.refetch()} />
         : <NetTable label={t('net_customAddresses')} columns={columns} loading={routing.isPending}
-          empty={!rules.length ? <EmptyState compact icon={AtIcon} title={t('net_noRules')} description={t('net_noRulesHint', { zone: zone.name })}
-            action={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addRule')}</Button>} /> : undefined}>
+          empty={!rules.length ? <EmptyState compact icon={AtIcon} title={t('net_noRules')} description={t('net_noRulesHint', { zone: zone.name })} /> : undefined}>
           {rules.map((rule) => {
             const address = ruleAddress(rule);
             const managed = isWranglerManaged(rule.source);
