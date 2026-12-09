@@ -1,11 +1,11 @@
 import {
-  BellIcon, ChartLineIcon, ClockCounterClockwiseIcon, CpuIcon, FileCodeIcon, FingerprintIcon, GitDiffIcon,
+  BellIcon, ChartLineIcon, ClockCounterClockwiseIcon, CpuIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GitDiffIcon,
   GlobeHemisphereWestIcon, GlobeSimpleIcon, KeyIcon, ListChecksIcon, LockKeyIcon, MagnifyingGlassIcon, RobotIcon,
   ShareNetworkIcon, ShieldCheckIcon, SlidersHorizontalIcon, StackIcon, TerminalWindowIcon, UsersThreeIcon,
   type Icon,
 } from '@phosphor-icons/react';
 
-export const WORKBENCH_TABS = ['dns', 'ssl', 'rulesets', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
+export const WORKBENCH_TABS = ['dns', 'ssl', 'settings', 'rulesets', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
 
 export function parseWorkbenchTab(value: unknown): WorkbenchTab | undefined {
@@ -35,6 +35,7 @@ export const NAV_ICONS = {
 export const WORKBENCH_TAB_ICONS: Record<WorkbenchTab, Icon> = {
   dns: GlobeHemisphereWestIcon,
   ssl: LockKeyIcon,
+  settings: GearSixIcon,
   rulesets: ShieldCheckIcon,
   tweaks: SlidersHorizontalIcon,
   analytics: ChartLineIcon,

@@ -12,7 +12,7 @@ import { snapshotRoutes, zoneSnapshotRoutes } from './routes/snapshots';
 import { dnsRoutes, zoneDnsRoutes } from './routes/dns';
 import { analyticsRoutes, cacheRoutes, rulesetRoutes, sslRoutes } from './routes/zone-ops';
 import { zoneExtrasRoutes } from './routes/zone-extras';
-import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes } from './routes/tweaks';
+import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { openapiRoutes } from './routes/openapi';
 import { devPlatformAccountRoutes, zoneWorkerRoutes } from './routes/dev-platform';
 import { networkAccountRoutes, zoneEmailRoutingRoutes } from './routes/network';
@@ -84,6 +84,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/rulesets', rulesetRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
+    .route('/api/zones/:zoneId/settings', zoneSettingRoutes)
     .route('/api/zones/:zoneId/snapshots', zoneSnapshotRoutes)
     // V2 Developer Platform & Network (zone scoped)
     .route('/api/zones/:zoneId/workers', zoneWorkerRoutes)

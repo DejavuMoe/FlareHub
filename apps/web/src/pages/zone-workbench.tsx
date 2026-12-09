@@ -15,6 +15,7 @@ const route = getRouteApi('/_app/zones/$zoneId');
 const panels: Record<WorkbenchTab, React.LazyExoticComponent<(props: { zoneId: string }) => React.JSX.Element>> = {
   dns: lazy(() => import('./workbench/dns-tab').then((m) => ({ default: m.DnsTab }))),
   ssl: lazy(() => import('./workbench/ssl-cache-tab').then((m) => ({ default: m.SslCacheTab }))),
+  settings: lazy(() => import('./workbench/settings-tab').then((m) => ({ default: m.SettingsTab }))),
   rulesets: lazy(() => import('./workbench/rulesets-tab').then((m) => ({ default: m.RulesetsTab }))),
   tweaks: lazy(() => import('./workbench/tweaks-tab').then((m) => ({ default: m.TweaksTab }))),
   analytics: lazy(() => import('./workbench/analytics-tab').then((m) => ({ default: m.AnalyticsTab }))),

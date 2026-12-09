@@ -847,6 +847,28 @@ describe('Power Tweaks', () => {
     expect((await viewer.post('/api/zones/zone-1/tweaks/http3/apply', {})).status).toBe(403);
     expect((await owner.post('/api/zones/zone-1/tweaks/unknown/apply', {})).status).toBe(404);
   });
+
+  test('zone settings: every catalogue setting is listed and single settings are validated, snapshotted and audited', async () => {
+    const list = await viewer.get('/api/zones/zone-1/settings');
+    expect(list.status).toBe(200);
+    const byId = new Map(list.body.settings.map((s: any) => [s.id, s]));
+    expect(byId.get('brotli')).toMatchObject({ value: 'on', available: true });
+    expect(byId.get('cache_level')).toMatchObject({ value: 'aggressive', available: true });
+    // Settings neither endpoint knows are reported as unavailable, not as errors for the whole page.
+    expect(byId.get('fonts')).toMatchObject({ available: false });
+
+    expect((await viewer.patch('/api/zones/zone-1/settings/brotli', { value: 'off' })).status).toBe(403);
+    expect((await owner.patch('/api/zones/zone-1/settings/brotli', { value: 'sometimes' })).status).toBe(400);
+    expect((await owner.patch('/api/zones/zone-1/settings/not_a_setting', { value: 'on' })).status).toBe(404);
+
+    const changed = await owner.patch('/api/zones/zone-1/settings/browser_cache_ttl', { value: 7200 });
+    expect(changed.status).toBe(200);
+    expect(changed.body).toMatchObject({ changed: true, before: 14400, after: 7200 });
+    expect(changed.body.snapshotId).toBeTruthy();
+    expect(settings.get('zone-1')!.get('browser_cache_ttl')).toBe(7200);
+    const same = await owner.patch('/api/zones/zone-1/settings/browser_cache_ttl', { value: 7200 });
+    expect(same.body.changed).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------------------

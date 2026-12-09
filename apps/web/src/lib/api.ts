@@ -503,6 +503,26 @@ export const sslApi = {
     api<{ results: FieldResult[] }>(zonePath(zoneId, '/ssl'), { method: 'PATCH', body: patch }),
 };
 
+export interface ZoneSettingState {
+  id: string;
+  value: unknown;
+  available: boolean;
+  error?: string;
+}
+export interface ZoneSettingApplyResult {
+  target: string;
+  changed: boolean;
+  before: unknown;
+  after: unknown;
+  snapshotId: string | null;
+}
+export const zoneSettingsApi = {
+  list: (zoneId: string, signal?: AbortSignal) =>
+    api<{ plan: PlanId; settings: ZoneSettingState[] }>(zonePath(zoneId, '/settings'), { signal }),
+  update: (zoneId: string, settingId: string, value: unknown) =>
+    api<ZoneSettingApplyResult>(zonePath(zoneId, '/settings/' + encodeURIComponent(settingId)), { method: 'PATCH', body: { value } }),
+};
+
 export const cacheApi = {
   purge: (zoneId: string, input: PurgeInput) =>
     api<PurgeResult>(zonePath(zoneId, '/cache/purge'), { method: 'POST', body: input }),
