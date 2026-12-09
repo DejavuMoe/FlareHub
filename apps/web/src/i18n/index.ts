@@ -5,6 +5,7 @@ import { enV2, zhCNV2 } from './v2';
 import { enV3, zhCNV3 } from './v3';
 import { enV4, zhCNV4 } from './v4';
 import { enBlueprints, zhCNBlueprints } from './blueprints';
+import { enCompute, zhCNCompute } from './compute';
 import { enRules, zhCNRules } from './rules';
 
 const en = {
@@ -533,13 +534,13 @@ export default i18next.use(initReactI18next).init({
     en: {
       translation: {
         ...en, ...enV1, ...enV2, ...enV3, ...enV4,
-        ...enBlueprints, ...enRules,
+        ...enBlueprints, ...enCompute, ...enRules,
       },
     },
     'zh-CN': {
       translation: {
         ...zhCN, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-        ...zhCNBlueprints, ...zhCNRules,
+        ...zhCNBlueprints, ...zhCNCompute, ...zhCNRules,
       },
     },
   },

@@ -8,31 +8,21 @@ import {
   assertReadOnlySql,
   auditedWrite,
   deleteKvValue,
-  getWorkerSettings,
   KV_WRITE_LIMIT_BYTES,
   listD1Databases,
   listD1Tables,
   listKvKeys,
   listKvNamespaces,
-  listPagesDeployments,
-  listPagesProjects,
   listR2Buckets,
   listR2CustomDomains,
-  listWorkerRoutes,
-  listWorkers,
   queryD1ReadOnly,
   readKvValue,
   writeKvValue,
 } from '../services/dev-platform';
-import { actorFrom, zoneFromRequest } from '../services/zone-context';
+import { actorFrom } from '../services/zone-context';
 
 /** Capability required to write KV values (raw data writes into account storage). */
 export const KV_WRITE_CAPABILITY = 'openapi:execute_write' as const;
-
-const PageQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).max(10_000).default(1),
-  perPage: z.coerce.number().int().min(1).max(100).default(25),
-});
 
 const KvKeysQuerySchema = z.object({
   prefix: z.string().max(512).optional(),
@@ -66,28 +56,6 @@ const R2QuerySchema = z.object({
 /** Account-level Developer Platform routes, mounted at `/api/accounts/:accountId`. */
 export const devPlatformAccountRoutes = new Hono<AppEnv>()
   .use(requireAuth)
-
-  // ---------------------------------------------------------------- Workers
-  .get('/workers', async (c) => {
-    const ctx = await accountFromRequest(c);
-    return c.json(await listWorkers(ctx));
-  })
-  .get('/workers/:scriptName/settings', async (c) => {
-    const ctx = await accountFromRequest(c);
-    return c.json(await getWorkerSettings(ctx, c.req.param('scriptName')));
-  })
-
-  // ---------------------------------------------------------------- Pages
-  .get('/pages', queryParams(PageQuerySchema), async (c) => {
-    const ctx = await accountFromRequest(c);
-    const { page, perPage } = c.req.valid('query');
-    return c.json(await listPagesProjects(ctx, page, perPage));
-  })
-  .get('/pages/:projectName/deployments', queryParams(PageQuerySchema), async (c) => {
-    const ctx = await accountFromRequest(c);
-    const { page, perPage } = c.req.valid('query');
-    return c.json(await listPagesDeployments(ctx, c.req.param('projectName'), page, perPage));
-  })
 
   // ---------------------------------------------------------------- KV
   .get('/kv', async (c) => {
@@ -182,12 +150,4 @@ export const devPlatformAccountRoutes = new Hono<AppEnv>()
   .get('/r2/:bucketName/domains', async (c) => {
     const ctx = await accountFromRequest(c);
     return c.json(await listR2CustomDomains(ctx, c.req.param('bucketName')));
-  });
-
-/** Zone-level Workers routes, mounted at `/api/zones/:zoneId/workers`. */
-export const zoneWorkerRoutes = new Hono<AppEnv>()
-  .use(requireAuth)
-  .get('/routes', async (c) => {
-    const ctx = await zoneFromRequest(c);
-    return c.json(await listWorkerRoutes(ctx.auth, ctx.zone.cfZoneId));
   });

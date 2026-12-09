@@ -2,6 +2,9 @@
 export const enV4 = {
   nav_zones: "Zones",
   nav_blueprints: "Blueprints",
+  nav_workers: "Workers",
+  nav_pages: "Pages",
+  capPlatform: "Manage Workers, Pages, KV, D1 and R2",
   capZoneManage: "Add, pause and delete zones",
   zn_description: "Every domain across your connected Cloudflare accounts.",
   zn_add: "Add a domain",
@@ -56,11 +59,16 @@ export const enV4 = {
   showMore: "Show more",
   showLess: "Show less",
   noAccountsHint: "Add a Cloudflare credential to start managing its accounts.",
+  workersPageDescription: "Deploy, configure and route Workers scripts.",
+  pagesPageDescription: "Manage Pages projects, deployments and custom domains.",
 };
 
 export const zhCNV4 = {
   nav_zones: "域名",
   nav_blueprints: "配置蓝图",
+  nav_workers: "Workers",
+  nav_pages: "Pages",
+  capPlatform: "管理 Workers、Pages、KV、D1 与 R2",
   capZoneManage: "添加、暂停和删除域名",
   zn_description: "已连接的 Cloudflare 账号下的全部域名。",
   zn_add: "添加域名",
@@ -115,4 +123,6 @@ export const zhCNV4 = {
   showMore: "展开",
   showLess: "收起",
   noAccountsHint: "添加 Cloudflare 凭据后即可管理其下的账号。",
+  workersPageDescription: "部署、配置 Workers 脚本并管理路由。",
+  pagesPageDescription: "管理 Pages 项目、部署与自定义域。",
 } satisfies Record<keyof typeof enV4, string>;
