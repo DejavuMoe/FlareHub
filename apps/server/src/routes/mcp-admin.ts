@@ -10,14 +10,14 @@ import { jsonBody, queryParams, type AppEnv } from '../lib/http';
 import { canSeeApproval, decideApproval, expireApprovals, serializeApproval } from '../mcp/guardrails';
 import { createMcpToken, createMcpTokenSchema, listMcpTokens, McpError, revokeMcpToken } from '../mcp/tokens';
 import { startTelegramPolling } from '../notifications/callbacks';
-import { approvalEvent, encryptChannelConfig, sendNotification } from '../notifications/dispatcher';
+import { approvalEvent, driftEvent, encryptChannelConfig, sendNotification } from '../notifications/dispatcher';
 
 const pagination = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 const channelFields = z.object({
-  name: z.string().trim().min(1).max(100), enabled: z.boolean(), events: z.array(z.literal(approvalEvent)).max(1),
+  name: z.string().trim().min(1).max(100), enabled: z.boolean(), events: z.array(z.enum([approvalEvent, driftEvent])).max(2),
   config: z.record(z.unknown()),
 });
 const createChannel = channelFields.extend({

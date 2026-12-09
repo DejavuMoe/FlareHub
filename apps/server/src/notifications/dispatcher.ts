@@ -10,6 +10,7 @@ import { inAppNotifications, notificationChannels, type approvalRequests } from 
 import { users } from '../db/schema';
 
 export const approvalEvent = 'approval.pending';
+export const driftEvent = 'drift.detected';
 const httpsUrl = z.string().url().max(2048).refine((value) => {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
@@ -82,7 +83,7 @@ async function sendWebhook(url: string, payload: unknown, headers?: Record<strin
 }
 
 type Notification = {
-  event: typeof approvalEvent | 'notification.test';
+  event: typeof approvalEvent | typeof driftEvent | 'notification.test';
   title: string;
   body: string;
   approvalId?: string;
