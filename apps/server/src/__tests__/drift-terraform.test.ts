@@ -167,7 +167,11 @@ describe('drift monitors and Terraform export', () => {
     cfRateLimiter.reset();
     database.sqlite.close();
     config.masterKeyPath = masterKeyPath;
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // Windows may hold SQLite WAL handles briefly (EBUSY); the temp dir is harmless.
+    }
   });
 
   test('creates a monitor, saves exact drift, and notifies scoped users and subscribed webhooks', async () => {
