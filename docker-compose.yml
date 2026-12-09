@@ -1,0 +1,18 @@
+services:
+  flarehub:
+    build: .
+    # To pull the published release, replace the build line above with:
+    # image: ghcr.io/dejavumoe/flarehub:v0.1.0
+    restart: unless-stopped
+    ports:
+      - "3456:3456"
+    volumes:
+      - ./data:/app/data
+    environment:
+      FLAREHUB_DATA_DIR: /app/data
+      FLAREHUB_ORIGIN: ${FLAREHUB_ORIGIN:-http://localhost:3456}
+      FLAREHUB_SETUP_TOKEN: ${FLAREHUB_SETUP_TOKEN:-}
+      FLAREHUB_MASTER_KEY: ${FLAREHUB_MASTER_KEY:-}
+      FLAREHUB_RP_ID: ${FLAREHUB_RP_ID:-}
+      FLAREHUB_RP_NAME: ${FLAREHUB_RP_NAME:-Flarehub}
+      FLAREHUB_SESSION_TTL_DAYS: ${FLAREHUB_SESSION_TTL_DAYS:-7}

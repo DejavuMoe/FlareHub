@@ -1,0 +1,35 @@
+# Changelog
+
+## v0.1.0
+
+FlareHub 的首个公开版本，采用 Apache-2.0 许可。
+
+### 账号、身份与资产
+
+- 支持 Cloudflare User API Token、Account API Token 和 Global API Key，包含凭证验证、服务器公网出口 IP 检测、账号与站点同步、按身份限流和 AES-256-GCM 静态加密。
+- SQLite WAL 持久化与 FTS5 资产索引。统一浏览多个账号的站点、套餐和 DNS 记录，支持 `⌘K` / `Ctrl+K` 搜索。
+- Owner 初始化、邮箱密码登录、TOTP、Passkey，以及 Owner、Admin、Operator、Viewer 和自定义角色。角色可按全局、账号或站点授权。
+- React/Kumo 管理界面提供中英双语、亮色／暗色／跟随系统主题和紧凑密度模式。
+
+### 站点工作台
+
+- DNS 记录编辑、批量代理/TTL/删除、跨账号反查和批量替换，以及带差异预览的 BIND/JSON 导入与导出。
+- SSL/TLS、Universal SSL、HTTPS 设置和缓存控制，支持按范围清缓存及 Development Mode。
+- WAF、缓存、配置、跳转、重写、请求/响应头、源站和限速规则的常用 Rulesets 管理，包含套餐配额和表达式预检。
+- Cloudflare GraphQL 的 HTTP/DNS 分析和可选 SQLite 本地归档。
+- Power Tweaks 管理 `enable_js`、ECH、Tiered Cache、凭据泄露检查和常用协议/改写设置。Blueprints 支持跨站点 Dry-Run、限流执行和逐项结果。
+- 支持对象的写前配置快照、差异对比、回滚和审计记录。
+
+### OpenAPI 与 MCP
+
+- OpenAPI Explorer 内置常用端点，可同步 Cloudflare 官方 schema 建立全量索引，按关键词、方法和标签搜索，检查参数与执行权限并生成 `curl`。
+- `/mcp` 提供 Streamable HTTP，包含专用工具和 OpenAPI 搜索、检查、执行工具。独立令牌受 RBAC、作用域和风险等级约束，可设置有效期和撤销。
+- 高危写入需提交理由和预览，经有权限的人员批准后执行。提供面板内通知、审批记录、通用 Webhook、Slack、Discord 及 Telegram 和飞书互动按钮。
+- Telegram 支持 Long Polling 或 HTTPS Webhook，飞书应用支持 HTTPS 卡片回调。IM 审批需要绑定用户身份及授权范围。
+
+### 发布与修复
+
+- Bun Alpine 多阶段生产镜像、Compose `./data` 持久化、健康检查与环境变量示例。GitHub Actions 验证 TypeScript、Bun 测试和前端构建，并在版本标签上发布 amd64/arm64 镜像到 GHCR。
+- 主密钥轮换覆盖 Cloudflare 凭证、TOTP 密钥、通知渠道配置和审批单加密载荷。
+- OpenAPI 生成的 `curl` 会在双引号的 Authorization 请求头里展开 `$CF_API_TOKEN`。
+- 提供部署、代理、备份恢复、密钥轮换、Cloudflare Token 和 MCP/IM 配置指南。
