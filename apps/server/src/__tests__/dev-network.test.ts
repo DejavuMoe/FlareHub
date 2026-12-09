@@ -30,9 +30,8 @@ const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
 const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
 const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
-const { setDevPlatformFetch, assertReadOnlySql, redactBinding, KV_PREVIEW_LIMIT_BYTES } = await import(
-  '../services/dev-platform'
-);
+const { setDevPlatformFetch, redactBinding } = await import('../services/dev-platform');
+const { assertReadOnlySql, KV_PREVIEW_LIMIT_BYTES } = await import('../services/storage');
 const { validateIngress, redactUrlCredentials } = await import('../services/network');
 
 cfRateLimiter.reset();

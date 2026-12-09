@@ -4,6 +4,9 @@ export const enV4 = {
   nav_blueprints: "Blueprints",
   nav_workers: "Workers",
   nav_pages: "Pages",
+  nav_kv: "KV",
+  nav_d1: "D1",
+  nav_r2: "R2",
   capPlatform: "Manage Workers, Pages, KV, D1 and R2",
   capZoneManage: "Add, pause and delete zones",
   zn_description: "Every domain across your connected Cloudflare accounts.",
@@ -61,6 +64,9 @@ export const enV4 = {
   noAccountsHint: "Add a Cloudflare credential to start managing its accounts.",
   workersPageDescription: "Deploy, configure and route Workers scripts.",
   pagesPageDescription: "Manage Pages projects, deployments and custom domains.",
+  kvPageDescription: "Create namespaces and read or edit key-value pairs.",
+  d1PageDescription: "Create databases, browse tables and run SQL.",
+  r2PageDescription: "Manage buckets, objects, domains, CORS and lifecycle rules.",
 };
 
 export const zhCNV4 = {
@@ -68,6 +74,9 @@ export const zhCNV4 = {
   nav_blueprints: "配置蓝图",
   nav_workers: "Workers",
   nav_pages: "Pages",
+  nav_kv: "KV",
+  nav_d1: "D1",
+  nav_r2: "R2",
   capPlatform: "管理 Workers、Pages、KV、D1 与 R2",
   capZoneManage: "添加、暂停和删除域名",
   zn_description: "已连接的 Cloudflare 账号下的全部域名。",
@@ -125,4 +134,7 @@ export const zhCNV4 = {
   noAccountsHint: "添加 Cloudflare 凭据后即可管理其下的账号。",
   workersPageDescription: "部署、配置 Workers 脚本并管理路由。",
   pagesPageDescription: "管理 Pages 项目、部署与自定义域。",
+  kvPageDescription: "创建命名空间，读取或编辑键值对。",
+  d1PageDescription: "创建数据库、浏览数据表并执行 SQL。",
+  r2PageDescription: "管理存储桶、对象、域名、CORS 与生命周期规则。",
 } satisfies Record<keyof typeof enV4, string>;

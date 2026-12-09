@@ -154,6 +154,24 @@ const pagesProjects = createRoute({
   validateSearch: resourceSearch,
   component: lazyRouteComponent(() => import('./pages/pages-projects'), 'PagesPage'),
 });
+const kv = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/kv',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/kv'), 'KvPage'),
+});
+const d1 = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/d1',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/d1'), 'D1Page'),
+});
+const r2 = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/r2',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/r2'), 'R2Page'),
+});
 // V2: Developer Platform, Network & Tunnels, Drift detection
 const devPlatform = createRoute({
   getParentRoute: () => authLayout,
@@ -193,7 +211,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, devPlatform, network, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, devPlatform, network, drift, ...legacy,
   ]),
 ]);
 
