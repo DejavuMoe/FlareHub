@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun --hot src/index.ts",
     "start": "bun src/index.ts",
+    "demo": "bun src/demo/index.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "key:rotate": "bun src/cli/rotate-key.ts"
