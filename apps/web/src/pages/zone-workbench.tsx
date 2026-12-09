@@ -1,13 +1,17 @@
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
-import { ArrowLeftIcon, ArrowSquareOutIcon } from '@phosphor-icons/react';
+import { Button } from '@cloudflare/kumo/components/button';
+import { ArrowSquareOutIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { Suspense, lazy } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ErrorNotice, Loading, StatusBadge } from '../components/ui';
-import { PlanBadge } from '../components/workbench-ui';
-import { findZoneByCfId, zonesQuery } from '../lib/api';
+import { PageHeader, SkeletonBlock } from '../components/layout';
+import { ErrorNotice, StatusBadge } from '../components/ui';
+import { CopyButton, PlanBadge } from '../components/workbench-ui';
+import { PendingZoneBanner, dashboardUrl, useZoneActions } from '../components/zone-actions';
+import { findZoneByCfId, hasCapability, zonesQuery } from '../lib/api';
+import { usePrincipal } from './auth';
 import { WORKBENCH_TABS, type WorkbenchTab } from '../lib/navigation';
 
 const route = getRouteApi('/_app/zones/$zoneId');
@@ -25,36 +29,40 @@ const panels: Record<WorkbenchTab, React.LazyExoticComponent<(props: { zoneId: s
 
 export function ZoneWorkbenchPage() {
   const { t } = useTranslation();
+  const user = usePrincipal();
   const { zoneId } = route.useParams();
   const { tab = 'dns' } = route.useSearch();
   const navigate = useNavigate();
   const zones = useQuery(zonesQuery);
   const zone = findZoneByCfId(zones.data?.zones, zoneId);
+  const canManage = hasCapability(user, 'zone:manage');
+  const { menu, dialogs } = useZoneActions({ canManage, onDeleted: () => void navigate({ to: '/', search: {} }) });
   const Panel = panels[tab];
 
   return <>
-    <header className="grid gap-3">
-      <Link to="/" search={{}} className="inline-flex w-fit items-center gap-1.5 text-sm text-kumo-link">
-        <ArrowLeftIcon size={14} aria-hidden />{t('backToZones')}
-      </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight break-all">{zone?.name ?? zoneId}</h1>
-        {zone && <>
-          <PlanBadge id={zone.planId} name={zone.planName} />
-          <StatusBadge value={zone.paused ? 'paused' : zone.status} />
-        </>}
-        <a className="ml-auto inline-flex items-center gap-1 text-sm text-kumo-link"
-          href={`https://dash.cloudflare.com/${zone?.cfAccountId ?? ''}/${zone?.name ?? ''}`}
-          target="_blank" rel="noreferrer">
-          {t('openInCloudflare')}<ArrowSquareOutIcon size={14} aria-hidden />
-        </a>
-      </div>
-      <p className="text-sm text-kumo-subtle">
-        {zone ? <>{zone.accountName ?? zone.cfAccountId} · <code className="text-xs">{zoneId}</code></> : <code className="text-xs">{zoneId}</code>}
-      </p>
-      {zones.isError && <ErrorNotice error={zones.error} retry={() => void zones.refetch()} />}
-      {zones.isSuccess && !zone && <Banner variant="alert" size="sm" description={t('zoneNotCached')} />}
-    </header>
+    <PageHeader
+      back={{ label: t('backToZones'), to: '/', search: {} }}
+      title={zone?.name ?? zoneId}
+      meta={zone && <>
+        <PlanBadge id={zone.planId} name={zone.planName} />
+        <StatusBadge value={zone.paused ? 'paused' : zone.status} />
+      </>}
+      description={<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+        {zone && <span>{zone.accountName ?? zone.cfAccountId}</span>}
+        {zone && <span aria-hidden className="text-kumo-inactive">·</span>}
+        <code className="font-mono text-xs">{zoneId}</code>
+        <CopyButton text={zoneId} size="xs" />
+      </span>}
+      actions={zone && <>
+        <Button icon={ArrowSquareOutIcon} onClick={() => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer')}>
+          {t('openInCloudflare')}
+        </Button>
+        {menu(zone)}
+      </>}
+    />
+    {zones.isError && <ErrorNotice error={zones.error} retry={() => void zones.refetch()} />}
+    {zones.isSuccess && !zone && <Banner variant="alert" size="sm" description={t('zoneNotCached')} />}
+    {zone && <PendingZoneBanner zone={zone} canManage={canManage} />}
     <Tabs
       variant="underline"
       value={tab}
@@ -64,10 +72,11 @@ export function ZoneWorkbenchPage() {
       }}
       tabs={WORKBENCH_TABS.map((value) => ({ value, label: t('tab_' + value) }))}
     />
-    <div role="tabpanel" aria-label={t('tab_' + tab)} className="grid gap-4">
-      <Suspense fallback={<Loading />}>
+    <div role="tabpanel" aria-label={t('tab_' + tab)} className="grid min-h-[60dvh] content-start gap-4">
+      <Suspense fallback={<SkeletonBlock className="h-96" />}>
         <Panel key={zoneId} zoneId={zoneId} />
       </Suspense>
     </div>
+    {dialogs}
   </>;
 }

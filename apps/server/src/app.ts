@@ -16,6 +16,7 @@ import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { openapiRoutes } from './routes/openapi';
 import { devPlatformAccountRoutes, zoneWorkerRoutes } from './routes/dev-platform';
+import { zoneLifecycleRoutes } from './routes/zone-lifecycle';
 import { networkAccountRoutes, zoneEmailRoutingRoutes } from './routes/network';
 import { CloudflareApiError } from './cloudflare/client';
 import { RateLimitExceededError } from './cloudflare/rate-limiter';
@@ -99,7 +100,8 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/bulk-jobs', bulkJobRoutes)
     .route('/api/openapi', openapiRoutes)
     .route('/api/snapshots', snapshotRoutes)
-    .route('/api', zoneExtrasRoutes);
+    .route('/api', zoneExtrasRoutes)
+    .route('/api', zoneLifecycleRoutes);
 
   mountMcp(app);
   mountDriftTerraformRoutes(app);
