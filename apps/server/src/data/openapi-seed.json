@@ -1,0 +1,1382 @@
+{
+ "generatedFrom": "cloudflare/api-schemas openapi.json (curated offline subset)",
+ "schemaCommitSha": null,
+ "operations": [
+  {
+   "operationId": "zones-get",
+   "method": "GET",
+   "path": "/zones",
+   "tag": "Zone",
+   "summary": "List Zones",
+   "description": "List Zones (Cloudflare API v4: GET /zones)."
+  },
+  {
+   "operationId": "zones-post",
+   "method": "POST",
+   "path": "/zones",
+   "tag": "Zone",
+   "summary": "Create Zone",
+   "description": "Create Zone (Cloudflare API v4: POST /zones)."
+  },
+  {
+   "operationId": "zones-0-get",
+   "method": "GET",
+   "path": "/zones/{zone_id}",
+   "tag": "Zone",
+   "summary": "Zone Details",
+   "description": "Zone Details (Cloudflare API v4: GET /zones/{zone_id})."
+  },
+  {
+   "operationId": "zones-0-patch",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}",
+   "tag": "Zone",
+   "summary": "Edit Zone",
+   "description": "Edit Zone (Cloudflare API v4: PATCH /zones/{zone_id})."
+  },
+  {
+   "operationId": "zones-0-delete",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}",
+   "tag": "Zone",
+   "summary": "Delete Zone",
+   "description": "Delete Zone (Cloudflare API v4: DELETE /zones/{zone_id})."
+  },
+  {
+   "operationId": "put-zones-zone_id-activation_check",
+   "method": "PUT",
+   "path": "/zones/{zone_id}/activation_check",
+   "tag": "Zone",
+   "summary": "Rerun the Activation Check",
+   "description": "Rerun the Activation Check (Cloudflare API v4: PUT /zones/{zone_id}/activation_check)."
+  },
+  {
+   "operationId": "zone-settings-get-all-zone-settings",
+   "method": "GET",
+   "path": "/zones/{zone_id}/settings",
+   "tag": "Zone Settings",
+   "summary": "Get all Zone settings",
+   "description": "Get all Zone settings (Cloudflare API v4: GET /zones/{zone_id}/settings)."
+  },
+  {
+   "operationId": "zone-settings-get-single-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/settings/{setting_id}",
+   "tag": "Zone Settings",
+   "summary": "Get zone setting",
+   "description": "Get zone setting (Cloudflare API v4: GET /zones/{zone_id}/settings/{setting_id})."
+  },
+  {
+   "operationId": "zone-settings-edit-single-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/{setting_id}",
+   "tag": "Zone Settings",
+   "summary": "Edit zone setting",
+   "description": "Edit zone setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/{setting_id})."
+  },
+  {
+   "operationId": "zone-settings-get-ech-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/settings/ech",
+   "tag": "Zone Settings",
+   "summary": "Get Encrypted ClientHello (ECH) setting",
+   "description": "Get Encrypted ClientHello (ECH) setting (Cloudflare API v4: GET /zones/{zone_id}/settings/ech)."
+  },
+  {
+   "operationId": "zone-settings-change-ech-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/ech",
+   "tag": "Zone Settings",
+   "summary": "Change Encrypted ClientHello (ECH) setting",
+   "description": "Change Encrypted ClientHello (ECH) setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/ech)."
+  },
+  {
+   "operationId": "zone-settings-get-http3-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/settings/http3",
+   "tag": "Zone Settings",
+   "summary": "Get HTTP/3 setting",
+   "description": "Get HTTP/3 setting (Cloudflare API v4: GET /zones/{zone_id}/settings/http3)."
+  },
+  {
+   "operationId": "zone-settings-change-http3-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/http3",
+   "tag": "Zone Settings",
+   "summary": "Change HTTP/3 setting",
+   "description": "Change HTTP/3 setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/http3)."
+  },
+  {
+   "operationId": "zone-settings-change-early-hints-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/early_hints",
+   "tag": "Zone Settings",
+   "summary": "Change Early Hints setting",
+   "description": "Change Early Hints setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/early_hints)."
+  },
+  {
+   "operationId": "zone-settings-change-0-rtt-session-resumption-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/0rtt",
+   "tag": "Zone Settings",
+   "summary": "Change 0-RTT session resumption setting",
+   "description": "Change 0-RTT session resumption setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/0rtt)."
+  },
+  {
+   "operationId": "zone-settings-change-rocket-loader-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/rocket_loader",
+   "tag": "Zone Settings",
+   "summary": "Change Rocket Loader setting",
+   "description": "Change Rocket Loader setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/rocket_loader)."
+  },
+  {
+   "operationId": "zone-settings-change-development-mode-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/development_mode",
+   "tag": "Zone Settings",
+   "summary": "Change Development Mode setting",
+   "description": "Change Development Mode setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/development_mode)."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-list-dns-records",
+   "method": "GET",
+   "path": "/zones/{zone_id}/dns_records",
+   "tag": "DNS Records for a Zone",
+   "summary": "List DNS Records",
+   "description": "List DNS Records (Cloudflare API v4: GET /zones/{zone_id}/dns_records)."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-create-dns-record",
+   "method": "POST",
+   "path": "/zones/{zone_id}/dns_records",
+   "tag": "DNS Records for a Zone",
+   "summary": "Create DNS Record",
+   "description": "Create DNS Record (Cloudflare API v4: POST /zones/{zone_id}/dns_records)."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-dns-record-details",
+   "method": "GET",
+   "path": "/zones/{zone_id}/dns_records/{dns_record_id}",
+   "tag": "DNS Records for a Zone",
+   "summary": "DNS Record Details",
+   "description": "DNS Record Details (Cloudflare API v4: GET /zones/{zone_id}/dns_records/{dns_record_id})."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-patch-dns-record",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/dns_records/{dns_record_id}",
+   "tag": "DNS Records for a Zone",
+   "summary": "Update DNS Record",
+   "description": "Update DNS Record (Cloudflare API v4: PATCH /zones/{zone_id}/dns_records/{dns_record_id})."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-update-dns-record",
+   "method": "PUT",
+   "path": "/zones/{zone_id}/dns_records/{dns_record_id}",
+   "tag": "DNS Records for a Zone",
+   "summary": "Overwrite DNS Record",
+   "description": "Overwrite DNS Record (Cloudflare API v4: PUT /zones/{zone_id}/dns_records/{dns_record_id})."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-delete-dns-record",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/dns_records/{dns_record_id}",
+   "tag": "DNS Records for a Zone",
+   "summary": "Delete DNS Record",
+   "description": "Delete DNS Record (Cloudflare API v4: DELETE /zones/{zone_id}/dns_records/{dns_record_id})."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-batch-dns-records",
+   "method": "POST",
+   "path": "/zones/{zone_id}/dns_records/batch",
+   "tag": "DNS Records for a Zone",
+   "summary": "Batch DNS Records",
+   "description": "Batch DNS Records (Cloudflare API v4: POST /zones/{zone_id}/dns_records/batch)."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-export-dns-records",
+   "method": "GET",
+   "path": "/zones/{zone_id}/dns_records/export",
+   "tag": "DNS Records for a Zone",
+   "summary": "Export DNS Records",
+   "description": "Export DNS Records (Cloudflare API v4: GET /zones/{zone_id}/dns_records/export)."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-import-dns-records",
+   "method": "POST",
+   "path": "/zones/{zone_id}/dns_records/import",
+   "tag": "DNS Records for a Zone",
+   "summary": "Import DNS Records",
+   "description": "Import DNS Records (Cloudflare API v4: POST /zones/{zone_id}/dns_records/import)."
+  },
+  {
+   "operationId": "dns-records-for-a-zone-scan-dns-records",
+   "method": "POST",
+   "path": "/zones/{zone_id}/dns_records/scan",
+   "tag": "DNS Records for a Zone",
+   "summary": "Scan DNS Records",
+   "description": "Scan DNS Records (Cloudflare API v4: POST /zones/{zone_id}/dns_records/scan)."
+  },
+  {
+   "operationId": "dnssec-dnssec-details",
+   "method": "GET",
+   "path": "/zones/{zone_id}/dnssec",
+   "tag": "DNSSEC",
+   "summary": "DNSSEC Details",
+   "description": "DNSSEC Details (Cloudflare API v4: GET /zones/{zone_id}/dnssec)."
+  },
+  {
+   "operationId": "dnssec-edit-dnssec-status",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/dnssec",
+   "tag": "DNSSEC",
+   "summary": "Edit DNSSEC Status",
+   "description": "Edit DNSSEC Status (Cloudflare API v4: PATCH /zones/{zone_id}/dnssec)."
+  },
+  {
+   "operationId": "dnssec-delete-dnssec-records",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/dnssec",
+   "tag": "DNSSEC",
+   "summary": "Delete DNSSEC records",
+   "description": "Delete DNSSEC records (Cloudflare API v4: DELETE /zones/{zone_id}/dnssec)."
+  },
+  {
+   "operationId": "dns-settings-for-a-zone-list-dns-settings",
+   "method": "GET",
+   "path": "/zones/{zone_id}/dns_settings",
+   "tag": "DNS Settings",
+   "summary": "Show DNS Settings",
+   "description": "Show DNS Settings (Cloudflare API v4: GET /zones/{zone_id}/dns_settings)."
+  },
+  {
+   "operationId": "dns-settings-for-a-zone-update-dns-settings",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/dns_settings",
+   "tag": "DNS Settings",
+   "summary": "Update DNS Settings",
+   "description": "Update DNS Settings (Cloudflare API v4: PATCH /zones/{zone_id}/dns_settings)."
+  },
+  {
+   "operationId": "universal-ssl-settings-for-a-zone-universal-ssl-settings-details",
+   "method": "GET",
+   "path": "/zones/{zone_id}/ssl/universal/settings",
+   "tag": "Universal SSL Settings for a Zone",
+   "summary": "Universal SSL Settings Details",
+   "description": "Universal SSL Settings Details (Cloudflare API v4: GET /zones/{zone_id}/ssl/universal/settings)."
+  },
+  {
+   "operationId": "universal-ssl-settings-for-a-zone-edit-universal-ssl-settings",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/ssl/universal/settings",
+   "tag": "Universal SSL Settings for a Zone",
+   "summary": "Edit Universal SSL Settings",
+   "description": "Edit Universal SSL Settings (Cloudflare API v4: PATCH /zones/{zone_id}/ssl/universal/settings)."
+  },
+  {
+   "operationId": "ssl-verification-ssl-verification-details",
+   "method": "GET",
+   "path": "/zones/{zone_id}/ssl/verification",
+   "tag": "SSL Verification",
+   "summary": "SSL Verification Details",
+   "description": "SSL Verification Details (Cloudflare API v4: GET /zones/{zone_id}/ssl/verification)."
+  },
+  {
+   "operationId": "certificate-packs-list-certificate-packs",
+   "method": "GET",
+   "path": "/zones/{zone_id}/ssl/certificate_packs",
+   "tag": "Certificate Packs",
+   "summary": "List Certificate Packs",
+   "description": "List Certificate Packs (Cloudflare API v4: GET /zones/{zone_id}/ssl/certificate_packs)."
+  },
+  {
+   "operationId": "certificate-packs-order-advanced-certificate-manager-certificate-pack",
+   "method": "POST",
+   "path": "/zones/{zone_id}/ssl/certificate_packs/order",
+   "tag": "Certificate Packs",
+   "summary": "Order Advanced Certificate Manager Certificate Pack",
+   "description": "Order Advanced Certificate Manager Certificate Pack (Cloudflare API v4: POST /zones/{zone_id}/ssl/certificate_packs/order)."
+  },
+  {
+   "operationId": "certificate-packs-delete-advanced-certificate-manager-certificate-pack",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/ssl/certificate_packs/{certificate_pack_id}",
+   "tag": "Certificate Packs",
+   "summary": "Delete Advanced Certificate Manager Certificate Pack",
+   "description": "Delete Advanced Certificate Manager Certificate Pack (Cloudflare API v4: DELETE /zones/{zone_id}/ssl/certificate_packs/{certificate_pack_id})."
+  },
+  {
+   "operationId": "custom-ssl-for-a-zone-list-ssl-configurations",
+   "method": "GET",
+   "path": "/zones/{zone_id}/custom_certificates",
+   "tag": "Custom SSL for a Zone",
+   "summary": "List SSL Configurations",
+   "description": "List SSL Configurations (Cloudflare API v4: GET /zones/{zone_id}/custom_certificates)."
+  },
+  {
+   "operationId": "custom-ssl-for-a-zone-create-ssl-configuration",
+   "method": "POST",
+   "path": "/zones/{zone_id}/custom_certificates",
+   "tag": "Custom SSL for a Zone",
+   "summary": "Create SSL Configuration",
+   "description": "Create SSL Configuration (Cloudflare API v4: POST /zones/{zone_id}/custom_certificates)."
+  },
+  {
+   "operationId": "origin-ca-list-certificates",
+   "method": "GET",
+   "path": "/certificates",
+   "tag": "Origin CA",
+   "summary": "List Certificates",
+   "description": "List Certificates (Cloudflare API v4: GET /certificates)."
+  },
+  {
+   "operationId": "origin-ca-create-certificate",
+   "method": "POST",
+   "path": "/certificates",
+   "tag": "Origin CA",
+   "summary": "Create Certificate",
+   "description": "Create Certificate (Cloudflare API v4: POST /certificates)."
+  },
+  {
+   "operationId": "origin-ca-revoke-certificate",
+   "method": "DELETE",
+   "path": "/certificates/{certificate_id}",
+   "tag": "Origin CA",
+   "summary": "Revoke Certificate",
+   "description": "Revoke Certificate (Cloudflare API v4: DELETE /certificates/{certificate_id})."
+  },
+  {
+   "operationId": "zone-purge",
+   "method": "POST",
+   "path": "/zones/{zone_id}/purge_cache",
+   "tag": "Zone",
+   "summary": "Purge Cached Content",
+   "description": "Purge Cached Content (Cloudflare API v4: POST /zones/{zone_id}/purge_cache)."
+  },
+  {
+   "operationId": "tiered-caching-get-tiered-caching-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/argo/tiered_caching",
+   "tag": "Tiered Caching",
+   "summary": "Get Tiered Caching setting",
+   "description": "Get Tiered Caching setting (Cloudflare API v4: GET /zones/{zone_id}/argo/tiered_caching)."
+  },
+  {
+   "operationId": "tiered-caching-patch-tiered-caching-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/argo/tiered_caching",
+   "tag": "Tiered Caching",
+   "summary": "Patch Tiered Caching setting",
+   "description": "Patch Tiered Caching setting (Cloudflare API v4: PATCH /zones/{zone_id}/argo/tiered_caching)."
+  },
+  {
+   "operationId": "smart-tiered-cache-get-smart-tiered-cache-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/cache/tiered_cache_smart_topology_enable",
+   "tag": "Smart Tiered Cache",
+   "summary": "Get Smart Tiered Cache setting",
+   "description": "Get Smart Tiered Cache setting (Cloudflare API v4: GET /zones/{zone_id}/cache/tiered_cache_smart_topology_enable)."
+  },
+  {
+   "operationId": "smart-tiered-cache-patch-smart-tiered-cache-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/cache/tiered_cache_smart_topology_enable",
+   "tag": "Smart Tiered Cache",
+   "summary": "Patch Smart Tiered Cache setting",
+   "description": "Patch Smart Tiered Cache setting (Cloudflare API v4: PATCH /zones/{zone_id}/cache/tiered_cache_smart_topology_enable)."
+  },
+  {
+   "operationId": "smart-tiered-cache-delete-smart-tiered-cache-setting",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/cache/tiered_cache_smart_topology_enable",
+   "tag": "Smart Tiered Cache",
+   "summary": "Delete Smart Tiered Cache setting",
+   "description": "Delete Smart Tiered Cache setting (Cloudflare API v4: DELETE /zones/{zone_id}/cache/tiered_cache_smart_topology_enable)."
+  },
+  {
+   "operationId": "zone-cache-settings-get-cache-reserve-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/cache/cache_reserve",
+   "tag": "Zone Cache Settings",
+   "summary": "Get Cache Reserve setting",
+   "description": "Get Cache Reserve setting (Cloudflare API v4: GET /zones/{zone_id}/cache/cache_reserve)."
+  },
+  {
+   "operationId": "zone-cache-settings-change-cache-reserve-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/cache/cache_reserve",
+   "tag": "Zone Cache Settings",
+   "summary": "Change Cache Reserve setting",
+   "description": "Change Cache Reserve setting (Cloudflare API v4: PATCH /zones/{zone_id}/cache/cache_reserve)."
+  },
+  {
+   "operationId": "zone-cache-settings-get-regional-tiered-cache-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/cache/regional_tiered_cache",
+   "tag": "Zone Cache Settings",
+   "summary": "Get Regional Tiered Cache setting",
+   "description": "Get Regional Tiered Cache setting (Cloudflare API v4: GET /zones/{zone_id}/cache/regional_tiered_cache)."
+  },
+  {
+   "operationId": "bot-management-for-a-zone-get-config",
+   "method": "GET",
+   "path": "/zones/{zone_id}/bot_management",
+   "tag": "Bot Settings",
+   "summary": "Get Zone Bot Management Config",
+   "description": "Get Zone Bot Management Config (Cloudflare API v4: GET /zones/{zone_id}/bot_management)."
+  },
+  {
+   "operationId": "bot-management-for-a-zone-update-config",
+   "method": "PUT",
+   "path": "/zones/{zone_id}/bot_management",
+   "tag": "Bot Settings",
+   "summary": "Update Zone Bot Management Config",
+   "description": "Update Zone Bot Management Config (Cloudflare API v4: PUT /zones/{zone_id}/bot_management)."
+  },
+  {
+   "operationId": "bot-management-feedback-list",
+   "method": "GET",
+   "path": "/zones/{zone_id}/bot_management/feedback",
+   "tag": "Bot Settings",
+   "summary": "List Bot Management Feedback reports",
+   "description": "List Bot Management Feedback reports (Cloudflare API v4: GET /zones/{zone_id}/bot_management/feedback)."
+  },
+  {
+   "operationId": "listZoneRulesets",
+   "method": "GET",
+   "path": "/zones/{zone_id}/rulesets",
+   "tag": "Zone Rulesets",
+   "summary": "List zone rulesets",
+   "description": "List zone rulesets (Cloudflare API v4: GET /zones/{zone_id}/rulesets)."
+  },
+  {
+   "operationId": "createZoneRuleset",
+   "method": "POST",
+   "path": "/zones/{zone_id}/rulesets",
+   "tag": "Zone Rulesets",
+   "summary": "Create a zone ruleset",
+   "description": "Create a zone ruleset (Cloudflare API v4: POST /zones/{zone_id}/rulesets)."
+  },
+  {
+   "operationId": "getZoneRuleset",
+   "method": "GET",
+   "path": "/zones/{zone_id}/rulesets/{ruleset_id}",
+   "tag": "Zone Rulesets",
+   "summary": "Get a zone ruleset",
+   "description": "Get a zone ruleset (Cloudflare API v4: GET /zones/{zone_id}/rulesets/{ruleset_id})."
+  },
+  {
+   "operationId": "updateZoneRuleset",
+   "method": "PUT",
+   "path": "/zones/{zone_id}/rulesets/{ruleset_id}",
+   "tag": "Zone Rulesets",
+   "summary": "Update a zone ruleset",
+   "description": "Update a zone ruleset (Cloudflare API v4: PUT /zones/{zone_id}/rulesets/{ruleset_id})."
+  },
+  {
+   "operationId": "deleteZoneRuleset",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/rulesets/{ruleset_id}",
+   "tag": "Zone Rulesets",
+   "summary": "Delete a zone ruleset",
+   "description": "Delete a zone ruleset (Cloudflare API v4: DELETE /zones/{zone_id}/rulesets/{ruleset_id})."
+  },
+  {
+   "operationId": "getZoneEntrypointRuleset",
+   "method": "GET",
+   "path": "/zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint",
+   "tag": "Zone Rulesets",
+   "summary": "Get a zone entry point ruleset",
+   "description": "Get a zone entry point ruleset (Cloudflare API v4: GET /zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint)."
+  },
+  {
+   "operationId": "updateZoneEntrypointRuleset",
+   "method": "PUT",
+   "path": "/zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint",
+   "tag": "Zone Rulesets",
+   "summary": "Update a zone entry point ruleset",
+   "description": "Update a zone entry point ruleset (Cloudflare API v4: PUT /zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint)."
+  },
+  {
+   "operationId": "listZoneEntrypointRulesetVersions",
+   "method": "GET",
+   "path": "/zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint/versions",
+   "tag": "Zone Rulesets",
+   "summary": "List a zone entry point ruleset's versions",
+   "description": "List a zone entry point ruleset's versions (Cloudflare API v4: GET /zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint/versions)."
+  },
+  {
+   "operationId": "createZoneRulesetRule",
+   "method": "POST",
+   "path": "/zones/{zone_id}/rulesets/{ruleset_id}/rules",
+   "tag": "Zone Rules",
+   "summary": "Create a zone ruleset rule",
+   "description": "Create a zone ruleset rule (Cloudflare API v4: POST /zones/{zone_id}/rulesets/{ruleset_id}/rules)."
+  },
+  {
+   "operationId": "updateZoneRulesetRule",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/rulesets/{ruleset_id}/rules/{rule_id}",
+   "tag": "Zone Rules",
+   "summary": "Update a zone ruleset rule",
+   "description": "Update a zone ruleset rule (Cloudflare API v4: PATCH /zones/{zone_id}/rulesets/{ruleset_id}/rules/{rule_id})."
+  },
+  {
+   "operationId": "deleteZoneRulesetRule",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/rulesets/{ruleset_id}/rules/{rule_id}",
+   "tag": "Zone Rules",
+   "summary": "Delete a zone ruleset rule",
+   "description": "Delete a zone ruleset rule (Cloudflare API v4: DELETE /zones/{zone_id}/rulesets/{ruleset_id}/rules/{rule_id})."
+  },
+  {
+   "operationId": "listAccountRulesets",
+   "method": "GET",
+   "path": "/accounts/{account_id}/rulesets",
+   "tag": "Account Rulesets",
+   "summary": "List account rulesets",
+   "description": "List account rulesets (Cloudflare API v4: GET /accounts/{account_id}/rulesets)."
+  },
+  {
+   "operationId": "createAccountRuleset",
+   "method": "POST",
+   "path": "/accounts/{account_id}/rulesets",
+   "tag": "Account Rulesets",
+   "summary": "Create an account ruleset",
+   "description": "Create an account ruleset (Cloudflare API v4: POST /accounts/{account_id}/rulesets)."
+  },
+  {
+   "operationId": "waf-product-api-leaked-credentials-get-status",
+   "method": "GET",
+   "path": "/zones/{zone_id}/leaked-credential-checks",
+   "tag": "Leaked Credential Checks",
+   "summary": "Get Leaked Credential Checks Status",
+   "description": "Get Leaked Credential Checks Status (Cloudflare API v4: GET /zones/{zone_id}/leaked-credential-checks)."
+  },
+  {
+   "operationId": "waf-product-api-leaked-credentials-set-status",
+   "method": "POST",
+   "path": "/zones/{zone_id}/leaked-credential-checks",
+   "tag": "Leaked Credential Checks",
+   "summary": "Set Leaked Credential Checks Status",
+   "description": "Set Leaked Credential Checks Status (Cloudflare API v4: POST /zones/{zone_id}/leaked-credential-checks)."
+  },
+  {
+   "operationId": "page-rules-list-page-rules",
+   "method": "GET",
+   "path": "/zones/{zone_id}/pagerules",
+   "tag": "Page Rules",
+   "summary": "List Page Rules",
+   "description": "List Page Rules (Cloudflare API v4: GET /zones/{zone_id}/pagerules)."
+  },
+  {
+   "operationId": "page-rules-create-a-page-rule",
+   "method": "POST",
+   "path": "/zones/{zone_id}/pagerules",
+   "tag": "Page Rules",
+   "summary": "Create a Page Rule",
+   "description": "Create a Page Rule (Cloudflare API v4: POST /zones/{zone_id}/pagerules)."
+  },
+  {
+   "operationId": "page-rules-delete-a-page-rule",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/pagerules/{pagerule_id}",
+   "tag": "Page Rules",
+   "summary": "Delete a Page Rule",
+   "description": "Delete a Page Rule (Cloudflare API v4: DELETE /zones/{zone_id}/pagerules/{pagerule_id})."
+  },
+  {
+   "operationId": "load-balancers-list-load-balancers",
+   "method": "GET",
+   "path": "/zones/{zone_id}/load_balancers",
+   "tag": "Load Balancers",
+   "summary": "List Load Balancers",
+   "description": "List Load Balancers (Cloudflare API v4: GET /zones/{zone_id}/load_balancers)."
+  },
+  {
+   "operationId": "load-balancers-create-load-balancer",
+   "method": "POST",
+   "path": "/zones/{zone_id}/load_balancers",
+   "tag": "Load Balancers",
+   "summary": "Create Load Balancer",
+   "description": "Create Load Balancer (Cloudflare API v4: POST /zones/{zone_id}/load_balancers)."
+  },
+  {
+   "operationId": "worker-script-list-workers",
+   "method": "GET",
+   "path": "/accounts/{account_id}/workers/scripts",
+   "tag": "Workers Scripts",
+   "summary": "List Workers",
+   "description": "List Workers (Cloudflare API v4: GET /accounts/{account_id}/workers/scripts)."
+  },
+  {
+   "operationId": "worker-script-upload-worker-module",
+   "method": "PUT",
+   "path": "/accounts/{account_id}/workers/scripts/{script_name}",
+   "tag": "Workers Scripts",
+   "summary": "Upload Worker Module",
+   "description": "Upload Worker Module (Cloudflare API v4: PUT /accounts/{account_id}/workers/scripts/{script_name})."
+  },
+  {
+   "operationId": "worker-script-delete-worker",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/workers/scripts/{script_name}",
+   "tag": "Workers Scripts",
+   "summary": "Delete Worker",
+   "description": "Delete Worker (Cloudflare API v4: DELETE /accounts/{account_id}/workers/scripts/{script_name})."
+  },
+  {
+   "operationId": "worker-script-get-settings",
+   "method": "GET",
+   "path": "/accounts/{account_id}/workers/scripts/{script_name}/settings",
+   "tag": "Workers Scripts",
+   "summary": "Get Script Settings",
+   "description": "Get Script Settings (Cloudflare API v4: GET /accounts/{account_id}/workers/scripts/{script_name}/settings)."
+  },
+  {
+   "operationId": "worker-routes-list-routes",
+   "method": "GET",
+   "path": "/zones/{zone_id}/workers/routes",
+   "tag": "Worker Routes",
+   "summary": "List Routes",
+   "description": "List Routes (Cloudflare API v4: GET /zones/{zone_id}/workers/routes)."
+  },
+  {
+   "operationId": "worker-routes-create-route",
+   "method": "POST",
+   "path": "/zones/{zone_id}/workers/routes",
+   "tag": "Worker Routes",
+   "summary": "Create Route",
+   "description": "Create Route (Cloudflare API v4: POST /zones/{zone_id}/workers/routes)."
+  },
+  {
+   "operationId": "worker-routes-delete-route",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/workers/routes/{route_id}",
+   "tag": "Worker Routes",
+   "summary": "Delete Route",
+   "description": "Delete Route (Cloudflare API v4: DELETE /zones/{zone_id}/workers/routes/{route_id})."
+  },
+  {
+   "operationId": "worker-domain-list-domains",
+   "method": "GET",
+   "path": "/accounts/{account_id}/workers/domains",
+   "tag": "Worker Domain",
+   "summary": "List Domains",
+   "description": "List Domains (Cloudflare API v4: GET /accounts/{account_id}/workers/domains)."
+  },
+  {
+   "operationId": "worker-domain-attach-to-domain",
+   "method": "PUT",
+   "path": "/accounts/{account_id}/workers/domains",
+   "tag": "Worker Domain",
+   "summary": "Attach to Domain",
+   "description": "Attach to Domain (Cloudflare API v4: PUT /accounts/{account_id}/workers/domains)."
+  },
+  {
+   "operationId": "worker-secrets-list-script-secrets",
+   "method": "GET",
+   "path": "/accounts/{account_id}/workers/scripts/{script_name}/secrets",
+   "tag": "Workers Secrets",
+   "summary": "List script secrets",
+   "description": "List script secrets (Cloudflare API v4: GET /accounts/{account_id}/workers/scripts/{script_name}/secrets)."
+  },
+  {
+   "operationId": "worker-secrets-put-script-secret",
+   "method": "PUT",
+   "path": "/accounts/{account_id}/workers/scripts/{script_name}/secrets",
+   "tag": "Workers Secrets",
+   "summary": "Add script secret",
+   "description": "Add script secret (Cloudflare API v4: PUT /accounts/{account_id}/workers/scripts/{script_name}/secrets)."
+  },
+  {
+   "operationId": "worker-cron-trigger-get-cron-triggers",
+   "method": "GET",
+   "path": "/accounts/{account_id}/workers/scripts/{script_name}/schedules",
+   "tag": "Workers Cron Triggers",
+   "summary": "Get Cron Triggers",
+   "description": "Get Cron Triggers (Cloudflare API v4: GET /accounts/{account_id}/workers/scripts/{script_name}/schedules)."
+  },
+  {
+   "operationId": "pages-project-get-projects",
+   "method": "GET",
+   "path": "/accounts/{account_id}/pages/projects",
+   "tag": "Pages Project",
+   "summary": "Get projects",
+   "description": "Get projects (Cloudflare API v4: GET /accounts/{account_id}/pages/projects)."
+  },
+  {
+   "operationId": "pages-project-create-project",
+   "method": "POST",
+   "path": "/accounts/{account_id}/pages/projects",
+   "tag": "Pages Project",
+   "summary": "Create project",
+   "description": "Create project (Cloudflare API v4: POST /accounts/{account_id}/pages/projects)."
+  },
+  {
+   "operationId": "pages-project-get-project",
+   "method": "GET",
+   "path": "/accounts/{account_id}/pages/projects/{project_name}",
+   "tag": "Pages Project",
+   "summary": "Get project",
+   "description": "Get project (Cloudflare API v4: GET /accounts/{account_id}/pages/projects/{project_name})."
+  },
+  {
+   "operationId": "pages-project-delete-project",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/pages/projects/{project_name}",
+   "tag": "Pages Project",
+   "summary": "Delete project",
+   "description": "Delete project (Cloudflare API v4: DELETE /accounts/{account_id}/pages/projects/{project_name})."
+  },
+  {
+   "operationId": "pages-deployment-get-deployments",
+   "method": "GET",
+   "path": "/accounts/{account_id}/pages/projects/{project_name}/deployments",
+   "tag": "Pages Deployment",
+   "summary": "Get deployments",
+   "description": "Get deployments (Cloudflare API v4: GET /accounts/{account_id}/pages/projects/{project_name}/deployments)."
+  },
+  {
+   "operationId": "pages-deployment-retry-deployment",
+   "method": "POST",
+   "path": "/accounts/{account_id}/pages/projects/{project_name}/deployments/{deployment_id}/retry",
+   "tag": "Pages Deployment",
+   "summary": "Retry deployment",
+   "description": "Retry deployment (Cloudflare API v4: POST /accounts/{account_id}/pages/projects/{project_name}/deployments/{deployment_id}/retry)."
+  },
+  {
+   "operationId": "pages-domains-get-domains",
+   "method": "GET",
+   "path": "/accounts/{account_id}/pages/projects/{project_name}/domains",
+   "tag": "Pages Domains",
+   "summary": "Get domains",
+   "description": "Get domains (Cloudflare API v4: GET /accounts/{account_id}/pages/projects/{project_name}/domains)."
+  },
+  {
+   "operationId": "r2-list-buckets",
+   "method": "GET",
+   "path": "/accounts/{account_id}/r2/buckets",
+   "tag": "R2 Bucket",
+   "summary": "List Buckets",
+   "description": "List Buckets (Cloudflare API v4: GET /accounts/{account_id}/r2/buckets)."
+  },
+  {
+   "operationId": "r2-create-bucket",
+   "method": "POST",
+   "path": "/accounts/{account_id}/r2/buckets",
+   "tag": "R2 Bucket",
+   "summary": "Create Bucket",
+   "description": "Create Bucket (Cloudflare API v4: POST /accounts/{account_id}/r2/buckets)."
+  },
+  {
+   "operationId": "r2-get-bucket",
+   "method": "GET",
+   "path": "/accounts/{account_id}/r2/buckets/{bucket_name}",
+   "tag": "R2 Bucket",
+   "summary": "Get Bucket",
+   "description": "Get Bucket (Cloudflare API v4: GET /accounts/{account_id}/r2/buckets/{bucket_name})."
+  },
+  {
+   "operationId": "r2-delete-bucket",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/r2/buckets/{bucket_name}",
+   "tag": "R2 Bucket",
+   "summary": "Delete Bucket",
+   "description": "Delete Bucket (Cloudflare API v4: DELETE /accounts/{account_id}/r2/buckets/{bucket_name})."
+  },
+  {
+   "operationId": "r2-get-bucket-cors-policy",
+   "method": "GET",
+   "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/cors",
+   "tag": "R2 Bucket",
+   "summary": "Get Bucket CORS Policy",
+   "description": "Get Bucket CORS Policy (Cloudflare API v4: GET /accounts/{account_id}/r2/buckets/{bucket_name}/cors)."
+  },
+  {
+   "operationId": "r2-list-custom-domains",
+   "method": "GET",
+   "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom",
+   "tag": "R2 Bucket",
+   "summary": "List Custom Domains of Bucket",
+   "description": "List Custom Domains of Bucket (Cloudflare API v4: GET /accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom)."
+  },
+  {
+   "operationId": "cloudflare-d1-list-databases",
+   "method": "GET",
+   "path": "/accounts/{account_id}/d1/database",
+   "tag": "D1",
+   "summary": "List D1 Databases",
+   "description": "List D1 Databases (Cloudflare API v4: GET /accounts/{account_id}/d1/database)."
+  },
+  {
+   "operationId": "cloudflare-d1-create-database",
+   "method": "POST",
+   "path": "/accounts/{account_id}/d1/database",
+   "tag": "D1",
+   "summary": "Create D1 Database",
+   "description": "Create D1 Database (Cloudflare API v4: POST /accounts/{account_id}/d1/database)."
+  },
+  {
+   "operationId": "cloudflare-d1-get-database",
+   "method": "GET",
+   "path": "/accounts/{account_id}/d1/database/{database_id}",
+   "tag": "D1",
+   "summary": "Get D1 Database",
+   "description": "Get D1 Database (Cloudflare API v4: GET /accounts/{account_id}/d1/database/{database_id})."
+  },
+  {
+   "operationId": "cloudflare-d1-delete-database",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/d1/database/{database_id}",
+   "tag": "D1",
+   "summary": "Delete D1 Database",
+   "description": "Delete D1 Database (Cloudflare API v4: DELETE /accounts/{account_id}/d1/database/{database_id})."
+  },
+  {
+   "operationId": "cloudflare-d1-query-database",
+   "method": "POST",
+   "path": "/accounts/{account_id}/d1/database/{database_id}/query",
+   "tag": "D1",
+   "summary": "Query D1 Database",
+   "description": "Query D1 Database (Cloudflare API v4: POST /accounts/{account_id}/d1/database/{database_id}/query)."
+  },
+  {
+   "operationId": "cloudflare-d1-export-database",
+   "method": "POST",
+   "path": "/accounts/{account_id}/d1/database/{database_id}/export",
+   "tag": "D1",
+   "summary": "Export D1 Database as SQL",
+   "description": "Export D1 Database as SQL (Cloudflare API v4: POST /accounts/{account_id}/d1/database/{database_id}/export)."
+  },
+  {
+   "operationId": "workers-kv-namespace-list-namespaces",
+   "method": "GET",
+   "path": "/accounts/{account_id}/storage/kv/namespaces",
+   "tag": "Workers KV Namespace",
+   "summary": "List Namespaces",
+   "description": "List Namespaces (Cloudflare API v4: GET /accounts/{account_id}/storage/kv/namespaces)."
+  },
+  {
+   "operationId": "workers-kv-namespace-create-a-namespace",
+   "method": "POST",
+   "path": "/accounts/{account_id}/storage/kv/namespaces",
+   "tag": "Workers KV Namespace",
+   "summary": "Create a Namespace",
+   "description": "Create a Namespace (Cloudflare API v4: POST /accounts/{account_id}/storage/kv/namespaces)."
+  },
+  {
+   "operationId": "workers-kv-namespace-remove-a-namespace",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/storage/kv/namespaces/{namespace_id}",
+   "tag": "Workers KV Namespace",
+   "summary": "Remove a Namespace",
+   "description": "Remove a Namespace (Cloudflare API v4: DELETE /accounts/{account_id}/storage/kv/namespaces/{namespace_id})."
+  },
+  {
+   "operationId": "workers-kv-namespace-list-a-namespace'-s-keys",
+   "method": "GET",
+   "path": "/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/keys",
+   "tag": "Workers KV Namespace",
+   "summary": "List a Namespace's Keys",
+   "description": "List a Namespace's Keys (Cloudflare API v4: GET /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/keys)."
+  },
+  {
+   "operationId": "workers-kv-namespace-read-key-value-pair",
+   "method": "GET",
+   "path": "/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name}",
+   "tag": "Workers KV Namespace",
+   "summary": "Read key-value pair",
+   "description": "Read key-value pair (Cloudflare API v4: GET /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name})."
+  },
+  {
+   "operationId": "workers-kv-namespace-write-key-value-pair-with-metadata",
+   "method": "PUT",
+   "path": "/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name}",
+   "tag": "Workers KV Namespace",
+   "summary": "Write key-value pair with metadata",
+   "description": "Write key-value pair with metadata (Cloudflare API v4: PUT /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name})."
+  },
+  {
+   "operationId": "workers-kv-namespace-delete-key-value-pair",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name}",
+   "tag": "Workers KV Namespace",
+   "summary": "Delete key-value pair",
+   "description": "Delete key-value pair (Cloudflare API v4: DELETE /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name})."
+  },
+  {
+   "operationId": "cloudflare-tunnel-list-cloudflare-tunnels",
+   "method": "GET",
+   "path": "/accounts/{account_id}/cfd_tunnel",
+   "tag": "Cloudflare Tunnel",
+   "summary": "List Cloudflare Tunnels",
+   "description": "List Cloudflare Tunnels (Cloudflare API v4: GET /accounts/{account_id}/cfd_tunnel)."
+  },
+  {
+   "operationId": "cloudflare-tunnel-create-a-cloudflare-tunnel",
+   "method": "POST",
+   "path": "/accounts/{account_id}/cfd_tunnel",
+   "tag": "Cloudflare Tunnel",
+   "summary": "Create a Cloudflare Tunnel",
+   "description": "Create a Cloudflare Tunnel (Cloudflare API v4: POST /accounts/{account_id}/cfd_tunnel)."
+  },
+  {
+   "operationId": "cloudflare-tunnel-get-a-cloudflare-tunnel",
+   "method": "GET",
+   "path": "/accounts/{account_id}/cfd_tunnel/{tunnel_id}",
+   "tag": "Cloudflare Tunnel",
+   "summary": "Get a Cloudflare Tunnel",
+   "description": "Get a Cloudflare Tunnel (Cloudflare API v4: GET /accounts/{account_id}/cfd_tunnel/{tunnel_id})."
+  },
+  {
+   "operationId": "cloudflare-tunnel-delete-a-cloudflare-tunnel",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/cfd_tunnel/{tunnel_id}",
+   "tag": "Cloudflare Tunnel",
+   "summary": "Delete a Cloudflare Tunnel",
+   "description": "Delete a Cloudflare Tunnel (Cloudflare API v4: DELETE /accounts/{account_id}/cfd_tunnel/{tunnel_id})."
+  },
+  {
+   "operationId": "cloudflare-tunnel-get-a-cloudflare-tunnel-token",
+   "method": "GET",
+   "path": "/accounts/{account_id}/cfd_tunnel/{tunnel_id}/token",
+   "tag": "Cloudflare Tunnel",
+   "summary": "Get a Cloudflare Tunnel token",
+   "description": "Get a Cloudflare Tunnel token (Cloudflare API v4: GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/token)."
+  },
+  {
+   "operationId": "cloudflare-tunnel-configuration-get-configuration",
+   "method": "GET",
+   "path": "/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations",
+   "tag": "Cloudflare Tunnel Configuration",
+   "summary": "Get configuration",
+   "description": "Get configuration (Cloudflare API v4: GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations)."
+  },
+  {
+   "operationId": "cloudflare-tunnel-configuration-put-configuration",
+   "method": "PUT",
+   "path": "/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations",
+   "tag": "Cloudflare Tunnel Configuration",
+   "summary": "Put configuration",
+   "description": "Put configuration (Cloudflare API v4: PUT /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations)."
+  },
+  {
+   "operationId": "cloudflare-tunnel-list-cloudflare-tunnel-connections",
+   "method": "GET",
+   "path": "/accounts/{account_id}/cfd_tunnel/{tunnel_id}/connections",
+   "tag": "Cloudflare Tunnel",
+   "summary": "List Cloudflare Tunnel connections",
+   "description": "List Cloudflare Tunnel connections (Cloudflare API v4: GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/connections)."
+  },
+  {
+   "operationId": "access-applications-list-access-applications",
+   "method": "GET",
+   "path": "/accounts/{account_id}/access/apps",
+   "tag": "Access applications",
+   "summary": "List Access applications",
+   "description": "List Access applications (Cloudflare API v4: GET /accounts/{account_id}/access/apps)."
+  },
+  {
+   "operationId": "access-applications-add-an-application",
+   "method": "POST",
+   "path": "/accounts/{account_id}/access/apps",
+   "tag": "Access applications",
+   "summary": "Add an Access application",
+   "description": "Add an Access application (Cloudflare API v4: POST /accounts/{account_id}/access/apps)."
+  },
+  {
+   "operationId": "access-applications-delete-an-access-application",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/access/apps/{app_id}",
+   "tag": "Access applications",
+   "summary": "Delete an Access application",
+   "description": "Delete an Access application (Cloudflare API v4: DELETE /accounts/{account_id}/access/apps/{app_id})."
+  },
+  {
+   "operationId": "access-policies-list-access-app-policies",
+   "method": "GET",
+   "path": "/accounts/{account_id}/access/apps/{app_id}/policies",
+   "tag": "Access policies",
+   "summary": "List Access application policies",
+   "description": "List Access application policies (Cloudflare API v4: GET /accounts/{account_id}/access/apps/{app_id}/policies)."
+  },
+  {
+   "operationId": "access-identity-providers-list-access-identity-providers",
+   "method": "GET",
+   "path": "/accounts/{account_id}/access/identity_providers",
+   "tag": "Access identity providers",
+   "summary": "List Access identity providers",
+   "description": "List Access identity providers (Cloudflare API v4: GET /accounts/{account_id}/access/identity_providers)."
+  },
+  {
+   "operationId": "zero-trust-gateway-rules-list-zero-trust-gateway-rules",
+   "method": "GET",
+   "path": "/accounts/{account_id}/gateway/rules",
+   "tag": "Zero Trust Gateway Rules",
+   "summary": "List Zero Trust Gateway rules",
+   "description": "List Zero Trust Gateway rules (Cloudflare API v4: GET /accounts/{account_id}/gateway/rules)."
+  },
+  {
+   "operationId": "zero-trust-gateway-rules-create-zero-trust-gateway-rule",
+   "method": "POST",
+   "path": "/accounts/{account_id}/gateway/rules",
+   "tag": "Zero Trust Gateway Rules",
+   "summary": "Create a Zero Trust Gateway rule",
+   "description": "Create a Zero Trust Gateway rule (Cloudflare API v4: POST /accounts/{account_id}/gateway/rules)."
+  },
+  {
+   "operationId": "devices-list-devices",
+   "method": "GET",
+   "path": "/accounts/{account_id}/devices",
+   "tag": "Devices",
+   "summary": "List devices",
+   "description": "List devices (Cloudflare API v4: GET /accounts/{account_id}/devices)."
+  },
+  {
+   "operationId": "email-routing-settings-get-email-routing-settings",
+   "method": "GET",
+   "path": "/zones/{zone_id}/email/routing",
+   "tag": "Email Routing settings",
+   "summary": "Get Email Routing settings",
+   "description": "Get Email Routing settings (Cloudflare API v4: GET /zones/{zone_id}/email/routing)."
+  },
+  {
+   "operationId": "email-routing-settings-enable-email-routing",
+   "method": "POST",
+   "path": "/zones/{zone_id}/email/routing/enable",
+   "tag": "Email Routing settings",
+   "summary": "Enable Email Routing",
+   "description": "Enable Email Routing (Cloudflare API v4: POST /zones/{zone_id}/email/routing/enable)."
+  },
+  {
+   "operationId": "email-routing-settings-disable-email-routing",
+   "method": "POST",
+   "path": "/zones/{zone_id}/email/routing/disable",
+   "tag": "Email Routing settings",
+   "summary": "Disable Email Routing",
+   "description": "Disable Email Routing (Cloudflare API v4: POST /zones/{zone_id}/email/routing/disable)."
+  },
+  {
+   "operationId": "email-routing-settings-email-routing-dns-settings",
+   "method": "GET",
+   "path": "/zones/{zone_id}/email/routing/dns",
+   "tag": "Email Routing settings",
+   "summary": "Email Routing - DNS settings",
+   "description": "Email Routing - DNS settings (Cloudflare API v4: GET /zones/{zone_id}/email/routing/dns)."
+  },
+  {
+   "operationId": "email-routing-routing-rules-list-routing-rules",
+   "method": "GET",
+   "path": "/zones/{zone_id}/email/routing/rules",
+   "tag": "Email Routing routing rules",
+   "summary": "List routing rules",
+   "description": "List routing rules (Cloudflare API v4: GET /zones/{zone_id}/email/routing/rules)."
+  },
+  {
+   "operationId": "email-routing-routing-rules-create-routing-rule",
+   "method": "POST",
+   "path": "/zones/{zone_id}/email/routing/rules",
+   "tag": "Email Routing routing rules",
+   "summary": "Create routing rule",
+   "description": "Create routing rule (Cloudflare API v4: POST /zones/{zone_id}/email/routing/rules)."
+  },
+  {
+   "operationId": "email-routing-routing-rules-delete-routing-rule",
+   "method": "DELETE",
+   "path": "/zones/{zone_id}/email/routing/rules/{rule_identifier}",
+   "tag": "Email Routing routing rules",
+   "summary": "Delete routing rule",
+   "description": "Delete routing rule (Cloudflare API v4: DELETE /zones/{zone_id}/email/routing/rules/{rule_identifier})."
+  },
+  {
+   "operationId": "email-routing-destination-addresses-list-destination-addresses",
+   "method": "GET",
+   "path": "/accounts/{account_id}/email/routing/addresses",
+   "tag": "Email Routing destination addresses",
+   "summary": "List destination addresses",
+   "description": "List destination addresses (Cloudflare API v4: GET /accounts/{account_id}/email/routing/addresses)."
+  },
+  {
+   "operationId": "email-routing-destination-addresses-create-a-destination-address",
+   "method": "POST",
+   "path": "/accounts/{account_id}/email/routing/addresses",
+   "tag": "Email Routing destination addresses",
+   "summary": "Create a destination address",
+   "description": "Create a destination address (Cloudflare API v4: POST /accounts/{account_id}/email/routing/addresses)."
+  },
+  {
+   "operationId": "accounts-list-accounts",
+   "method": "GET",
+   "path": "/accounts",
+   "tag": "Accounts",
+   "summary": "List Accounts",
+   "description": "List Accounts (Cloudflare API v4: GET /accounts)."
+  },
+  {
+   "operationId": "accounts-account-details",
+   "method": "GET",
+   "path": "/accounts/{account_id}",
+   "tag": "Accounts",
+   "summary": "Account Details",
+   "description": "Account Details (Cloudflare API v4: GET /accounts/{account_id})."
+  },
+  {
+   "operationId": "accounts-update-account",
+   "method": "PUT",
+   "path": "/accounts/{account_id}",
+   "tag": "Accounts",
+   "summary": "Update Account",
+   "description": "Update Account (Cloudflare API v4: PUT /accounts/{account_id})."
+  },
+  {
+   "operationId": "account-members-list-members",
+   "method": "GET",
+   "path": "/accounts/{account_id}/members",
+   "tag": "Account Members",
+   "summary": "List Members",
+   "description": "List Members (Cloudflare API v4: GET /accounts/{account_id}/members)."
+  },
+  {
+   "operationId": "account-members-add-member",
+   "method": "POST",
+   "path": "/accounts/{account_id}/members",
+   "tag": "Account Members",
+   "summary": "Add Member",
+   "description": "Add Member (Cloudflare API v4: POST /accounts/{account_id}/members)."
+  },
+  {
+   "operationId": "account-members-remove-member",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/members/{member_id}",
+   "tag": "Account Members",
+   "summary": "Remove Member",
+   "description": "Remove Member (Cloudflare API v4: DELETE /accounts/{account_id}/members/{member_id})."
+  },
+  {
+   "operationId": "account-roles-list-roles",
+   "method": "GET",
+   "path": "/accounts/{account_id}/roles",
+   "tag": "Account Roles",
+   "summary": "List Roles",
+   "description": "List Roles (Cloudflare API v4: GET /accounts/{account_id}/roles)."
+  },
+  {
+   "operationId": "audit-logs-get-account-audit-logs",
+   "method": "GET",
+   "path": "/accounts/{account_id}/audit_logs",
+   "tag": "Audit Logs",
+   "summary": "Get account audit logs",
+   "description": "Get account audit logs (Cloudflare API v4: GET /accounts/{account_id}/audit_logs)."
+  },
+  {
+   "operationId": "user-api-tokens-list-tokens",
+   "method": "GET",
+   "path": "/user/tokens",
+   "tag": "User API Tokens",
+   "summary": "List Tokens",
+   "description": "List Tokens (Cloudflare API v4: GET /user/tokens)."
+  },
+  {
+   "operationId": "user-api-tokens-create-token",
+   "method": "POST",
+   "path": "/user/tokens",
+   "tag": "User API Tokens",
+   "summary": "Create Token",
+   "description": "Create Token (Cloudflare API v4: POST /user/tokens)."
+  },
+  {
+   "operationId": "user-api-tokens-verify-token",
+   "method": "GET",
+   "path": "/user/tokens/verify",
+   "tag": "User API Tokens",
+   "summary": "Verify Token",
+   "description": "Verify Token (Cloudflare API v4: GET /user/tokens/verify)."
+  },
+  {
+   "operationId": "user-api-tokens-delete-token",
+   "method": "DELETE",
+   "path": "/user/tokens/{token_id}",
+   "tag": "User API Tokens",
+   "summary": "Delete Token",
+   "description": "Delete Token (Cloudflare API v4: DELETE /user/tokens/{token_id})."
+  },
+  {
+   "operationId": "permission-groups-list-permission-groups",
+   "method": "GET",
+   "path": "/user/tokens/permission_groups",
+   "tag": "User API Tokens",
+   "summary": "List Token Permission Groups",
+   "description": "List Token Permission Groups (Cloudflare API v4: GET /user/tokens/permission_groups)."
+  },
+  {
+   "operationId": "account-api-tokens-list-tokens",
+   "method": "GET",
+   "path": "/accounts/{account_id}/tokens",
+   "tag": "Account API Tokens",
+   "summary": "List Account Tokens",
+   "description": "List Account Tokens (Cloudflare API v4: GET /accounts/{account_id}/tokens)."
+  },
+  {
+   "operationId": "account-api-tokens-create-token",
+   "method": "POST",
+   "path": "/accounts/{account_id}/tokens",
+   "tag": "Account API Tokens",
+   "summary": "Create Account Token",
+   "description": "Create Account Token (Cloudflare API v4: POST /accounts/{account_id}/tokens)."
+  },
+  {
+   "operationId": "account-api-tokens-verify-token",
+   "method": "GET",
+   "path": "/accounts/{account_id}/tokens/verify",
+   "tag": "Account API Tokens",
+   "summary": "Verify Account Token",
+   "description": "Verify Account Token (Cloudflare API v4: GET /accounts/{account_id}/tokens/verify)."
+  },
+  {
+   "operationId": "account-api-tokens-list-permission-groups",
+   "method": "GET",
+   "path": "/accounts/{account_id}/tokens/permission_groups",
+   "tag": "Account API Tokens",
+   "summary": "List Account Token Permission Groups",
+   "description": "List Account Token Permission Groups (Cloudflare API v4: GET /accounts/{account_id}/tokens/permission_groups)."
+  },
+  {
+   "operationId": "user-user-details",
+   "method": "GET",
+   "path": "/user",
+   "tag": "User",
+   "summary": "User Details",
+   "description": "User Details (Cloudflare API v4: GET /user)."
+  },
+  {
+   "operationId": "registrar-domains-list-domains",
+   "method": "GET",
+   "path": "/accounts/{account_id}/registrar/domains",
+   "tag": "Registrar Domains",
+   "summary": "List domains",
+   "description": "List domains (Cloudflare API v4: GET /accounts/{account_id}/registrar/domains)."
+  },
+  {
+   "operationId": "lists-get-lists",
+   "method": "GET",
+   "path": "/accounts/{account_id}/rules/lists",
+   "tag": "Lists",
+   "summary": "Get lists",
+   "description": "Get lists (Cloudflare API v4: GET /accounts/{account_id}/rules/lists)."
+  },
+  {
+   "operationId": "lists-create-a-list",
+   "method": "POST",
+   "path": "/accounts/{account_id}/rules/lists",
+   "tag": "Lists",
+   "summary": "Create a list",
+   "description": "Create a list (Cloudflare API v4: POST /accounts/{account_id}/rules/lists)."
+  },
+  {
+   "operationId": "lists-create-list-items",
+   "method": "POST",
+   "path": "/accounts/{account_id}/rules/lists/{list_id}/items",
+   "tag": "Lists",
+   "summary": "Create list items",
+   "description": "Create list items (Cloudflare API v4: POST /accounts/{account_id}/rules/lists/{list_id}/items)."
+  },
+  {
+   "operationId": "lists-delete-list-items",
+   "method": "DELETE",
+   "path": "/accounts/{account_id}/rules/lists/{list_id}/items",
+   "tag": "Lists",
+   "summary": "Delete list items",
+   "description": "Delete list items (Cloudflare API v4: DELETE /accounts/{account_id}/rules/lists/{list_id}/items)."
+  },
+  {
+   "operationId": "zones-0-hold-get",
+   "method": "GET",
+   "path": "/zones/{zone_id}/hold",
+   "tag": "Zone Holds",
+   "summary": "Get Zone Hold",
+   "description": "Get Zone Hold (Cloudflare API v4: GET /zones/{zone_id}/hold)."
+  },
+  {
+   "operationId": "custom-hostname-for-a-zone-list-custom-hostnames",
+   "method": "GET",
+   "path": "/zones/{zone_id}/custom_hostnames",
+   "tag": "Custom Hostname for a Zone",
+   "summary": "List Custom Hostnames",
+   "description": "List Custom Hostnames (Cloudflare API v4: GET /zones/{zone_id}/custom_hostnames)."
+  },
+  {
+   "operationId": "custom-hostname-for-a-zone-create-custom-hostname",
+   "method": "POST",
+   "path": "/zones/{zone_id}/custom_hostnames",
+   "tag": "Custom Hostname for a Zone",
+   "summary": "Create Custom Hostname",
+   "description": "Create Custom Hostname (Cloudflare API v4: POST /zones/{zone_id}/custom_hostnames)."
+  },
+  {
+   "operationId": "health-checks-list-health-checks",
+   "method": "GET",
+   "path": "/zones/{zone_id}/healthchecks",
+   "tag": "Healthchecks",
+   "summary": "List Health Checks",
+   "description": "List Health Checks (Cloudflare API v4: GET /zones/{zone_id}/healthchecks)."
+  },
+  {
+   "operationId": "get-zones-zone_id-logpush-jobs",
+   "method": "GET",
+   "path": "/zones/{zone_id}/logpush/jobs",
+   "tag": "Logpush jobs for a zone",
+   "summary": "List Logpush jobs",
+   "description": "List Logpush jobs (Cloudflare API v4: GET /zones/{zone_id}/logpush/jobs)."
+  },
+  {
+   "operationId": "waiting-room-list-waiting-rooms",
+   "method": "GET",
+   "path": "/zones/{zone_id}/waiting_rooms",
+   "tag": "Waiting Room",
+   "summary": "List waiting rooms",
+   "description": "List waiting rooms (Cloudflare API v4: GET /zones/{zone_id}/waiting_rooms)."
+  },
+  {
+   "operationId": "accounts-turnstile-widgets-list",
+   "method": "GET",
+   "path": "/accounts/{account_id}/challenges/widgets",
+   "tag": "Turnstile",
+   "summary": "List Turnstile Widgets",
+   "description": "List Turnstile Widgets (Cloudflare API v4: GET /accounts/{account_id}/challenges/widgets)."
+  },
+  {
+   "operationId": "accounts-turnstile-widget-create",
+   "method": "POST",
+   "path": "/accounts/{account_id}/challenges/widgets",
+   "tag": "Turnstile",
+   "summary": "Create a Turnstile Widget",
+   "description": "Create a Turnstile Widget (Cloudflare API v4: POST /accounts/{account_id}/challenges/widgets)."
+  },
+  {
+   "operationId": "queues-list",
+   "method": "GET",
+   "path": "/accounts/{account_id}/queues",
+   "tag": "Queues",
+   "summary": "List Queues",
+   "description": "List Queues (Cloudflare API v4: GET /accounts/{account_id}/queues)."
+  },
+  {
+   "operationId": "durable-objects-namespace-list-namespaces",
+   "method": "GET",
+   "path": "/accounts/{account_id}/workers/durable_objects/namespaces",
+   "tag": "Durable Objects Namespace",
+   "summary": "List Namespaces",
+   "description": "List Namespaces (Cloudflare API v4: GET /accounts/{account_id}/workers/durable_objects/namespaces)."
+  },
+  {
+   "operationId": "graphql-analytics-query",
+   "method": "POST",
+   "path": "/graphql",
+   "tag": "Analytics",
+   "summary": "GraphQL Analytics query (HTTP, DNS, Firewall datasets)",
+   "description": "GraphQL Analytics query (HTTP, DNS, Firewall datasets) (Cloudflare API v4: POST /graphql)."
+  }
+ ]
+}

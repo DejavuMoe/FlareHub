@@ -95,7 +95,11 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
     globalThis.fetch = realFetch;
     setCloudflareFetch();
     sqlite.close();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // Windows may hold WAL handles briefly (EBUSY); the temp dir is harmless.
+    }
   });
 
   function request(method: string, path: string, user?: string, body?: unknown, headers?: Record<string, string>) {
@@ -204,8 +208,10 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
     test('searches the OpenAPI fallback, cuts off mismatched scope, and intercepts L2 with a dry run', async () => {
       const row = await token('admin', { maxRiskLevel: 'L2', allowRawOpenapi: true, autoApproveL1: true,
         scopes: [{ scopeType: 'account', scopeId: 'account-a' }] });
+      // The workbench seeds the installed OpenAPI index, so search hits it; ids missing from the
+      // index (delete_dns_record below) still resolve through the built-in fallback.
       expect((await call(row.token, 'cf_api_search', { query: 'delete dns', method: 'DELETE' })).structuredContent.operations)
-        .toContainEqual(expect.objectContaining({ operation_id: 'delete_dns_record' }));
+        .toContainEqual(expect.objectContaining({ operation_id: 'dns-records-for-a-zone-delete-dns-record' }));
       expect((await call(row.token, 'cf_api_inspect', { operation_id: 'delete_dns_record' })).structuredContent.operation.spec.parameters).toHaveLength(2);
       expect((await call(row.token, 'cf_api_execute', { account_id: 'account-a', operation_id: 'get_zone', params: { zone_id: 'zone-b' } })).isError).toBe(true);
       const before = writes().length;
@@ -236,10 +242,10 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
     });
 
     test('uses the installed OpenAPI FTS index and denies stale, expired, or rejected operations', async () => {
-      sqlite.exec(`CREATE TABLE openapi_operations (operation_id TEXT, method TEXT, path TEXT, tag TEXT, summary TEXT, spec_json TEXT);
-        CREATE VIRTUAL TABLE openapi_operations_fts USING fts5(operation_id, summary);
-        INSERT INTO openapi_operations VALUES ('from_index', 'GET', '/zones/{zone_id}', 'Zones', 'Indexed resource', '{}');
-        INSERT INTO openapi_operations_fts VALUES ('from_index', 'Indexed resource');`);
+      // openapi_operations / openapi_operations_fts are created and seeded by initDatabase().
+      sqlite.exec(`INSERT INTO openapi_operations (operation_id, method, path, tag, summary, risk_level, spec_json)
+          VALUES ('from_index', 'GET', '/zones/{zone_id}', 'Zones', 'Indexed resource', 'L0', '{}');
+        INSERT INTO openapi_operations_fts (operation_id, summary) VALUES ('from_index', 'Indexed resource');`);
       const row = await token('admin', { maxRiskLevel: 'L2', allowRawOpenapi: true });
       expect((await call(row.token, 'cf_api_search', { query: 'Indexed', tag: 'zones', method: 'GET' })).structuredContent.operations)
         .toContainEqual(expect.objectContaining({ operation_id: 'from_index' }));

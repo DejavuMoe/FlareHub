@@ -3,6 +3,8 @@ import { db } from '../db';
 import { auditLogs } from '../db/schema';
 
 export interface AuditEntry {
+  /** Optional pre-allocated id (e.g. referenced by a pre-write config snapshot). */
+  id?: string;
   actorUserId?: string | null;
   actorMcpTokenId?: string | null;
   action: string;
@@ -14,9 +16,11 @@ export interface AuditEntry {
   ip?: string | null;
 }
 
-export async function recordAudit(entry: AuditEntry): Promise<void> {
+/** Persists an audit entry and returns its id. */
+export async function recordAudit(entry: AuditEntry): Promise<string> {
+  const id = entry.id ?? randomUUID();
   await db.insert(auditLogs).values({
-    id: randomUUID(),
+    id,
     actorUserId: entry.actorUserId ?? null,
     actorMcpTokenId: entry.actorMcpTokenId ?? null,
     action: entry.action,
@@ -28,4 +32,5 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
     ip: entry.ip ?? null,
     createdAt: Date.now(),
   });
+  return id;
 }

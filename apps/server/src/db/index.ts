@@ -3,17 +3,36 @@ import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { BUILTIN_ROLES } from '@flarehub/shared';
 import { config } from '../config';
 import * as schema from './schema';
+import { initWorkbenchTables } from './workbench-tables';
 import { initMcpTables } from './mcp-tables';
 
-export const sqlite = new Database(config.dbPath, { create: true });
+function openSqlite(path: string): Database {
+  const handle = new Database(path, { create: true });
+  // Configure SQLite3 + WAL + Foreign Keys + Busy Timeout
+  handle.run('PRAGMA journal_mode = WAL;');
+  handle.run('PRAGMA synchronous = NORMAL;');
+  handle.run('PRAGMA foreign_keys = ON;');
+  handle.run('PRAGMA busy_timeout = 5000;');
+  return handle;
+}
 
-// Configure SQLite3 + WAL + Foreign Keys + Busy Timeout
-sqlite.run('PRAGMA journal_mode = WAL;');
-sqlite.run('PRAGMA synchronous = NORMAL;');
-sqlite.run('PRAGMA foreign_keys = ON;');
-sqlite.run('PRAGMA busy_timeout = 5000;');
+// `let` exports are ES live bindings: every importer sees the handle opened last.
+export let sqlite: Database = openSqlite(config.dbPath);
+export let db = drizzle({ client: sqlite, schema });
 
-export const db = drizzle({ client: sqlite, schema });
+/**
+ * (Re)opens the database at `path` (default: config.dbPath), closing the previous handle.
+ * Used by test suites that share one module registry but need an isolated database file.
+ */
+export function openDatabase(path: string = config.dbPath): void {
+  try {
+    sqlite.close();
+  } catch {
+    // already closed
+  }
+  sqlite = openSqlite(path);
+  db = drizzle({ client: sqlite, schema });
+}
 
 /**
  * Bootstrap SQLite tables, FTS5 virtual tables, and built-in RBAC roles.
@@ -174,4 +193,7 @@ export function initDatabase(): void {
   for (const role of BUILTIN_ROLES) {
     upsertRole.run(role.id, role.name, role.description, JSON.stringify(role.capabilities), now);
   }
+
+  // M3/M4/M5/M7 workbench tables: snapshots, blueprints, bulk jobs, analytics archive, OpenAPI index.
+  initWorkbenchTables(sqlite);
 }
