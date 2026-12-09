@@ -1,0 +1,27 @@
+{
+  "name": "@flarehub/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/index.ts",
+    "start": "bun src/index.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "key:rotate": "bun src/cli/rotate-key.ts"
+  },
+  "dependencies": {
+    "@flarehub/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "@simplewebauthn/server": "^13.1.1",
+    "drizzle-orm": "^0.43.1",
+    "hono": "^4.7.10",
+    "otpauth": "^9.4.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.13",
+    "drizzle-kit": "^0.31.1",
+    "typescript": "^5.8.2"
+  }
+}

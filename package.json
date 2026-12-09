@@ -1,0 +1,15 @@
+{
+  "name": "flarehub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @flarehub/server --filter @flarehub/web dev",
+    "dev:server": "pnpm --filter @flarehub/server dev",
+    "dev:web": "pnpm --filter @flarehub/web dev",
+    "build": "pnpm --filter @flarehub/shared build && pnpm --filter @flarehub/web build && pnpm --filter @flarehub/server build",
+    "typecheck": "pnpm -r typecheck",
+    "start": "pnpm --filter @flarehub/server start"
+  }
+}
