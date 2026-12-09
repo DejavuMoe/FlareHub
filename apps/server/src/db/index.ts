@@ -5,6 +5,7 @@ import { config } from '../config';
 import * as schema from './schema';
 import { initWorkbenchTables } from './workbench-tables';
 import { initMcpTables } from './mcp-tables';
+import { initDriftTables } from './drift-tables';
 
 function openSqlite(path: string): Database {
   const handle = new Database(path, { create: true });
@@ -202,4 +203,5 @@ export function initDatabase(): void {
 
   // M3/M4/M5/M7 workbench tables: snapshots, blueprints, bulk jobs, analytics archive, OpenAPI index.
   initWorkbenchTables(sqlite);
+  initDriftTables(sqlite);
 }
