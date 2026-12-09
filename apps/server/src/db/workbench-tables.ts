@@ -148,41 +148,6 @@ export interface BlueprintItem {
   value: unknown;
 }
 
-export const BUILTIN_BLUEPRINTS: Array<{ id: string; name: string; description: string; items: BlueprintItem[] }> = [
-  {
-    id: 'bp_free_speed_debloat',
-    name: 'Free Plan Speed & De-bloat',
-    description:
-      'Turns off the residual bot-detection JS injection (enable_js), enables HTTP/3, 0-RTT, Early Hints, ECH, Brotli and Tiered Cache, and removes HTML rewrites (Rocket Loader, Email Obfuscation, Mirage) that break hydration or CSP.',
-    items: [
-      { target: 'enable_js', value: false },
-      { target: 'http3', value: 'on' },
-      { target: 'early_hints', value: 'on' },
-      { target: 'ech', value: 'on' },
-      { target: '0rtt', value: 'on' },
-      { target: 'brotli', value: 'on' },
-      { target: 'tiered_cache', value: 'on' },
-      { target: 'rocket_loader', value: 'off' },
-      { target: 'email_obfuscation', value: 'off' },
-      { target: 'mirage', value: 'off' },
-    ],
-  },
-  {
-    id: 'bp_strict_security_baseline',
-    name: 'Strict Security Baseline',
-    description:
-      'Full (strict) TLS to the origin, HTTPS everywhere, TLS 1.2 minimum with TLS 1.3 enabled, automatic HTTPS rewrites and leaked-credential detection.',
-    items: [
-      { target: 'setting:ssl', value: 'strict' },
-      { target: 'setting:always_use_https', value: 'on' },
-      { target: 'setting:min_tls_version', value: '1.2' },
-      { target: 'setting:tls_1_3', value: 'on' },
-      { target: 'setting:automatic_https_rewrites', value: 'on' },
-      { target: 'leaked_credential_check', value: true },
-    ],
-  },
-];
-
 export function initWorkbenchTables(sqlite: Database): void {
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS config_snapshots (
@@ -305,26 +270,24 @@ export function initWorkbenchTables(sqlite: Database): void {
     );
   `);
 
-  seedBuiltinBlueprints(sqlite);
+  retireBuiltinBlueprints(sqlite);
   initOpenApiCategories(sqlite);
   sqlite.run('CREATE INDEX IF NOT EXISTS idx_openapi_category ON openapi_operations(category)');
   seedOpenApiIfEmpty(sqlite);
 }
 
-function seedBuiltinBlueprints(sqlite: Database): void {
-  const now = Date.now();
-  const upsert = sqlite.prepare(`
-    INSERT INTO blueprints (id, name, description, tweaks_json, is_builtin, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 1, NULL, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      description = excluded.description,
-      tweaks_json = excluded.tweaks_json,
-      updated_at = excluded.updated_at
-  `);
-  for (const bp of BUILTIN_BLUEPRINTS) {
-    upsert.run(bp.id, bp.name, bp.description, JSON.stringify(bp.items), now, now);
-  }
+/**
+ * Blueprints are user-managed. Installations before v0.4 seeded two read-only "built-in" blueprints; they are kept
+ * (as ordinary, editable blueprints) only when a drift monitor or bulk job still references them, otherwise removed.
+ */
+export function retireBuiltinBlueprints(sqlite: Database): void {
+  const hasMonitors = Boolean(
+    sqlite.query(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'drift_monitors'`).get()
+  );
+  const referenced = `id IN (SELECT blueprint_id FROM bulk_jobs WHERE blueprint_id IS NOT NULL)` +
+    (hasMonitors ? ` OR id IN (SELECT blueprint_id FROM drift_monitors)` : '');
+  sqlite.run(`UPDATE blueprints SET is_builtin = 0, updated_at = ? WHERE is_builtin = 1 AND (${referenced})`, [Date.now()]);
+  sqlite.run(`DELETE FROM blueprints WHERE is_builtin = 1`);
 }
 
 /** Loads the bundled OpenAPI snapshot so the explorer works offline on first start. */
