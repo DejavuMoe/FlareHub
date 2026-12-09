@@ -1,13 +1,15 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Table } from '@cloudflare/kumo/components/table';
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, GitDiffIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ClockCounterClockwiseIcon, GitDiffIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EmptyState, PanelError, RowActions, SkeletonRows } from '../../components/layout';
 import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, Select } from '../../components/ui';
-import { DiffList, JsonView, Panel, SuccessNote } from '../../components/workbench-ui';
+import { DiffList, JsonView, Panel } from '../../components/workbench-ui';
 import { queryClient, snapshotsApi, type Snapshot } from '../../lib/api';
+import { notify } from '../../lib/toast';
 
 const snapshotsKey = (zoneId: string) => ['zone', zoneId, 'snapshots'] as const;
 
@@ -32,7 +34,7 @@ function DiffDialog({ snapshot, others, onClose, onRollback }: {
   const comparable = others.filter((item) => item.id !== snapshot.id && item.resourceType === snapshot.resourceType &&
     item.resourceKey === snapshot.resourceKey);
 
-  return <Modal title={t('snapshotDiff')} wide onClose={onClose}>
+  return <Modal title={t('snapshotDiff')} size="xl" onClose={onClose}>
     <div className="grid gap-3">
       <p className="text-sm">{snapshot.summary}</p>
       <div className="flex flex-wrap items-end gap-3">
@@ -71,7 +73,6 @@ export function SnapshotsTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const [viewing, setViewing] = useState<Snapshot | null>(null);
   const [rollingBack, setRollingBack] = useState<Snapshot | null>(null);
-  const [notice, setNotice] = useState('');
   const [resource, setResource] = useState('');
   const list = useQuery({ queryKey: snapshotsKey(zoneId), queryFn: ({ signal }) => snapshotsApi.list(zoneId, 200, signal) });
   const rollback = useMutation({
@@ -79,9 +80,8 @@ export function SnapshotsTab({ zoneId }: { zoneId: string }) {
     onSuccess: (result) => {
       setRollingBack(null);
       setViewing(null);
-      setNotice(result.changed
-        ? t('rolledBack') + (result.newSnapshotId ? ' · ' + t('snapshotRef', { id: result.newSnapshotId }) : '')
-        : t('rollbackNoChange'));
+      notify.success(result.changed ? t('rolledBack') : t('rollbackNoChange'),
+        result.newSnapshotId ? t('snapshotRef', { id: result.newSnapshotId }) : undefined);
       return queryClient.invalidateQueries({ queryKey: ['zone', zoneId] });
     },
   });
@@ -95,32 +95,30 @@ export function SnapshotsTab({ zoneId }: { zoneId: string }) {
     actions={<>
       <Select aria-label={t('resourceType')} value={resource} onChange={setResource} size="sm" className="min-w-36"
         options={[{ value: '', label: t('allResources') }, ...resources.map((item) => ({ value: item, label: t('res_' + item, { defaultValue: item }) }))]} />
-      <Button size="sm" icon={ArrowsClockwiseIcon} loading={list.isFetching} onClick={() => void list.refetch()}>{t('refresh')}</Button>
+      <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} title={t('refresh')}
+        loading={list.isFetching} onClick={() => void list.refetch()} />
     </>}
   >
-    <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-      <SuccessNote>{notice}</SuccessNote>
-      {!rollingBack && <ErrorNotice error={rollback.error} />}
-    </div>
-    {list.isPending ? <Loading /> : list.isError ? <div className="p-4"><ErrorNotice error={list.error} retry={() => void list.refetch()} /></div>
-      : <DataTable
-        title={t('snapshots')}
-        headers={[t('timestamp'), t('resourceType'), t('summary'), t('snapshotId'), t('actions')]}
-        empty={filtered.length ? undefined : t('snapshotsEmpty')}
-      >
+    {rollback.error && !rollingBack ? <PanelError error={rollback.error} /> : null}
+    {list.isPending ? <SkeletonRows rows={6} columns={4} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
+      : !filtered.length ? <EmptyState icon={ClockCounterClockwiseIcon} title={t('snapshotsEmpty')} />
+      : <DataTable title={t('snapshots')} minWidth="52rem" columns={['w-44', 'w-[24%]', '', 'w-32']}
+        headers={[t('timestamp'), t('resourceType'), t('summary'), <span className="sr-only">{t('actions')}</span>]}>
         {filtered.map((snapshot) => <Table.Row key={snapshot.id}>
-          <Table.Cell><DateValue value={snapshot.createdAt} /></Table.Cell>
+          <Table.Cell className="text-kumo-subtle"><DateValue value={snapshot.createdAt} /></Table.Cell>
           <Table.Cell>
-            <Badge variant="outline">{t('res_' + snapshot.resourceType, { defaultValue: snapshot.resourceType })}</Badge>
-            {snapshot.resourceKey && <code className="ml-1.5 text-xs text-kumo-subtle">{snapshot.resourceKey}</code>}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Badge variant="outline">{t('res_' + snapshot.resourceType, { defaultValue: snapshot.resourceType })}</Badge>
+              {snapshot.resourceKey && <code className="min-w-0 truncate text-xs text-kumo-subtle" title={snapshot.resourceKey}>{snapshot.resourceKey}</code>}
+            </div>
           </Table.Cell>
-          <Table.Cell className="max-w-md break-words">{snapshot.summary}</Table.Cell>
-          <Table.Cell><code className="text-xs text-kumo-subtle">{snapshot.id.slice(0, 12)}</code></Table.Cell>
+          <Table.Cell><span className="line-clamp-2 wrap-anywhere" title={snapshot.summary}>{snapshot.summary}</span>
+            <code className="text-[0.6875rem] text-kumo-inactive">{snapshot.id.slice(0, 12)}</code></Table.Cell>
           <Table.Cell>
-            <div className="flex justify-end gap-1.5">
+            <div className="flex items-center justify-end gap-1">
               <Button size="sm" icon={GitDiffIcon} onClick={() => setViewing(snapshot)}>{t('diff')}</Button>
-              <Button size="sm" variant="secondary-destructive" icon={ArrowCounterClockwiseIcon}
-                onClick={() => { rollback.reset(); setRollingBack(snapshot); }}>{t('rollback')}</Button>
+              <RowActions actions={[{ label: t('rollback'), icon: ArrowCounterClockwiseIcon, danger: true,
+                onSelect: () => { rollback.reset(); setRollingBack(snapshot); } }]} />
             </div>
           </Table.Cell>
         </Table.Row>)}
