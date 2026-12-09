@@ -540,6 +540,11 @@ export const enV1 = {
   bindingsEmpty: "No IM users bound.",
   deleteBinding: "Delete binding",
   deleteBindingPrompt: "Unbind IM user {{id}}?",
+  executeConfirmTitle: "Run {{method}} request?",
+  executeConfirmPrompt: "This sends {{method}} {{path}} to the Cloudflare API and may change live resources.",
+  executeConfirmDelete: "This sends DELETE {{path}} to the Cloudflare API. The resource will be permanently removed and may not be recoverable.",
+  executeConfirmAction: "Run {{method}}",
+  dryRunStale: "The inputs changed since the last dry-run. Run the dry-run again before executing.",
 };
 
 export const zhCNV1 = {
@@ -1069,4 +1074,9 @@ export const zhCNV1 = {
   bindingsEmpty: "尚未绑定 IM 用户。",
   deleteBinding: "删除绑定",
   deleteBindingPrompt: "解除 IM 用户 {{id}} 的绑定？",
+  executeConfirmTitle: "执行 {{method}} 请求？",
+  executeConfirmPrompt: "将向 Cloudflare API 发送 {{method}} {{path}}，可能会修改线上资源。",
+  executeConfirmDelete: "将向 Cloudflare API 发送 DELETE {{path}}，资源会被永久删除，可能无法恢复。",
+  executeConfirmAction: "执行 {{method}}",
+  dryRunStale: "自上次 Dry-Run 以来输入已变化，请重新执行 Dry-Run 后再执行替换。",
 } satisfies Record<keyof typeof enV1, string>;

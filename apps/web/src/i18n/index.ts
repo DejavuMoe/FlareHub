@@ -233,6 +233,8 @@ const en = {
   auditSystem: "System",
   scrollTabsLeft: "Scroll tabs left",
   scrollTabsRight: "Scroll tabs right",
+  feishuAppId: "App ID",
+  feishuAppSecret: "App Secret",
 };
 
 const zhCN = {
@@ -466,6 +468,8 @@ const zhCN = {
   auditSystem: "系统",
   scrollTabsLeft: "向左滚动标签页",
   scrollTabsRight: "向右滚动标签页",
+  feishuAppId: "应用 App ID",
+  feishuAppSecret: "应用 App Secret",
 } satisfies Record<keyof typeof en, string>;
 
 const initialLanguage = localStorage.getItem('flarehub.language')

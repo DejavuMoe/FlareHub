@@ -73,6 +73,7 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
   const [notice, setNotice] = useState('');
   const [purgeSuggested, setPurgeSuggested] = useState(false);
   const [forcing, setForcing] = useState<{ tweak: TweakAudit; value: TweakValue } | null>(null);
+  const [confirmPurge, setConfirmPurge] = useState(false);
   const tweaks = useQuery({ queryKey: tweaksKey(zoneId), queryFn: ({ signal }) => tweaksApi.list(zoneId, signal) });
   const apply = useMutation({
     mutationFn: ({ tweak, value, force }: { tweak: TweakAudit; value: TweakValue; force?: boolean }) =>
@@ -91,7 +92,7 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
   });
   const purge = useMutation({
     mutationFn: () => cacheApi.purge(zoneId, { purge_everything: true }),
-    onSuccess: () => { setPurgeSuggested(false); setNotice(t('purgedEverything')); },
+    onSuccess: () => { setConfirmPurge(false); setPurgeSuggested(false); setNotice(t('purgedEverything')); },
   });
 
   function onApply(tweak: TweakAudit, value: TweakValue) {
@@ -128,12 +129,12 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
       </div>
     </Panel>
     <SuccessNote>{notice}</SuccessNote>
-    {!forcing && <ErrorNotice error={apply.error ?? purge.error} />}
+    {!forcing && !confirmPurge && <ErrorNotice error={apply.error ?? purge.error} />}
     {purgeSuggested && <Banner
       variant="alert"
       title={t('purgeRecommendedTitle')}
       description={t('purgeRecommendedDescription')}
-      action={canPurge && <Button size="sm" icon={BroomIcon} loading={purge.isPending} onClick={() => purge.mutate()}>{t('purgeEverything')}</Button>}
+      action={canPurge && <Button size="sm" icon={BroomIcon} onClick={() => { purge.reset(); setConfirmPurge(true); }}>{t('purgeEverything')}</Button>}
     />}
     {groups.map(([category, items]) => <section key={category} className="grid gap-2">
       <h2 className="text-sm font-semibold text-kumo-subtle">{t('cat_' + category, { defaultValue: category })}</h2>
@@ -142,6 +143,15 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
           busy={apply.isPending} onApply={onApply} />)}
       </div>
     </section>)}
+    {confirmPurge && <Confirm
+      title={t('purgeEverything')}
+      description={t('purgeEverythingPrompt')}
+      action={t('purgeEverything')}
+      busy={purge.isPending}
+      error={purge.error}
+      onClose={() => setConfirmPurge(false)}
+      onConfirm={() => purge.mutate()}
+    />}
     {forcing && <Confirm
       title={t('forceApplyTitle')}
       description={t('forceApplyPrompt', { name: t('tweak_' + forcing.tweak.id, { defaultValue: forcing.tweak.title }) })}

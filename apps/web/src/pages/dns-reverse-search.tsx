@@ -7,7 +7,7 @@ import { Table } from '@cloudflare/kumo/components/table';
 import { ArrowRightIcon, MagnifyingGlassIcon, SwapIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, DataTable, ErrorNotice, Loading, PageHeading } from '../components/ui';
 import { JobStatusBadge, Panel, Segmented } from '../components/workbench-ui';
@@ -20,6 +20,10 @@ const route = getRouteApi('/_app/dns/reverse-search');
 const SEARCH_TYPES = ['A', 'AAAA', 'CNAME', 'TXT', 'MX', 'NS', 'SRV', 'CAA'];
 const key = (zoneId: string, recordId: string) => zoneId + '|' + recordId;
 
+type BulkInput = { find: string; replace: string; mode: MatchMode; types?: string[]; zoneIds: string[] };
+/** A dry-run result pinned to the exact input and selection it was computed for. */
+type PinnedPreview = { data: BulkReplacePreview; input: BulkInput; selection: string[]; signature: string };
+
 export function DnsReverseSearchPage() {
   const { t } = useTranslation();
   const user = usePrincipal();
@@ -31,7 +35,8 @@ export function DnsReverseSearchPage() {
   const [types, setTypes] = useState<string[]>([]);
   const [replace, setReplace] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [preview, setPreview] = useState<BulkReplacePreview | null>(null);
+  const [pinned, setPinned] = useState<PinnedPreview | null>(null);
+  const previewRequest = useRef(0);
   const [result, setResult] = useState<BulkReplaceExecution | null>(null);
   const [confirming, setConfirming] = useState(false);
   const accounts = useQuery(accountsQuery);
@@ -42,26 +47,42 @@ export function DnsReverseSearchPage() {
     queryFn: ({ signal }) => dnsApi.reverseSearch({ q, mode: search.mode ?? 'contains', types: types.length ? types : undefined, limit: 1000 }, signal),
     enabled: q.length > 0,
   });
-  const bulkInput = () => ({
+  const selection = [...selected].sort();
+  const bulkInput = (): BulkInput => ({
     find: q, replace: replace.trim(), mode: search.mode ?? 'contains',
-    types: types.length ? types : undefined,
-    zoneIds: [...new Set([...selected].map((item) => item.split('|')[0]!))],
+    types: types.length ? [...types].sort() : undefined,
+    zoneIds: [...new Set(selection.map((item) => item.split('|')[0]!))],
   });
+  const signature = JSON.stringify({ input: bulkInput(), selection });
+  // A preview is only shown (and executable) while the inputs still match what it was computed for.
+  const preview = pinned && pinned.signature === signature ? pinned : null;
   const dryRun = useMutation({
-    mutationFn: () => dnsApi.bulkReplacePreview(bulkInput()),
-    onMutate: () => { setResult(null); setPreview(null); },
-    onSuccess: setPreview,
+    mutationFn: async () => {
+      const id = ++previewRequest.current;
+      const input = bulkInput();
+      const pinnedSelection = selection;
+      const data = await dnsApi.bulkReplacePreview(input);
+      return { id, preview: { data, input, selection: pinnedSelection, signature: JSON.stringify({ input, selection: pinnedSelection }) } };
+    },
+    onMutate: () => { setResult(null); setPinned(null); },
+    onSuccess: ({ id, preview: next }) => {
+      // Ignore responses that were overtaken by a newer dry-run.
+      if (id === previewRequest.current) setPinned(next);
+    },
   });
   const execute = useMutation({
-    mutationFn: () => dnsApi.bulkReplaceExecute({
-      ...bulkInput(),
-      selection: (preview?.changes ?? []).filter((change) => change.writable && selected.has(key(change.cfZoneId, change.recordId)))
-        .map((change) => ({ zoneId: change.cfZoneId, recordId: change.recordId })),
-    }),
+    mutationFn: (target: PinnedPreview) => {
+      const keys = new Set(target.selection);
+      return dnsApi.bulkReplaceExecute({
+        ...target.input,
+        selection: target.data.changes.filter((change) => change.writable && keys.has(key(change.cfZoneId, change.recordId)))
+          .map((change) => ({ zoneId: change.cfZoneId, recordId: change.recordId })),
+      });
+    },
     onSuccess: (data) => {
       setConfirming(false);
       setResult(data);
-      setPreview(null);
+      setPinned(null);
       setSelected(new Set());
       return queryClient.invalidateQueries({ queryKey: ['dns', 'reverse'] });
     },
@@ -70,14 +91,15 @@ export function DnsReverseSearchPage() {
   function submit(event: FormEvent) {
     event.preventDefault();
     setSelected(new Set());
-    setPreview(null);
+    setPinned(null);
     setResult(null);
     void navigate({ to: '/dns/reverse-search', search: { q: input.trim() || undefined, mode }, replace: true });
   }
 
   const rows = results.data?.results ?? [];
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(key(row.cfZoneId, row.record.id)));
-  const previewSelected = (preview?.changes ?? []).filter((change) => selected.has(key(change.cfZoneId, change.recordId)));
+  const previewKeys = new Set(preview?.selection ?? []);
+  const previewSelected = (preview?.data.changes ?? []).filter((change) => previewKeys.has(key(change.cfZoneId, change.recordId)));
   const executable = previewSelected.filter((change) => change.writable);
 
   return <>
@@ -144,13 +166,14 @@ export function DnsReverseSearchPage() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-56 flex-1">
               <Input label={t('replacementValue')} className="w-full" value={replace} maxLength={4096}
-                onChange={(event) => { setReplace(event.target.value); setPreview(null); }} />
+                onChange={(event) => setReplace(event.target.value)} />
             </div>
             <Button icon={SwapIcon} disabled={!replace.trim() || !selected.size} loading={dryRun.isPending}
               onClick={() => dryRun.mutate()}>{t('dryRunDiff')}</Button>
           </div>
           {!selected.size && <p className="text-xs text-kumo-subtle">{t('selectRecordsFirst')}</p>}
           <ErrorNotice error={dryRun.error ?? (confirming ? null : execute.error)} />
+          {pinned && !preview && !dryRun.isPending && <Banner variant="secondary" size="sm" description={t('dryRunStale')} />}
           {preview && <>
             <div className="max-h-96 overflow-auto rounded-lg border border-kumo-line">
               <table className="diff-table w-full text-sm">
@@ -201,14 +224,14 @@ export function DnsReverseSearchPage() {
         </Table.Row>)}
       </DataTable>
     </Panel>}
-    {confirming && <Confirm
+    {confirming && preview && <Confirm
       title={t('executeReplaceTitle')}
-      description={t('executeReplacePrompt', { count: executable.length, find: q, replace: replace.trim() })}
+      description={t('executeReplacePrompt', { count: executable.length, find: preview.input.find, replace: preview.input.replace })}
       action={t('executeReplace', { count: executable.length })}
       busy={execute.isPending}
       error={execute.error}
       onClose={() => setConfirming(false)}
-      onConfirm={() => execute.mutate()}
+      onConfirm={() => execute.mutate(preview)}
     />}
   </>;
 }

@@ -7,7 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DateValue, ErrorNotice, Loading, PageHeading } from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, Loading, PageHeading } from '../components/ui';
 import { CopyButton, JsonView, MethodBadge, Panel, RiskBadge, SuccessNote } from '../components/workbench-ui';
 import {
   accountsQuery, credentialsQuery, hasCapability, openapiApi, queryClient, zonesQuery,
@@ -28,7 +28,7 @@ function buildCurl(op: OperationDetail, path: Record<string, string>, query: Rec
   let url = op.path.replace(/\{([^}]+)\}/g, (_, name: string) => encodeURIComponent(path[name] || `{${name}}`));
   const search = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== '')).toString();
   if (search) url += '?' + search;
-  const lines = [`curl -X ${op.method} ${shellQuote(CF_BASE + url)}`, `  -H 'Authorization: Bearer $CLOUDFLARE_API_TOKEN'`];
+  const lines = [`curl -X ${op.method} ${shellQuote(CF_BASE + url)}`, `  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`];
   if (op.method !== 'GET' && body.trim()) {
     lines.push(`  -H 'Content-Type: application/json'`, `  --data ${shellQuote(body.trim())}`);
   }
@@ -70,6 +70,7 @@ function Inspector({ operationId }: { operationId: string }) {
   const [credentialId, setCredentialId] = useState('');
   const [body, setBody] = useState('');
   const [reason, setReason] = useState('');
+  const [confirming, setConfirming] = useState(false);
   const op = detail.data?.operation;
 
   useEffect(() => {
@@ -92,6 +93,7 @@ function Inspector({ operationId }: { operationId: string }) {
         reason: reason.trim() || undefined,
       });
     },
+    onSettled: () => setConfirming(false),
   });
 
   if (detail.isPending) return <Panel><Loading /></Panel>;
@@ -100,13 +102,16 @@ function Inspector({ operationId }: { operationId: string }) {
   const queryParams = op.parameters.filter((parameter) => parameter.in === 'query');
   const needsZone = pathParams.some((parameter) => parameter.name === 'zone_id');
   const needsAccount = pathParams.some((parameter) => parameter.name === 'account_id');
-  const effectivePath = { ...pathValues, ...(zoneId && !pathValues.zone_id ? { zone_id: zoneId } : {}), ...(accountId && !pathValues.account_id ? { account_id: accountId } : {}) };
+  const effectivePath: Record<string, string> = { ...pathValues, ...(zoneId && !pathValues.zone_id ? { zone_id: zoneId } : {}), ...(accountId && !pathValues.account_id ? { account_id: accountId } : {}) };
   let bodyError = '';
   if (op.method !== 'GET' && body.trim()) {
     try { JSON.parse(body); } catch (error) { bodyError = (error as Error).message; }
   }
-  const curl = execute.data?.curl ?? buildCurl(op, effectivePath, queryValues, body);
-  const risky = ['DELETE', 'PUT', 'PATCH'].includes(op.method.toUpperCase());
+  // Always build locally: the snippet must double-quote the Authorization header so the token variable expands.
+  const curl = buildCurl(op, effectivePath, queryValues, body);
+  const upperMethod = op.method.toUpperCase();
+  const risky = ['DELETE', 'PUT', 'PATCH'].includes(upperMethod);
+  const mutating = risky || upperMethod === 'POST';
   const canExecute = hasCapability(user, op.requiredCapability);
   const distinctZones = [...new Map((zones.data?.zones ?? []).map((zone) => [zone.cfZoneId, zone])).values()];
 
@@ -176,10 +181,23 @@ function Inspector({ operationId }: { operationId: string }) {
       <div className="flex flex-wrap justify-end gap-2">
         <CopyButton text={curl} label={t('copyCurl')} size="base" />
         <Button variant={risky ? 'destructive' : 'primary'} icon={PlayIcon} loading={execute.isPending}
-          disabled={!!bodyError || !canExecute} onClick={() => execute.mutate()}>{t('execute')}</Button>
+          disabled={!!bodyError || !canExecute}
+          onClick={() => { if (mutating) { execute.reset(); setConfirming(true); } else execute.mutate(); }}>{t('execute')}</Button>
       </div>
       {!canExecute && <p className="text-right text-xs text-kumo-subtle">{t('executeForbidden', { capability: op.requiredCapability })}</p>}
-      <ErrorNotice error={execute.error} />
+      {!confirming && <ErrorNotice error={execute.error} />}
+      {confirming && <Confirm
+        title={t('executeConfirmTitle', { method: upperMethod })}
+        description={t(upperMethod === 'DELETE' ? 'executeConfirmDelete' : 'executeConfirmPrompt', {
+          method: upperMethod,
+          path: op.path.replace(/\{([^}]+)\}/g, (_, name: string) => effectivePath[name] || `{${name}}`),
+        })}
+        action={t('executeConfirmAction', { method: upperMethod })}
+        busy={execute.isPending}
+        error={execute.error}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => execute.mutate()}
+      />}
       {execute.data && <div className="grid gap-2">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge variant={execute.data.ok ? 'success' : 'error'}>HTTP {execute.data.status || '—'}</Badge>

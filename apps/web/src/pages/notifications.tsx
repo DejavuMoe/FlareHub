@@ -154,8 +154,8 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationCh
         {type === 'feishu' && feishuMode === 'app' && <>
           <Segmented label={t('feishuMode')} value={feishuMode} onChange={setFeishuMode}
             options={[{ value: 'app', label: t('feishuApp') }, { value: 'webhook', label: t('feishuWebhook') }]} />
-          <Input label="App ID" name="appId" required />
-          <Input label="App Secret" name="appSecret" type="password" required autoComplete="off" />
+          <Input label={t('feishuAppId')} name="appId" required />
+          <Input label={t('feishuAppSecret')} name="appSecret" type="password" required autoComplete="off" />
           <Input label={t('chatId')} name="chatId" required />
           <Input label={t('verificationToken')} name="secret" type="password" required autoComplete="off" />
           <Input label={t('encryptKeyOptional')} name="encryptKey" type="password" autoComplete="off" />
