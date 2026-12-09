@@ -251,6 +251,36 @@ function zonePath(zoneId: string, suffix = '') {
   return endpoint('/zones', zoneId) + suffix;
 }
 
+/** Live zone details from Cloudflare (name servers, activation, plan). */
+export interface ZoneDetails {
+  cfZoneId: string;
+  name: string;
+  status: string;
+  paused: boolean;
+  type: string;
+  nameServers: string[];
+  originalNameServers: string[];
+  originalRegistrar: string | null;
+  originalDnsHost: string | null;
+  activatedOn: string | null;
+  createdOn: string | null;
+  developmentMode: number;
+  verificationKey: string | null;
+  plan: { id: string | null; name: string | null };
+  account: { id: string | null; name: string | null };
+}
+
+export const zoneAdminApi = {
+  create: (accountId: string, input: { name: string; type: 'full' | 'partial' | 'secondary' }) =>
+    api<{ zone: ZoneDetails }>(endpoint('/accounts', accountId) + '/zones', { method: 'POST', body: input }),
+  details: (zoneId: string, signal?: AbortSignal) => api<{ zone: ZoneDetails }>(zonePath(zoneId, '/details'), { signal }),
+  setPaused: (zoneId: string, paused: boolean) =>
+    api<{ zone: ZoneDetails }>(zonePath(zoneId), { method: 'PATCH', body: { paused } }),
+  activationCheck: (zoneId: string) => api<{ ok: true }>(zonePath(zoneId, '/activation-check'), { method: 'PUT' }),
+  remove: (zoneId: string, name: string) =>
+    api<{ ok: true }>(zonePath(zoneId) + '?' + new URLSearchParams({ confirm: name }), { method: 'DELETE' }),
+};
+
 function qs(params: Record<string, string | number | boolean | undefined | null>) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {

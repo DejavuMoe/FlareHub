@@ -10,6 +10,7 @@ export const CAPABILITIES = [
   'ssl:write',
   'rulesets:write',
   'tweaks:write',
+  'zone:manage',
   'bulk:execute',
   'openapi:read',
   'openapi:execute_write',

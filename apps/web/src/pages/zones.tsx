@@ -1,28 +1,22 @@
-import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
-import { Input } from '@cloudflare/kumo/components/input';
-import { Table } from '@cloudflare/kumo/components/table';
-import { ArrowsClockwiseIcon, BuildingsIcon, CheckCircleIcon, GlobeHemisphereWestIcon } from '@phosphor-icons/react';
+import { ArrowsClockwiseIcon, BuildingsIcon, CheckCircleIcon, GlobeSimpleIcon, HourglassIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable, DateValue, ErrorNotice, Loading, PageHeading, Select, StatusBadge } from '../components/ui';
+import { EmptyState, PageHeader, PanelError, SearchField, SkeletonRows, Stat, Toolbar } from '../components/layout';
+import { DateValue, ErrorNotice, Select, StatusBadge } from '../components/ui';
+import { PlanBadge, Segmented } from '../components/workbench-ui';
+import { AddZoneDialog, useZoneActions } from '../components/zone-actions';
 import {
   accountsQuery, api, ApiError, credentialsQuery, endpoint, hasCapability, queryClient, refreshAssets, zonesQuery,
 } from '../lib/api';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
 const overview = getRouteApi('/_app/');
-const planStyles: Record<string, BadgeVariant> = {
-  free: 'neutral', pro: 'blue', business: 'purple', enterprise: 'orange',
-};
 
-function PlanBadge({ id, name }: { id: string; name: string }) {
-  const { t } = useTranslation();
-  const plan = /\b(free|pro|business|enterprise)\b/i.exec(id + ' ' + name)?.[1]?.toLowerCase();
-  return <Badge variant={plan ? planStyles[plan] : 'neutral'}>{plan ? t(plan) : name || id}</Badge>;
-}
+type StatusFilter = 'all' | 'active' | 'pending' | 'paused';
 
 export function ZonesPage() {
   const { zone, account } = overview.useSearch();
@@ -35,9 +29,13 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [account, setAccount] = useState(selectedAccount ?? '');
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [adding, setAdding] = useState(false);
   const zones = useQuery(zonesQuery);
   const accounts = useQuery(accountsQuery);
   const canSync = hasCapability(user, 'credential:manage');
+  const canManage = hasCapability(user, 'zone:manage');
+  const { menu, dialogs } = useZoneActions({ canManage });
   const sync = useMutation({
     mutationFn: async () => {
       const { credentials } = await queryClient.fetchQuery(credentialsQuery);
@@ -53,6 +51,7 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
       }
       if (failed) throw new ApiError(400, 'sync_failed');
     },
+    onSuccess: () => notify.success(t('synced')),
     onSettled: () => Promise.all([
       refreshAssets(),
       queryClient.invalidateQueries({ queryKey: credentialsQuery.queryKey }),
@@ -63,73 +62,80 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
   for (const asset of assets) {
     if (!accountNames.has(asset.cfAccountId)) accountNames.set(asset.cfAccountId, asset.accountName ?? asset.cfAccountId);
   }
+  const stateOf = (asset: (typeof assets)[number]): StatusFilter => asset.paused ? 'paused' : asset.status === 'active' ? 'active' : 'pending';
+  const needle = search.trim().toLowerCase();
   const filtered = assets.filter((asset) => (
-    (!selectedZone || selectedZone === asset.cfZoneId) &&
-    (!account || account === asset.cfAccountId) &&
-    asset.name.toLowerCase().includes(search.trim().toLowerCase())
+    (!selectedZone || selectedZone === asset.cfZoneId)
+    && (!account || account === asset.cfAccountId)
+    && (status === 'all' || stateOf(asset) === status)
+    && asset.name.toLowerCase().includes(needle)
   ));
-  const metrics = [
-    { label: 'zones', count: assets.length, Icon: GlobeHemisphereWestIcon },
-    { label: 'accounts', count: accountNames.size, Icon: BuildingsIcon },
-    { label: 'active', count: assets.filter((asset) => asset.status === 'active' && !asset.paused).length, Icon: CheckCircleIcon },
-  ];
+  const counts = {
+    active: assets.filter((asset) => stateOf(asset) === 'active').length,
+    pending: assets.filter((asset) => stateOf(asset) === 'pending').length,
+  };
+  const open = (zoneId: string) => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } });
 
   return <>
-    <PageHeading title={t('zones')} description={t('zonesDescription')} actions={<>
+    <PageHeader title={t('nav_zones')} description={t('zn_description')} actions={<>
       <Button icon={ArrowsClockwiseIcon} loading={zones.isFetching || accounts.isFetching}
         onClick={() => void refreshAssets()}>{t('refresh')}</Button>
-      {canSync && <Button variant="primary" loading={sync.isPending} onClick={() => sync.mutate()}>{t('syncCredentials')}</Button>}
+      {canSync && <Button icon={ArrowsClockwiseIcon} loading={sync.isPending} onClick={() => sync.mutate()}>{t('syncCredentials')}</Button>}
+      {canManage && <Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('zn_add')}</Button>}
     </>} />
     <ErrorNotice error={sync.error} />
-    {sync.isSuccess && <p role="status" className="text-sm text-kumo-success">{t('synced')}</p>}
-    {zones.data && <div className="grid grid-cols-3 gap-2 sm:gap-4">
-      {metrics.map(({ label, count, Icon }) => <div className="panel p-3 sm:p-4" key={label}>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-kumo-subtle sm:text-sm">
-          <Icon size={16} aria-hidden />{t(label)}
-        </div>
-        <p className="mt-2 text-2xl leading-none font-semibold tabular-nums">{count.toLocaleString()}</p>
-      </div>)}
-    </div>}
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Stat label={t('zones')} icon={GlobeSimpleIcon} value={zones.data ? assets.length.toLocaleString() : '—'} />
+      <Stat label={t('accounts')} icon={BuildingsIcon} value={zones.data ? accountNames.size.toLocaleString() : '—'} />
+      <Stat label={t('active')} icon={CheckCircleIcon} value={zones.data ? counts.active.toLocaleString() : '—'} />
+      <Stat label={t('zn_pending')} icon={HourglassIcon} value={zones.data ? counts.pending.toLocaleString() : '—'} />
+    </div>
     <section className="panel overflow-hidden">
-      <div className="flex flex-wrap items-center gap-3 border-b border-kumo-line p-3 sm:p-4">
-        <div className="min-w-36 flex-1 sm:max-w-72">
-          <Input
-            className="w-full" type="search" aria-label={t('searchZones')} placeholder={t('searchZones')} value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
-        <Select aria-label={t('account')} value={account} onChange={setAccount} className="w-52 max-w-full"
+      <Toolbar end={zones.data && <span className="text-sm text-kumo-subtle tabular-nums">{t('zoneCount', { count: filtered.length })}</span>}>
+        <SearchField value={search} onChange={setSearch} placeholder={t('searchZones')} />
+        <Select aria-label={t('account')} size="sm" value={account} onChange={setAccount} className="w-52 max-w-full"
           options={[{ value: '', label: t('allAccounts') }, ...[...accountNames].map(([id, name]) => ({ value: id, label: name }))]} />
-        {(selectedZone || selectedAccount) && <Link
-          to="/" search={{}} className="text-sm text-kumo-link underline"
-          onClick={() => { setAccount(''); setSearch(''); }}
-        >{t('clearFilter')}</Link>}
-        {zones.data && <span className="ml-auto text-sm text-kumo-subtle">{t('zoneCount', { count: filtered.length })}</span>}
-      </div>
-      {accounts.isError && <div className="p-4"><ErrorNotice error={accounts.error} retry={() => void accounts.refetch()} /></div>}
-      {zones.isPending ? <Loading /> : zones.isError ? <div className="p-4">
-        <ErrorNotice error={zones.error} retry={() => void zones.refetch()} />
-      </div> : <DataTable
-        title={t('zones')}
-        headers={[t('zone'), t('account'), t('plan'), t('status'), t('lastSynced')]}
-        empty={filtered.length ? undefined : t(assets.length || selectedZone ? 'noMatches' : canSync ? 'zonesEmpty' : 'zonesEmptyViewer')}
-      >
-        {filtered.map((asset) => <Table.Row key={asset.id} className="cursor-pointer hover:bg-kumo-tint"
-          onClick={(event) => {
-            if ((event.target as HTMLElement).closest('a')) return;
-            void navigate({ to: '/zones/$zoneId', params: { zoneId: asset.cfZoneId }, search: { tab: 'dns' } });
-          }}>
-          <Table.Cell className="font-medium">
-            <Link to="/zones/$zoneId" params={{ zoneId: asset.cfZoneId }} search={{ tab: 'dns' }} className="text-kumo-link hover:underline">
-              {asset.name}
-            </Link>
-          </Table.Cell>
-          <Table.Cell>{accountNames.get(asset.cfAccountId)}</Table.Cell>
-          <Table.Cell><PlanBadge id={asset.planId} name={asset.planName} /></Table.Cell>
-          <Table.Cell><StatusBadge value={asset.paused ? 'paused' : asset.status} /></Table.Cell>
-          <Table.Cell><DateValue value={asset.syncedAt} /></Table.Cell>
-        </Table.Row>)}
-      </DataTable>}
+        <Segmented label={t('status')} value={status} onChange={setStatus} options={[
+          { value: 'all', label: t('zn_all') }, { value: 'active', label: t('active') },
+          { value: 'pending', label: t('zn_pending') }, { value: 'paused', label: t('zn_pausedFilter') },
+        ]} />
+        {(selectedZone || selectedAccount) && <Link to="/" search={{}} className="text-sm text-kumo-link hover:underline"
+          onClick={() => { setAccount(''); setSearch(''); }}>{t('clearFilter')}</Link>}
+      </Toolbar>
+      {accounts.isError && <PanelError error={accounts.error} retry={() => void accounts.refetch()} />}
+      {zones.isPending ? <SkeletonRows rows={8} columns={5} />
+        : zones.isError ? <PanelError error={zones.error} retry={() => void zones.refetch()} />
+          : !filtered.length ? <EmptyState icon={GlobeSimpleIcon}
+            title={t(assets.length || selectedZone ? 'noMatches' : 'zn_emptyTitle')}
+            description={assets.length || selectedZone ? undefined : t(canSync ? 'zonesEmpty' : 'zonesEmptyViewer')}
+            action={!assets.length && canManage ? <Button variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('zn_add')}</Button> : undefined} />
+            : <div className="overflow-x-auto">
+              <table className="data-table w-full min-w-[46rem] table-fixed">
+                <colgroup><col /><col className="w-[22%]" /><col className="w-28" /><col className="w-28" /><col className="w-40" /><col className="w-14" /></colgroup>
+                <thead><tr>
+                  <th>{t('zone')}</th><th>{t('account')}</th><th>{t('plan')}</th><th>{t('status')}</th><th>{t('lastSynced')}</th>
+                  <th><span className="sr-only">{t('moreActions')}</span></th>
+                </tr></thead>
+                <tbody>
+                  {filtered.map((asset) => <tr key={asset.id} data-clickable onClick={(event) => {
+                    if ((event.target as HTMLElement).closest('a,button,[role="menu"]')) return;
+                    open(asset.cfZoneId);
+                  }}>
+                    <td>
+                      <Link to="/zones/$zoneId" params={{ zoneId: asset.cfZoneId }} search={{ tab: 'dns' }}
+                        className="block truncate font-medium text-kumo-default hover:text-kumo-link">{asset.name}</Link>
+                    </td>
+                    <td><span className="block truncate text-kumo-strong">{accountNames.get(asset.cfAccountId)}</span></td>
+                    <td><PlanBadge id={asset.planId} name={asset.planName} /></td>
+                    <td><StatusBadge value={asset.paused ? 'paused' : asset.status} /></td>
+                    <td className="text-kumo-subtle"><DateValue value={asset.syncedAt} /></td>
+                    <td className="text-right">{menu(asset)}</td>
+                  </tr>)}
+                </tbody>
+              </table>
+            </div>}
     </section>
+    {adding && <AddZoneDialog defaultAccount={account || undefined} onClose={() => setAdding(false)} />}
+    {dialogs}
   </>;
 }
