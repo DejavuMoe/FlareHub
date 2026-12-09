@@ -819,11 +819,26 @@ export interface Blueprint {
   id: string;
   name: string;
   description: string;
-  isBuiltin: boolean;
   createdBy: string | null;
   createdAt: number;
   updatedAt: number;
   items: Array<{ target: string; value: BlueprintValue; title: string; api: string | null }>;
+}
+export interface BlueprintInput {
+  name: string;
+  description?: string;
+  items: Array<{ target: string; value: BlueprintValue }>;
+}
+/** A Power Tweak a blueprint can target (raw zone settings come from `ZONE_SETTINGS` in @flarehub/shared). */
+export interface BlueprintTweakTarget {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  api: string;
+  values: Array<string | boolean> | 'any';
+  recommended: string | boolean | null;
+  plans: Record<PlanId, Availability>;
 }
 export interface DryRunItem {
   target: string;
@@ -889,8 +904,10 @@ export const tweaksApi = {
 export const blueprintsApi = {
   list: (signal?: AbortSignal) => api<{ blueprints: Blueprint[] }>('/blueprints', { signal }),
   get: (id: string, signal?: AbortSignal) => api<{ blueprint: Blueprint }>(endpoint('/blueprints', id), { signal }),
-  create: (input: { name: string; description?: string; items: Array<{ target: string; value: BlueprintValue }> }) =>
-    api<{ blueprint: Blueprint }>('/blueprints', { method: 'POST', body: input }),
+  targets: (signal?: AbortSignal) => api<{ tweaks: BlueprintTweakTarget[] }>('/blueprints/targets', { signal }),
+  create: (input: BlueprintInput) => api<{ blueprint: Blueprint }>('/blueprints', { method: 'POST', body: input }),
+  update: (id: string, input: BlueprintInput) =>
+    api<{ blueprint: Blueprint }>(endpoint('/blueprints', id), { method: 'PUT', body: input }),
   remove: (id: string) => api<{ ok: true }>(endpoint('/blueprints', id), { method: 'DELETE' }),
   dryRun: (id: string, zoneIds: string[]) =>
     api<BlueprintDryRun>(endpoint('/blueprints', id) + '/dry-run', { method: 'POST', body: { zoneIds } }),

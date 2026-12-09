@@ -5,6 +5,7 @@ import { bulkJobItems, bulkJobs, type BlueprintItem } from '../db/workbench-tabl
 import { CloudflareApiError } from '../cloudflare/client';
 import { RateLimitExceededError } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
+import { findZoneSetting, planAllows, zoneSettingValueError } from '@flarehub/shared';
 import { ApiError } from '../lib/errors';
 import { applyResourceChange } from './snapshots';
 import type { Actor, PlanId, ZoneContext } from './zone-context';
@@ -169,28 +170,27 @@ export const POWER_TWEAKS: readonly TargetDef[] = [
 
 const TWEAKS_BY_ID = new Map(POWER_TWEAKS.map((t) => [t.id, t]));
 
-const ENTERPRISE_SETTINGS = new Set(['china_network', 'origin_max_http_version', 'aegis']);
-const PAID_SETTINGS = new Set(['polish', 'webp', 'image_resizing', 'mirage', 'prefetch_preload', 'response_buffering', 'sort_query_string_for_cache', 'true_client_ip_header']);
+const PLAN_IDS: readonly PlanId[] = ['free', 'pro', 'business', 'enterprise'];
 
-/** Resolves a registry tweak or `setting:<id>` into a target definition. */
+/** Resolves a registry tweak or `setting:<id>` (from the shared zone-settings catalogue) into a target definition. */
 export function resolveTarget(target: string): TargetDef | null {
   const tweak = TWEAKS_BY_ID.get(target);
   if (tweak) return tweak;
   const m = /^setting:([a-z0-9_]+)$/.exec(target);
   if (!m) return null;
-  const settingId = m[1]!;
-  const plans: Record<PlanId, Availability> = ENTERPRISE_SETTINGS.has(settingId)
-    ? { free: 'enterprise_required', pro: 'enterprise_required', business: 'enterprise_required', enterprise: 'available' }
-    : PAID_SETTINGS.has(settingId)
-      ? { free: 'pro_required', pro: 'available', business: 'available', enterprise: 'available' }
-      : ALL_AVAILABLE;
+  const setting = findZoneSetting(m[1]!);
+  if (!setting) return null;
+  const blocked: Availability = setting.minPlan === 'enterprise' ? 'enterprise_required' : 'pro_required';
+  const plans = Object.fromEntries(
+    PLAN_IDS.map((plan) => [plan, planAllows(plan, setting.minPlan) ? 'available' : blocked])
+  ) as Record<PlanId, Availability>;
   return {
     id: target,
-    title: `Zone setting ${settingId}`,
-    description: `Raw zone setting '${settingId}'.`,
+    title: `Zone setting ${setting.id}`,
+    description: `Zone setting '${setting.id}'.`,
     category: 'setting',
-    api: `PATCH /zones/{zone_id}/settings/${settingId}`,
-    resource: { type: 'zone_setting', key: settingId },
+    api: `PATCH /zones/{zone_id}/settings/${setting.id}`,
+    resource: { type: 'zone_setting', key: setting.id },
     recommended: null,
     values: 'any',
     plans,
@@ -261,6 +261,12 @@ export async function auditTweaks(ctx: ZoneContext): Promise<TweakAuditEntry[]> 
 // ---------------------------------------------------------------------------------------
 
 function validateValue(def: TargetDef, value: unknown): void {
+  if (def.category === 'setting') {
+    const setting = findZoneSetting(def.resource.key ?? '');
+    const error = setting ? zoneSettingValueError(setting, value) : `Unknown zone setting '${def.id}'`;
+    if (error) throw new ApiError(400, `Invalid value: ${error}`);
+    return;
+  }
   if (def.values === 'any') {
     if (value === undefined) throw new ApiError(400, `A value is required for ${def.id}`);
     return;

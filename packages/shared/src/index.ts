@@ -143,3 +143,4 @@ export const UpdateUserBindingsSchema = z.object({
     )
     .min(1),
 });
+export * from './zone-settings';

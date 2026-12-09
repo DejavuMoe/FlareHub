@@ -3,9 +3,10 @@ import { Hono } from 'hono';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
+import { driftMonitors } from '../db/drift-tables';
 import { blueprints, type BlueprintItem } from '../db/workbench-tables';
 import { recordAudit } from '../audit/logger';
-import { hasCapability } from '../auth/rbac';
+import { hasCapability, type AuthPrincipal } from '../auth/rbac';
 import { resolveScopeFilter } from '../auth/scope';
 import { requireAuth, requireCapability } from '../auth/session';
 import { ApiError } from '../lib/errors';
@@ -94,7 +95,6 @@ function serializeBlueprint(row: BlueprintRow) {
     id: row.id,
     name: row.name,
     description: row.description,
-    isBuiltin: row.isBuiltin,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -103,6 +103,13 @@ function serializeBlueprint(row: BlueprintRow) {
       return { ...i, title: def?.title ?? i.target, api: def?.api ?? null };
     }),
   };
+}
+
+/** Blueprints are shared across the installation; only their creator or a system admin may change them. */
+function assertCanModify(row: BlueprintRow, principal: AuthPrincipal): void {
+  if (row.createdBy !== principal.userId && !hasCapability(principal, 'system:admin')) {
+    throw new ApiError(403, 'Only the creator or a system admin can change this blueprint');
+  }
 }
 
 function loadBlueprint(id: string | undefined): { row: BlueprintRow; items: BlueprintItem[] } {
@@ -115,9 +122,23 @@ export const blueprintRoutes = new Hono<AppEnv>()
   .use(requireAuth, requireCapability('asset:read'))
 
   .get('/', (c) => {
-    const rows = db.select().from(blueprints).orderBy(asc(blueprints.isBuiltin), asc(blueprints.name)).all();
-    return c.json({ blueprints: rows.sort((a, b) => Number(b.isBuiltin) - Number(a.isBuiltin)).map(serializeBlueprint) });
+    const rows = db.select().from(blueprints).orderBy(asc(blueprints.name)).all();
+    return c.json({ blueprints: rows.map(serializeBlueprint) });
   })
+
+  /** Power Tweaks a blueprint can target; raw zone settings come from the shared catalogue (`ZONE_SETTINGS`). */
+  .get('/targets', (c) => c.json({
+    tweaks: POWER_TWEAKS.map((tweak) => ({
+      id: tweak.id,
+      title: tweak.title,
+      description: tweak.description,
+      category: tweak.category,
+      api: tweak.api,
+      values: tweak.values,
+      recommended: tweak.recommended,
+      plans: tweak.plans,
+    })),
+  }))
 
   .get('/:id', (c) => c.json({ blueprint: serializeBlueprint(loadBlueprint(c.req.param('id')).row) }))
 
@@ -133,7 +154,6 @@ export const blueprintRoutes = new Hono<AppEnv>()
         name: body.name,
         description: body.description ?? '',
         tweaksJson: JSON.stringify(body.items),
-        isBuiltin: false,
         createdBy: principal.userId,
         createdAt: now,
         updatedAt: now,
@@ -150,12 +170,39 @@ export const blueprintRoutes = new Hono<AppEnv>()
     return c.json({ blueprint: serializeBlueprint(loadBlueprint(id).row) }, 201);
   })
 
+  .put('/:id', requireCapability('tweaks:write'), jsonBody(CreateBlueprintSchema), async (c) => {
+    const principal = c.get('principal');
+    const { row } = loadBlueprint(c.req.param('id'));
+    assertCanModify(row, principal);
+    const body = c.req.valid('json');
+    validateBlueprintItems(body.items);
+    db.update(blueprints)
+      .set({
+        name: body.name,
+        description: body.description ?? '',
+        tweaksJson: JSON.stringify(body.items),
+        updatedAt: Date.now(),
+      })
+      .where(eq(blueprints.id, row.id))
+      .run();
+    await recordAudit({
+      actorUserId: principal.userId,
+      action: 'blueprint.update',
+      targetScope: 'global',
+      summary: `Blueprint '${row.name}' updated${row.name === body.name ? '' : ` and renamed to '${body.name}'`} (${body.items.length} item(s))`,
+      status: 'ok',
+      ip: clientIp(c),
+    });
+    return c.json({ blueprint: serializeBlueprint(loadBlueprint(row.id).row) });
+  })
+
   .delete('/:id', requireCapability('tweaks:write'), async (c) => {
     const principal = c.get('principal');
     const { row } = loadBlueprint(c.req.param('id'));
-    if (row.isBuiltin) throw new ApiError(409, 'Built-in blueprints cannot be deleted');
-    if (row.createdBy !== principal.userId && !hasCapability(principal, 'system:admin')) {
-      throw new ApiError(403, 'Only the creator or a system admin can delete this blueprint');
+    assertCanModify(row, principal);
+    const monitors = db.select({ id: driftMonitors.id }).from(driftMonitors).where(eq(driftMonitors.blueprintId, row.id)).all();
+    if (monitors.length) {
+      throw new ApiError(409, `Blueprint is used by ${monitors.length} drift monitor(s); delete or reassign them first`);
     }
     db.delete(blueprints).where(eq(blueprints.id, row.id)).run();
     await recordAudit({
