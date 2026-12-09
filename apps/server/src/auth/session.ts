@@ -4,7 +4,7 @@ import { and, eq, gt } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { Capability } from '@flarehub/shared';
 import { config } from '../config';
-import { db } from '../db';
+import { db, sqlite } from '../db';
 import { sessions } from '../db/schema';
 import { generateRandomToken, sha256Hex } from '../crypto/vault';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from './rbac';
@@ -55,32 +55,53 @@ export async function revokeCurrentSession(c: Context): Promise<void> {
   deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
 }
 
-export const requireAuth: MiddlewareHandler<{ Variables: AppVariables }> = async (c, next) => {
-  const rawToken = getCookie(c, SESSION_COOKIE_NAME);
-  if (!rawToken) {
-    return c.json({ error: 'Unauthorized' }, 401);
-  }
+export type SessionLookup =
+  | { ok: true; sessionId: string; principal: AuthPrincipal }
+  | { ok: false; reason: 'missing' | 'invalid' | 'disabled' };
 
-  const now = Date.now();
+/** Resolves the session cookie on a request into a principal without rejecting the request. */
+export async function lookupSession(c: Context): Promise<SessionLookup> {
+  const rawToken = getCookie(c, SESSION_COOKIE_NAME);
+  if (!rawToken) return { ok: false, reason: 'missing' };
+
   const rows = await db
     .select()
     .from(sessions)
-    .where(and(eq(sessions.tokenHash, sha256Hex(rawToken)), gt(sessions.expiresAt, now)))
+    .where(and(eq(sessions.tokenHash, sha256Hex(rawToken)), gt(sessions.expiresAt, Date.now())))
     .limit(1);
 
   const session = rows[0];
-  if (!session) {
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
-    return c.json({ error: 'Session expired or invalid' }, 401);
-  }
+  if (!session) return { ok: false, reason: 'invalid' };
 
   const principal = await loadPrincipal(session.userId);
-  if (!principal) {
+  if (!principal) return { ok: false, reason: 'disabled' };
+
+  return { ok: true, sessionId: session.id, principal };
+}
+
+/** Deletes every session of a user (e.g. after disabling the account). */
+export async function revokeUserSessions(userId: string): Promise<void> {
+  await db.delete(sessions).where(eq(sessions.userId, userId));
+}
+
+/** Removes expired sessions; returns how many were deleted. */
+export function purgeExpiredSessions(): number {
+  return sqlite.run('DELETE FROM sessions WHERE expires_at < ?', [Date.now()]).changes;
+}
+
+export const requireAuth: MiddlewareHandler<{ Variables: AppVariables }> = async (c, next) => {
+  const result = await lookupSession(c);
+  if (!result.ok) {
+    if (result.reason === 'missing') return c.json({ error: 'Unauthorized' }, 401);
+    if (result.reason === 'invalid') {
+      deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+      return c.json({ error: 'Session expired or invalid' }, 401);
+    }
     return c.json({ error: 'User disabled or not found' }, 401);
   }
 
-  c.set('principal', principal);
-  c.set('sessionId', session.id);
+  c.set('principal', result.principal);
+  c.set('sessionId', result.sessionId);
   await next();
 };
 

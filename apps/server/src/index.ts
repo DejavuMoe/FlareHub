@@ -1,0 +1,30 @@
+import { config } from './config';
+import { getMasterKey } from './crypto/vault';
+import { initDatabase } from './db';
+import { purgeExpiredSessions } from './auth/session';
+import { createApp } from './app';
+
+initDatabase();
+getMasterKey(); // fail fast on a malformed key; generates data/master.key on first start
+
+const app = createApp();
+
+const server = Bun.serve({
+  port: config.port,
+  hostname: config.host,
+  fetch: app.fetch,
+});
+
+// Housekeeping: drop expired sessions hourly.
+const sweep = setInterval(() => {
+  try {
+    purgeExpiredSessions();
+  } catch (err) {
+    console.error('[flarehub] session sweep failed:', err);
+  }
+}, 60 * 60 * 1000);
+sweep.unref?.();
+
+console.log(`[flarehub] listening on http://${server.hostname}:${server.port} (data: ${config.dataDir})`);
+
+export type { AppType } from './app';
