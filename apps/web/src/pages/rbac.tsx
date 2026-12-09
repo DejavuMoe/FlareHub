@@ -8,16 +8,21 @@ import {
   BUILTIN_ROLE_IDS, CAPABILITIES, CreateRoleSchema, CreateUserSchema, SCOPE_TYPES,
   ScopeTypeSchema, UpdateUserBindingsSchema, type Capability,
 } from '@flarehub/shared';
-import { PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import {
+  CheckCircleIcon, PencilSimpleIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, TrashIcon, UsersIcon,
+} from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EmptyState, PageHeader, PanelError, RowActions, SearchField, SkeletonRows, Toolbar } from '../components/layout';
 import {
-  Confirm, DataTable, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select, StatusBadge, formText,
+  Confirm, DataTable, ErrorNotice, FormActions, Modal, Select, StatusBadge, formText,
 } from '../components/ui';
 import {
   accountsQuery, api, ApiError, authQuery, endpoint, queryClient, zonesQuery, type Binding, type Role, type User,
 } from '../lib/api';
+import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
 const roleKeys: Record<string, string> = {
@@ -26,14 +31,13 @@ const roleKeys: Record<string, string> = {
   [BUILTIN_ROLE_IDS.OPERATOR]: 'operator',
   [BUILTIN_ROLE_IDS.VIEWER]: 'viewer',
 };
-const capabilityKeys: Record<Capability, string> = {
-  'asset:read': 'capAsset', 'dns:write': 'capDns', 'cache:purge': 'capCache',
-  'ssl:write': 'capSsl', 'rulesets:write': 'capRules', 'tweaks:write': 'capTweaks',
-  'bulk:execute': 'capBulk', 'openapi:read': 'capOpenapi', 'openapi:execute_write': 'capOpenapiWrite',
-  'mcp:token_manage': 'capMcp', 'approval:decide': 'capApproval',
-  'credential:manage': 'capCredentials', 'system:admin': 'capSystem',
-  'zone:manage': 'capZoneManage', 'platform:write': 'capPlatform',
-};
+const capabilityKeys = CAPABILITY_LABEL_KEYS;
+const CAPABILITY_GROUPS: Array<{ key: string; items: Capability[] }> = [
+  { key: 'read', items: ['asset:read', 'openapi:read'] },
+  { key: 'zone', items: ['dns:write', 'cache:purge', 'ssl:write', 'rulesets:write', 'tweaks:write', 'zone:manage'] },
+  { key: 'platform', items: ['platform:write', 'bulk:execute', 'openapi:execute_write'] },
+  { key: 'admin', items: ['mcp:token_manage', 'approval:decide', 'credential:manage', 'system:admin'] },
+];
 const usersKey = ['rbac', 'users'];
 const rolesKey = ['rbac', 'roles'];
 
@@ -79,6 +83,7 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
       }
     },
     onSuccess: async () => {
+      notify.success(t(user ? 'saved' : 'rb_userCreated'));
       onClose();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: usersKey }),
@@ -108,7 +113,7 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
   }
 
   return <Modal title={user ? t('editBindingsFor', { name: user.displayName || user.email }) : t('addUser')}
-    wide onClose={onClose} busy={save.isPending}>
+    size="xl" onClose={onClose} busy={save.isPending}>
     <form onSubmit={submit} className="grid gap-4">
       {!user && <>
         <Input name="email" type="email" autoComplete="off" label={t('email')} required />
@@ -119,7 +124,7 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
       <fieldset className="grid gap-3">
         <legend className="mb-2 text-sm font-semibold">{t('bindings')}</legend>
         {bindings.map(({ draftId, scopeType, scopeId, roleId }) => (
-          <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-lg border border-kumo-line p-3" key={draftId}>
+          <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-lg bg-kumo-recessed p-3" key={draftId}>
             <Select label={t('role')} value={roleId} required placeholder={t('selectRole')}
               onChange={(value) => change(draftId, { roleId: value })}
               options={assignable.map((role) => ({ value: role.id, label: roleKeys[role.id] ? t(roleKeys[role.id]!) : role.name }))} />
@@ -148,10 +153,10 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
   </Modal>;
 }
 
-function RoleDialog({ onClose }: { onClose: () => void }) {
+function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void }) {
   const { t } = useTranslation();
-  const [capabilities, setCapabilities] = useState<Capability[]>([]);
-  const create = useMutation({
+  const [capabilities, setCapabilities] = useState<Capability[]>(role?.capabilities ?? []);
+  const save = useMutation({
     mutationFn: async (form: FormData) => {
       const parsed = CreateRoleSchema.safeParse({
         name: formText(form, 'name').trim(),
@@ -159,34 +164,41 @@ function RoleDialog({ onClose }: { onClose: () => void }) {
         capabilities,
       });
       if (!parsed.success) throw new ApiError(400);
-      await api('/rbac/roles', { method: 'POST', body: parsed.data });
+      if (role) await api(endpoint('/rbac/roles', role.id), { method: 'PUT', body: parsed.data });
+      else await api('/rbac/roles', { method: 'POST', body: parsed.data });
     },
     onSuccess: async () => {
+      notify.success(t(role ? 'saved' : 'rb_roleCreated'));
       onClose();
       await queryClient.invalidateQueries({ queryKey: rolesKey });
     },
   });
 
-  return <Modal title={t('addRole')} wide onClose={onClose} busy={create.isPending}>
+  return <Modal title={role ? t('rb_editRole', { name: role.name }) : t('addRole')} size="xl" onClose={onClose} busy={save.isPending}>
     <form className="grid gap-4" onSubmit={(event) => {
       event.preventDefault();
-      create.mutate(new FormData(event.currentTarget));
+      save.mutate(new FormData(event.currentTarget));
     }}>
-      <Input name="name" label={t('name')} required minLength={2} maxLength={60} />
-      <Input name="description" label={t('description')} maxLength={240} />
-      <fieldset className="grid gap-2 sm:grid-cols-2">
-        <legend className="mb-2 text-sm font-semibold">{t('capabilities')}</legend>
-        <p className="text-xs text-kumo-subtle sm:col-span-2">{t('chooseCapabilities')}</p>
-        {CAPABILITIES.map((capability) => (
-          <div key={capability} className="rounded-lg border border-kumo-hairline p-2 transition-colors hover:bg-kumo-tint">
-            <Checkbox label={t(capabilityKeys[capability])} checked={capabilities.includes(capability)}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input name="name" label={t('name')} required minLength={2} maxLength={60} defaultValue={role?.name} />
+        <Input name="description" label={t('description')} maxLength={240} defaultValue={role?.description} />
+      </div>
+      <fieldset className="grid gap-3">
+        <legend className="mb-1 text-sm font-semibold">{t('capabilities')}</legend>
+        <p className="text-xs text-kumo-subtle">{t('chooseCapabilities')}</p>
+        {CAPABILITY_GROUPS.map((group) => <div key={group.key} className="grid gap-1.5">
+          <span className="fh-section-title">{t('rb_capGroup_' + group.key)}</span>
+          <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+            {group.items.map((capability) => <Checkbox key={capability} label={<span className="flex min-w-0 items-baseline gap-2">
+              {t(capabilityKeys[capability])}<code className="truncate text-[0.7rem] text-kumo-subtle">{capability}</code>
+            </span>} checked={capabilities.includes(capability)}
               onCheckedChange={(checked) => setCapabilities((previous) =>
-                CAPABILITIES.filter((item) => item === capability ? Boolean(checked) : previous.includes(item)))} />
+                CAPABILITIES.filter((item) => item === capability ? Boolean(checked) : previous.includes(item)))} />)}
           </div>
-        ))}
+        </div>)}
       </fieldset>
-      <ErrorNotice error={create.error} />
-      <FormActions submit={t('addRole')} onClose={onClose} busy={create.isPending} />
+      <ErrorNotice error={save.error} />
+      <FormActions submit={t(role ? 'save' : 'addRole')} onClose={onClose} busy={save.isPending} />
     </form>
   </Modal>;
 }
@@ -196,8 +208,9 @@ export function RbacPage() {
   const principal = usePrincipal();
   const [tab, setTab] = useState('users');
   const [userDialog, setUserDialog] = useState<User | 'new'>();
-  const [roleDialog, setRoleDialog] = useState(false);
+  const [roleDialog, setRoleDialog] = useState<Role | 'new'>();
   const [confirm, setConfirm] = useState<{ kind: 'disable'; user: User } | { kind: 'delete'; role: Role }>();
+  const [search, setSearch] = useState('');
   const users = useQuery({
     queryKey: usersKey,
     queryFn: ({ signal }) => api<{ users: User[] }>('/rbac/users', { signal }),
@@ -206,28 +219,39 @@ export function RbacPage() {
     queryKey: rolesKey,
     queryFn: ({ signal }) => api<{ roles: Role[] }>('/rbac/roles', { signal }),
   });
+  const accounts = useQuery(accountsQuery);
+  const zones = useQuery(zonesQuery);
   const rolesById = new Map(roles.data?.roles.map((role) => [role.id, role]));
+  const scopeNames = new Map<string, string>([
+    ...(accounts.data?.accounts ?? []).map((account) => [account.cfAccountId, account.name] as const),
+    ...(zones.data?.zones ?? []).map((zone) => [zone.cfZoneId, zone.name] as const),
+  ]);
   const changeStatus = useMutation({
     mutationFn: (user: User) => api(endpoint('/rbac/users', user.id) + '/status', {
       method: 'PATCH', body: { status: user.status === 'active' ? 'disabled' : 'active' },
     }),
-    onSuccess: async () => {
+    onSuccess: async (_, user) => {
       setConfirm(undefined);
+      notify.success(t(user.status === 'active' ? 'rb_userDisabled' : 'rb_userActivated'), user.displayName || user.email);
       await queryClient.invalidateQueries({ queryKey: usersKey });
     },
+    onError: (error, user) => { if (user.status !== 'active') notify.error(t('error'), error instanceof ApiError ? error.detail : undefined); },
   });
   const deleteRole = useMutation({
     mutationFn: (role: Role) => api(endpoint('/rbac/roles', role.id), { method: 'DELETE' }),
-    onSuccess: async () => {
+    onSuccess: async (_, role) => {
       setConfirm(undefined);
+      notify.success(t('rb_roleDeleted'), role.name);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: rolesKey }),
         queryClient.invalidateQueries({ queryKey: usersKey }),
       ]);
     },
   });
-  const current = tab === 'users' ? users : roles;
   const busy = changeStatus.isPending || deleteRole.isPending;
+  const needle = search.trim().toLowerCase();
+  const userList = (users.data?.users ?? []).filter((user) => !needle
+    || user.email.toLowerCase().includes(needle) || user.displayName.toLowerCase().includes(needle));
 
   function roleName(roleId: string) {
     const key = roleKeys[roleId];
@@ -235,85 +259,93 @@ export function RbacPage() {
   }
 
   return <>
-    <PageHeading title={t('rbac')} description={t('rbacDescription')} actions={tab === 'users' ? (
-      <Button variant="primary" icon={PlusIcon} disabled={!roles.data} onClick={() => setUserDialog('new')}>{t('addUser')}</Button>
-    ) : (
-      <Button variant="primary" icon={PlusIcon} onClick={() => setRoleDialog(true)}>{t('addRole')}</Button>
-    )} />
+    <PageHeader title={t('rbac')} description={t('rbacDescription')} />
     <Tabs
       value={tab} onValueChange={setTab} variant="underline"
       tabs={[{ value: 'users', label: t('users') }, { value: 'roles', label: t('roles') }]}
       labels={{ scrollStart: t('scrollTabsLeft'), scrollEnd: t('scrollTabsRight') }}
     />
-    {!confirm && <ErrorNotice error={changeStatus.error ?? deleteRole.error} />}
-    {tab === 'users' && roles.isError && <ErrorNotice error={roles.error} retry={() => void roles.refetch()} />}
-    <section className="panel overflow-hidden">
-      {current.isPending ? <Loading /> : current.isError ? <div className="p-4">
-        <ErrorNotice error={current.error} retry={() => void current.refetch()} />
-      </div> : tab === 'users' ? <DataTable
-        title={t('users')}
-        headers={[t('name'), t('status'), t('bindings'), t('actions')]}
-        empty={users.data?.users.length ? undefined : t('emptyUsers')}
-      >
-        {users.data?.users.map((user) => <Table.Row key={user.id}>
-          <Table.Cell>
-            <div className="font-medium">{user.displayName || user.email}</div>
-            {user.displayName && <div className="text-xs text-kumo-subtle">{user.email}</div>}
-          </Table.Cell>
-          <Table.Cell><StatusBadge value={user.status} /></Table.Cell>
-          <Table.Cell>
-            <div className="flex flex-wrap gap-1">
-              {user.bindings.map((binding, index) => <Badge variant="neutral" key={index}>
-                {roleName(binding.roleId)} · {t(binding.scopeType)}{binding.scopeId ? ' / ' + binding.scopeId : ''}
-              </Badge>)}
-              {!user.bindings.length && <span className="text-kumo-subtle">{t('noBindings')}</span>}
-            </div>
-          </Table.Cell>
-          <Table.Cell>
-            {!user.isOwner && <div className="flex justify-end gap-2">
-              <Button size="sm" disabled={!roles.data || busy} onClick={() => setUserDialog(user)}>{t('editBindings')}</Button>
-              {user.id !== principal.userId && <Button size="sm" disabled={busy} onClick={() => {
-                changeStatus.reset();
-                if (user.status === 'active') setConfirm({ kind: 'disable', user });
-                else changeStatus.mutate(user);
-              }}>{t(user.status === 'active' ? 'disable' : 'activate')}</Button>}
-            </div>}
-          </Table.Cell>
-        </Table.Row>)}
-      </DataTable> : <DataTable
-        title={t('roles')}
-        headers={[t('role'), t('capabilities'), t('actions')]}
-        empty={roles.data?.roles.length ? undefined : t('emptyRoles')}
-      >
-        {roles.data?.roles.map((role) => <Table.Row key={role.id}>
-          <Table.Cell className="min-w-40">
-            <div className="flex flex-wrap items-center gap-2 font-medium">
-              {roleName(role.id)}<Badge variant="neutral">{t(role.isBuiltin ? 'builtIn' : 'custom')}</Badge>
-            </div>
-            <div className="mt-1 text-xs text-kumo-subtle">{roleKeys[role.id] ? t(roleKeys[role.id] + 'Description') : role.description}</div>
-          </Table.Cell>
-          <Table.Cell>
-            <div className="flex flex-wrap gap-1">
-              {role.capabilities.map((capability) => <Badge key={capability} variant="neutral">
-                <span title={capability}>{t(capabilityKeys[capability])}</span>
-              </Badge>)}
-            </div>
-          </Table.Cell>
-          <Table.Cell className="text-right">
-            {!role.isBuiltin && <Button
-              size="sm" variant="secondary-destructive" disabled={busy || role.userCount > 0}
-              title={role.userCount > 0 ? t('roleInUse') : undefined}
-              onClick={() => { deleteRole.reset(); setConfirm({ kind: 'delete', role }); }}
-            >{t('delete')}</Button>}
-          </Table.Cell>
-        </Table.Row>)}
-      </DataTable>}
-    </section>
+    {tab === 'users' ? <section className="panel overflow-hidden">
+      <Toolbar end={<Button size="sm" variant="primary" icon={PlusIcon} disabled={!roles.data} onClick={() => setUserDialog('new')}>{t('addUser')}</Button>}>
+        <SearchField value={search} onChange={setSearch} placeholder={t('rb_searchUsers')} />
+      </Toolbar>
+      {roles.isError && <PanelError error={roles.error} retry={() => void roles.refetch()} />}
+      {users.isPending ? <SkeletonRows rows={4} columns={4} /> : users.isError ? <PanelError error={users.error} retry={() => void users.refetch()} />
+        : !userList.length ? <EmptyState icon={UsersIcon} title={t(needle ? 'noMatches' : 'emptyUsers')} />
+          : <DataTable title={t('users')} minWidth="52rem" columns={['w-[30%]', 'w-28', '', 'w-36']}
+            headers={[t('name'), t('status'), t('bindings'), <span className="sr-only">{t('actions')}</span>]}>
+            {userList.map((user) => <Table.Row key={user.id}>
+              <Table.Cell>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-medium" title={user.email}>{user.displayName || user.email}</span>
+                  {user.isOwner && <Badge variant="info">{t('owner')}</Badge>}
+                  {user.id === principal.userId && <Badge variant="neutral">{t('rb_you')}</Badge>}
+                </div>
+                {user.displayName && <div className="truncate text-xs text-kumo-subtle">{user.email}</div>}
+              </Table.Cell>
+              <Table.Cell><StatusBadge value={user.status} /></Table.Cell>
+              <Table.Cell>
+                <div className="flex flex-wrap gap-1">
+                  {user.bindings.map((binding, index) => {
+                    const scope = binding.scopeId ? scopeNames.get(binding.scopeId) ?? binding.scopeId : null;
+                    return <Badge variant="neutral" key={index}>
+                      <span className="max-w-64 truncate" title={binding.scopeId ?? undefined}>
+                        {roleName(binding.roleId)} · {scope ?? t(binding.scopeType)}
+                      </span>
+                    </Badge>;
+                  })}
+                  {!user.bindings.length && <span className="text-kumo-subtle">{t('noBindings')}</span>}
+                </div>
+              </Table.Cell>
+              <Table.Cell>
+                {!user.isOwner && <div className="flex items-center justify-end gap-1">
+                  <Button size="sm" icon={ShieldCheckIcon} disabled={!roles.data || busy} onClick={() => setUserDialog(user)}>{t('rb_access')}</Button>
+                  <RowActions actions={[user.id !== principal.userId && (user.status === 'active'
+                    ? { label: t('disable'), icon: ProhibitIcon, danger: true, onSelect: () => { changeStatus.reset(); setConfirm({ kind: 'disable', user }); } }
+                    : { label: t('activate'), icon: CheckCircleIcon, onSelect: () => changeStatus.mutate(user) })]} />
+                </div>}
+              </Table.Cell>
+            </Table.Row>)}
+          </DataTable>}
+    </section> : <section className="panel overflow-hidden">
+      <Toolbar end={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setRoleDialog('new')}>{t('addRole')}</Button>}>
+        <span className="text-sm text-kumo-subtle">{t('rb_rolesHint')}</span>
+      </Toolbar>
+      {roles.isPending ? <SkeletonRows rows={4} columns={3} /> : roles.isError ? <PanelError error={roles.error} retry={() => void roles.refetch()} />
+        : <DataTable title={t('roles')} minWidth="52rem" columns={['w-[30%]', '', 'w-24', 'w-14']}
+          headers={[t('role'), t('capabilities'), t('users'), <span className="sr-only">{t('actions')}</span>]}
+          empty={roles.data.roles.length ? undefined : t('emptyRoles')}>
+          {roles.data.roles.map((role) => <Table.Row key={role.id}>
+            <Table.Cell>
+              <div className="flex min-w-0 items-center gap-2 font-medium">
+                <span className="truncate">{roleName(role.id)}</span>
+                <Badge variant="neutral">{t(role.isBuiltin ? 'builtIn' : 'custom')}</Badge>
+              </div>
+              <div className="mt-1 line-clamp-2 text-xs text-kumo-subtle">{roleKeys[role.id] ? t(roleKeys[role.id] + 'Description') : role.description}</div>
+            </Table.Cell>
+            <Table.Cell>
+              <div className="flex flex-wrap gap-1">
+                {role.capabilities.map((capability) => <Badge key={capability} variant="neutral">
+                  <span title={capability}>{t(capabilityKeys[capability])}</span>
+                </Badge>)}
+              </div>
+            </Table.Cell>
+            <Table.Cell className="tabular-nums text-kumo-strong">{role.userCount}</Table.Cell>
+            <Table.Cell className="text-right">
+              <RowActions actions={role.isBuiltin ? [] : [
+                { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setRoleDialog(role) },
+                { label: t(role.userCount > 0 ? 'roleInUse' : 'delete'), icon: TrashIcon, danger: true, separated: true, disabled: busy || role.userCount > 0,
+                  onSelect: () => { deleteRole.reset(); setConfirm({ kind: 'delete', role }); } },
+              ]} />
+            </Table.Cell>
+          </Table.Row>)}
+        </DataTable>}
+    </section>}
     {userDialog && roles.data && <UserDialog
       user={userDialog === 'new' ? undefined : userDialog}
       roles={roles.data.roles} onClose={() => setUserDialog(undefined)}
     />}
-    {roleDialog && <RoleDialog onClose={() => setRoleDialog(false)} />}
+    {roleDialog && <RoleDialog role={roleDialog === 'new' ? undefined : roleDialog} onClose={() => setRoleDialog(undefined)} />}
     {confirm && <Confirm
       title={t(confirm.kind === 'disable' ? 'disableUser' : 'deleteRole')}
       description={confirm.kind === 'disable'

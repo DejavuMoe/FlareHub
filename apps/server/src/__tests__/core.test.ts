@@ -326,6 +326,22 @@ describe('owner bootstrap & sessions', () => {
     expect(me.status).toBe(200);
     expect(me.body.user.email).toBe('owner@example.com');
   });
+
+  test('password change verifies the current password and signs out other sessions', async () => {
+    const other = new Client();
+    expect((await other.post('/api/auth/login', { email: OWNER.email, password: OWNER.password })).status).toBe(200);
+
+    expect((await owner.post('/api/auth/password', { currentPassword: 'wrong-password!', newPassword: 'brand-new-password-1' })).status).toBe(400);
+    expect((await owner.post('/api/auth/password', { currentPassword: OWNER.password, newPassword: 'short' })).status).toBe(400);
+    const changed = await owner.post('/api/auth/password', { currentPassword: OWNER.password, newPassword: 'brand-new-password-1' });
+    expect(changed.status).toBe(200);
+    expect((await owner.get('/api/auth/me')).status).toBe(200);
+    expect((await other.get('/api/auth/me')).status).toBe(401);
+    expect((await new Client().post('/api/auth/login', { email: OWNER.email, password: OWNER.password })).status).toBe(401);
+
+    // Restore the original password for the rest of the suite.
+    expect((await owner.post('/api/auth/password', { currentPassword: 'brand-new-password-1', newPassword: OWNER.password })).status).toBe(200);
+  });
 });
 
 describe('TOTP 2FA', () => {
@@ -770,6 +786,10 @@ describe('RBAC enforcement', () => {
     const created = await owner.post('/api/rbac/roles', { name: 'DNS Editor', capabilities: ['asset:read', 'dns:write'] });
     expect(created.status).toBe(201);
     expect((await owner.post('/api/rbac/roles', { name: 'DNS Editor', capabilities: ['asset:read'] })).status).toBe(409);
+    expect((await owner.put(`/api/rbac/roles/${BUILTIN_ROLE_IDS.VIEWER}`, { name: 'Viewer+', capabilities: ['asset:read'] })).status).toBe(403);
+    const edited = await owner.put(`/api/rbac/roles/${created.body.role.id}`, { name: 'DNS Admin', capabilities: ['asset:read', 'dns:write', 'cache:purge'] });
+    expect(edited.status).toBe(200);
+    expect(edited.body.role).toMatchObject({ name: 'DNS Admin', capabilities: ['asset:read', 'dns:write', 'cache:purge'] });
     expect((await owner.del(`/api/rbac/roles/${created.body.role.id}`)).status).toBe(200);
   });
 
