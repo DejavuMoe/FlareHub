@@ -1,127 +1,97 @@
-import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
-import { Input } from '@cloudflare/kumo/components/input';
+import { Textarea } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
-import { ArrowRightIcon, PlayIcon, PlusIcon, TrashIcon, XIcon } from '@phosphor-icons/react';
+import {
+  ArrowRightIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, PencilSimpleIcon, PlayIcon, PlusIcon, StackIcon, TrashIcon,
+  UploadSimpleIcon,
+} from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select } from '../components/ui';
-import { AvailabilityBadge, JobStatusBadge, Panel, PlanBadge, formatValue } from '../components/workbench-ui';
 import {
-  ApiError, blueprintsApi, hasCapability, queryClient, zonesQuery,
-  type Blueprint, type BlueprintDryRun, type BlueprintValue, type ZoneDryRun,
+  EmptyState, ListItem, PageHeader, Panel, RowActions, SearchField, SkeletonBlock, SkeletonRows, SplitView,
+} from '../components/layout';
+import { Confirm, DataTable, DateValue, ErrorNotice, Modal } from '../components/ui';
+import { AvailabilityBadge, JobStatusBadge, PlanBadge, downloadText } from '../components/workbench-ui';
+import {
+  blueprintsApi, hasCapability, queryClient, zonesQuery,
+  type Blueprint, type BlueprintDryRun, type BlueprintInput, type BlueprintValue, type ZoneDryRun,
 } from '../lib/api';
+import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
+import { entryLabel, resolveEntry, valueSummary, type CatalogEntry } from './blueprint/catalog';
+import { BlueprintEditor, PlanTag, blueprintsKey, useCatalog } from './blueprint/editor';
 
 const route = getRouteApi('/_app/blueprints');
-const blueprintsKey = ['blueprints', 'list'] as const;
 
-/** Power Tweaks registry targets and their accepted values (server: POWER_TWEAKS). */
-const TARGETS: Array<{ id: string; values: BlueprintValue[] }> = [
-  { id: 'enable_js', values: [false, true] },
-  { id: 'ech', values: ['on', 'off'] },
-  { id: 'tiered_cache', values: ['on', 'off'] },
-  { id: 'leaked_credential_check', values: [true, false] },
-  { id: 'http3', values: ['on', 'off'] },
-  { id: '0rtt', values: ['on', 'off'] },
-  { id: 'early_hints', values: ['on', 'off'] },
-  { id: 'brotli', values: ['on', 'off'] },
-  { id: 'email_obfuscation', values: ['off', 'on'] },
-  { id: 'rocket_loader', values: ['off', 'on'] },
-  { id: 'mirage', values: ['off', 'on'] },
-];
-const CUSTOM = '__setting__';
+type EditorState = { blueprint?: Blueprint; initial?: BlueprintInput };
 
-type ItemDraft = { target: string; setting: string; value: string };
-
-function parseValue(text: string): BlueprintValue {
-  const trimmed = text.trim();
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
-  if (trimmed.startsWith('{')) return JSON.parse(trimmed) as Record<string, unknown>;
-  return trimmed;
+function useLabels(catalog: CatalogEntry[]) {
+  const { t, i18n } = useTranslation();
+  const exists = (key: string) => i18n.exists(key);
+  return {
+    label: (target: string) => entryLabel(resolveEntry(target, catalog), target, t),
+    value: (target: string, value: unknown) => valueSummary(resolveEntry(target, catalog), value, t, exists),
+  };
 }
 
-function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (blueprint: Blueprint) => void }) {
-  const { t } = useTranslation();
-  const [items, setItems] = useState<ItemDraft[]>([{ target: 'enable_js', setting: '', value: 'false' }]);
-  const create = useMutation({
-    mutationFn: (form: FormData) => {
-      let parsed: Array<{ target: string; value: BlueprintValue }>;
-      try {
-        parsed = items.map((item) => ({
-          target: item.target === CUSTOM ? 'setting:' + item.setting.trim() : item.target,
-          value: parseValue(item.value),
-        }));
-      } catch {
-        throw new ApiError(400);
-      }
-      return blueprintsApi.create({
-        name: String(form.get('name') ?? '').trim(),
-        description: String(form.get('description') ?? '').trim() || undefined,
-        items: parsed,
-      });
-    },
-    onSuccess: async ({ blueprint }) => {
-      await queryClient.invalidateQueries({ queryKey: blueprintsKey });
-      onCreated(blueprint);
-    },
-  });
-  const update = (index: number, patch: Partial<ItemDraft>) =>
-    setItems(items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    create.mutate(new FormData(event.currentTarget));
+/** Parses an exported blueprint file (`{ name, description, items }`, optionally wrapped in `{ blueprint }`). */
+function parseBlueprintFile(text: string): BlueprintInput | null {
+  try {
+    const raw = JSON.parse(text) as { blueprint?: unknown } & Record<string, unknown>;
+    const data = (raw.blueprint && typeof raw.blueprint === 'object' ? raw.blueprint : raw) as Record<string, unknown>;
+    if (typeof data.name !== 'string' || !Array.isArray(data.items)) return null;
+    const items = data.items.flatMap((item) => {
+      const entry = item as { target?: unknown; value?: unknown };
+      return typeof entry.target === 'string' && entry.value !== undefined
+        ? [{ target: entry.target, value: entry.value as BlueprintValue }] : [];
+    });
+    return items.length ? { name: data.name, description: typeof data.description === 'string' ? data.description : '', items } : null;
+  } catch {
+    return null;
   }
+}
 
-  return <Modal title={t('createBlueprint')} wide busy={create.isPending} onClose={onClose}>
-    <form className="grid gap-4" onSubmit={submit}>
-      <Input label={t('name')} name="name" required minLength={2} maxLength={100} />
-      <Input label={t('descriptionOptional')} name="description" maxLength={500} />
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">{t('blueprintItems')}</legend>
-        {items.map((item, index) => {
-          const known = TARGETS.find((target) => target.id === item.target);
-          return <div key={index} className="flex flex-wrap items-center gap-2">
-            <Select aria-label={t('target')} value={item.target} size="sm" className="w-64 max-w-full"
-              onChange={(target) => {
-                const next = TARGETS.find((option) => option.id === target);
-                update(index, { target, value: next ? String(next.values[0]) : '' });
-              }}
-              options={[
-                ...TARGETS.map((target) => ({ value: target.id, label: t('tweak_' + target.id, { defaultValue: target.id }) })),
-                { value: CUSTOM, label: t('customSetting') },
-              ]} />
-            {item.target === CUSTOM && <Input size="sm" className="w-48" aria-label={t('settingId')} placeholder="always_online"
-              required pattern="[a-z0-9_]+" value={item.setting} onChange={(event) => update(index, { setting: event.target.value })} />}
-            {known ? <Select aria-label={t('value')} value={item.value} size="sm" className="min-w-24"
-              onChange={(value) => update(index, { value })}
-              options={known.values.map((value) => ({ value: String(value), label: String(value) }))} />
-              : <Input size="sm" className="w-48" aria-label={t('value')} placeholder="on" required value={item.value}
-                onChange={(event) => update(index, { value: event.target.value })} />}
-            <Button size="sm" variant="ghost" shape="square" icon={XIcon} aria-label={t('remove')} disabled={items.length === 1}
-              onClick={() => setItems(items.filter((_, i) => i !== index))} />
-          </div>;
-        })}
-        <Button size="sm" className="w-fit" icon={PlusIcon} disabled={items.length >= 50}
-          onClick={() => setItems([...items, { target: 'http3', setting: '', value: 'on' }])}>{t('addItem')}</Button>
-      </fieldset>
-      <ErrorNotice error={create.error} />
-      <FormActions submit={t('createBlueprint')} onClose={onClose} busy={create.isPending} />
+function ImportDialog({ onClose, onReview }: { onClose: () => void; onReview: (input: BlueprintInput) => void }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  return <Modal size="xl" title={t('bp_importTitle')} description={t('bp_importHint')} onClose={onClose}>
+    <form className="grid gap-4" onSubmit={(event) => {
+      event.preventDefault();
+      const parsed = parseBlueprintFile(text);
+      if (parsed) onReview(parsed);
+      else setInvalid(true);
+    }}>
+      <Textarea aria-label={t('bp_importTitle')} rows={12} className="font-mono text-xs" spellCheck={false} value={text}
+        placeholder={'{\n  "name": "HTTPS everywhere",\n  "items": [{ "target": "setting:always_use_https", "value": "on" }]\n}'}
+        onChange={(event) => { setText(event.target.value); setInvalid(false); }} />
+      {invalid && <p className="text-sm text-kumo-danger">{t('bp_importInvalid')}</p>}
+      <input ref={file} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden
+        onChange={async (event) => {
+          const picked = event.target.files?.[0];
+          if (picked) { setText(await picked.text()); setInvalid(false); }
+          event.target.value = '';
+        }} />
+      <div className="flex flex-wrap justify-between gap-2">
+        <Button type="button" icon={UploadSimpleIcon} onClick={() => file.current?.click()}>{t('bp_importFile')}</Button>
+        <div className="flex gap-2">
+          <Button type="button" onClick={onClose}>{t('cancel')}</Button>
+          <Button type="submit" variant="primary" icon={ArrowRightIcon} disabled={!text.trim()}>{t('bp_importContinue')}</Button>
+        </div>
+      </div>
     </form>
   </Modal>;
 }
 
-function DryRunTable({ result }: { result: BlueprintDryRun }) {
+function DryRunResults({ result, labels }: { result: BlueprintDryRun; labels: ReturnType<typeof useLabels> }) {
   const { t } = useTranslation();
   return <div className="grid gap-3">
-    <div className="flex flex-wrap gap-4 text-sm">
+    <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums">
       <span>{t('zones')}: <strong>{result.summary.zones}</strong></span>
       <span>{t('accounts')}: <strong>{result.summary.accounts}</strong></span>
       <span className="text-kumo-info">{t('pendingChanges')}: <strong>{result.summary.changes}</strong></span>
@@ -129,31 +99,33 @@ function DryRunTable({ result }: { result: BlueprintDryRun }) {
     </div>
     {result.zones.map((zone) => 'error' in zone
       ? <Banner key={zone.cfZoneId} variant="error" size="sm" title={zone.cfZoneId} description={zone.error} />
-      : <ZoneDiff key={zone.cfZoneId} zone={zone} />)}
+      : <ZoneDiff key={zone.cfZoneId} zone={zone} labels={labels} />)}
   </div>;
 }
 
-function ZoneDiff({ zone }: { zone: ZoneDryRun }) {
+function ZoneDiff({ zone, labels }: { zone: ZoneDryRun; labels: ReturnType<typeof useLabels> }) {
   const { t } = useTranslation();
   return <div className="overflow-hidden rounded-lg border border-kumo-line">
     <div className="flex flex-wrap items-center gap-2 border-b border-kumo-line bg-kumo-elevated px-3 py-2 text-sm">
       <strong>{zone.zoneName}</strong><PlanBadge id={zone.plan} />
-      <span className="ml-auto text-xs text-kumo-subtle">{t('changeCount', { count: zone.changes })}</span>
+      <span className="ml-auto text-xs text-kumo-subtle tabular-nums">{t('changeCount', { count: zone.changes })}</span>
     </div>
-    <table className="diff-table w-full text-sm">
-      <thead><tr><th>{t('target')}</th><th>{t('before')}</th><th /><th>{t('after')}</th><th>{t('status')}</th></tr></thead>
+    <table className="diff-table w-full table-fixed text-sm">
+      <colgroup><col /><col className="w-[22%]" /><col className="w-8" /><col className="w-[22%]" /><col className="w-32" /></colgroup>
+      <thead><tr><th>{t('bp_colSetting')}</th><th>{t('before')}</th><th /><th>{t('after')}</th><th>{t('status')}</th></tr></thead>
       <tbody>
-        {zone.items.map((item) => <tr key={item.target} className={item.action === 'change' ? 'diff-modified' : item.action === 'error' ? 'diff-removed' : 'diff-unchanged'}>
+        {zone.items.map((item) => <tr key={item.target}
+          className={item.action === 'change' ? 'diff-modified' : item.action === 'error' ? 'diff-removed' : 'diff-unchanged'}>
           <td>
-            <div>{t('tweak_' + item.target, { defaultValue: item.title })}</div>
-            <AvailabilityBadge value={item.availability} />
+            <div className="truncate" title={labels.label(item.target)}>{labels.label(item.target)}</div>
+            {item.availability !== 'available' && <AvailabilityBadge value={item.availability} />}
           </td>
-          <td><code className="text-xs">{formatValue(item.before)}</code></td>
+          <td><span className="block truncate" title={labels.value(item.target, item.before)}>{labels.value(item.target, item.before)}</span></td>
           <td><ArrowRightIcon aria-hidden /></td>
-          <td><code className="text-xs">{formatValue(item.after)}</code></td>
+          <td><span className="block truncate" title={labels.value(item.target, item.after)}>{labels.value(item.target, item.after)}</span></td>
           <td>
             <JobStatusBadge value={item.action} />
-            {item.reason && <div className="mt-1 text-xs text-kumo-subtle">{item.reason}</div>}
+            {item.reason && <div className="mt-1 line-clamp-2 text-xs text-kumo-subtle" title={item.reason}>{item.reason}</div>}
           </td>
         </tr>)}
       </tbody>
@@ -161,14 +133,14 @@ function ZoneDiff({ zone }: { zone: ZoneDryRun }) {
   </div>;
 }
 
-function JobTracker({ jobId }: { jobId: string }) {
+function JobTracker({ jobId, labels }: { jobId: string; labels: ReturnType<typeof useLabels> }) {
   const { t } = useTranslation();
   const job = useQuery({
     queryKey: ['bulk-jobs', jobId],
     queryFn: ({ signal }) => blueprintsApi.job(jobId, signal),
     refetchInterval: (query) => (['queued', 'running'].includes(query.state.data?.job.status ?? 'queued') ? 1500 : false),
   });
-  if (job.isPending) return <Loading />;
+  if (job.isPending) return <Panel title={t('bulkJob')}><SkeletonRows rows={4} columns={5} /></Panel>;
   if (job.isError) return <ErrorNotice error={job.error} retry={() => void job.refetch()} />;
   const { job: info, items } = job.data;
   const done = info.okItems + info.failedItems + info.skippedItems;
@@ -176,26 +148,26 @@ function JobTracker({ jobId }: { jobId: string }) {
   for (const item of items) byZone.set(item.zoneName, [...(byZone.get(item.zoneName) ?? []), item]);
 
   return <Panel title={t('bulkJob')} description={<code className="text-xs">{info.id}</code>} actions={<JobStatusBadge value={info.status} />}>
-    <div className="grid gap-2 p-3 sm:px-4">
+    <div className="grid gap-2 p-4">
       <div className="h-2 overflow-hidden rounded-full bg-kumo-line" role="progressbar" aria-valuemin={0}
         aria-valuemax={info.totalItems} aria-valuenow={done} aria-label={t('progress')}>
-        <div className="h-full bg-kumo-brand transition-all" style={{ width: (info.totalItems ? (done / info.totalItems) * 100 : 0) + '%' }} />
+        <div className="h-full bg-kumo-brand transition-[width]" style={{ width: (info.totalItems ? (done / info.totalItems) * 100 : 0) + '%' }} />
       </div>
-      <div className="flex flex-wrap gap-4 text-sm">
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums">
         <span>{done} / {info.totalItems}</span>
         <span className="text-kumo-success">{t('st_ok')}: {info.okItems}</span>
         <span className="text-kumo-warning">{t('st_skipped')}: {info.skippedItems}</span>
         <span className="text-kumo-danger">{t('st_failed')}: {info.failedItems}</span>
       </div>
     </div>
-    <DataTable title={t('bulkJob')} headers={[t('zone'), t('target'), t('after'), t('status'), t('updatedAt')]}>
+    <DataTable title={t('bulkJob')} headers={[t('zone'), t('bp_colSetting'), t('after'), t('status'), t('updatedAt')]}>
       {[...byZone].flatMap(([zoneName, zoneItems]) => zoneItems.map((item, index) => <Table.Row key={item.id}>
         <Table.Cell className="font-medium">{index === 0 ? zoneName : ''}</Table.Cell>
-        <Table.Cell>{t('tweak_' + item.target, { defaultValue: item.target })}</Table.Cell>
-        <Table.Cell><code className="text-xs">{formatValue(item.after)}</code></Table.Cell>
+        <Table.Cell><span className="block max-w-64 truncate">{labels.label(item.target)}</span></Table.Cell>
+        <Table.Cell><span className="block max-w-48 truncate">{labels.value(item.target, item.after)}</span></Table.Cell>
         <Table.Cell>
           <JobStatusBadge value={item.status} />
-          {item.error && <div className="mt-1 max-w-72 text-xs break-words text-kumo-danger">{item.error}</div>}
+          {item.error && <div className="mt-1 line-clamp-2 max-w-72 text-xs text-kumo-danger" title={item.error}>{item.error}</div>}
         </Table.Cell>
         <Table.Cell><DateValue value={item.updatedAt} /></Table.Cell>
       </Table.Row>))}
@@ -203,55 +175,38 @@ function JobTracker({ jobId }: { jobId: string }) {
   </Panel>;
 }
 
-export function BlueprintsPage() {
+function Rollout({ blueprint, canApply, labels, onJob }: {
+  blueprint: Blueprint;
+  canApply: boolean;
+  labels: ReturnType<typeof useLabels>;
+  onJob: (jobId: string) => void;
+}) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canCreate = hasCapability(user, 'tweaks:write');
-  const canApply = hasCapability(user, 'bulk:execute');
-  const navigate = useNavigate();
-  const { id: selectedId, job: jobId } = route.useSearch();
-  const [creating, setCreating] = useState(false);
-  const [deleting, setDeleting] = useState<Blueprint | null>(null);
-  const [zoneIds, setZoneIds] = useState<Set<string>>(new Set());
-  const [zoneFilter, setZoneFilter] = useState('');
-  const [confirmApply, setConfirmApply] = useState(false);
-  const list = useQuery({ queryKey: blueprintsKey, queryFn: ({ signal }) => blueprintsApi.list(signal) });
   const zones = useQuery(zonesQuery);
-  const blueprints = list.data?.blueprints ?? [];
-  const selected = blueprints.find((item) => item.id === selectedId) ?? blueprints[0];
-  const select = (search: { id?: string; job?: string }) => void navigate({ to: '/blueprints', search, replace: true });
-
-  const dryRun = useMutation({ mutationFn: () => blueprintsApi.dryRun(selected!.id, [...zoneIds]) });
+  const [zoneIds, setZoneIds] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const dryRun = useMutation({ mutationFn: () => blueprintsApi.dryRun(blueprint.id, [...zoneIds]) });
   const apply = useMutation({
-    mutationFn: () => blueprintsApi.apply(selected!.id, [...zoneIds]),
-    onSuccess: ({ jobId: id }) => { setConfirmApply(false); select({ id: selected?.id, job: id }); },
-  });
-  const remove = useMutation({
-    mutationFn: (blueprint: Blueprint) => blueprintsApi.remove(blueprint.id),
-    onSuccess: async () => {
-      setDeleting(null);
-      select({});
-      await queryClient.invalidateQueries({ queryKey: blueprintsKey });
-    },
+    mutationFn: () => blueprintsApi.apply(blueprint.id, [...zoneIds]),
+    onSuccess: ({ jobId }) => { setConfirm(false); onJob(jobId); },
   });
 
-  const distinctZones = useMemo(() => {
-    const seen = new Map<string, NonNullable<typeof zones.data>['zones'][number]>();
-    for (const zone of zones.data?.zones ?? []) if (!seen.has(zone.cfZoneId)) seen.set(zone.cfZoneId, zone);
-    return [...seen.values()];
-  }, [zones.data]);
   const grouped = useMemo(() => {
-    const needle = zoneFilter.trim().toLowerCase();
-    const map = new Map<string, typeof distinctZones>();
-    for (const zone of distinctZones) {
+    const seen = new Set<string>();
+    const needle = filter.trim().toLowerCase();
+    const map = new Map<string, Array<{ id: string; name: string }>>();
+    for (const zone of zones.data?.zones ?? []) {
+      if (seen.has(zone.cfZoneId)) continue;
+      seen.add(zone.cfZoneId);
       if (needle && !zone.name.toLowerCase().includes(needle)) continue;
       const account = zone.accountName ?? zone.cfAccountId;
-      map.set(account, [...(map.get(account) ?? []), zone]);
+      map.set(account, [...(map.get(account) ?? []), { id: zone.cfZoneId, name: zone.name }]);
     }
     return [...map];
-  }, [distinctZones, zoneFilter]);
+  }, [zones.data, filter]);
 
-  function toggleZones(ids: string[], checked: boolean) {
+  function toggle(ids: string[], checked: boolean) {
     dryRun.reset();
     setZoneIds((current) => {
       const next = new Set(current);
@@ -263,78 +218,165 @@ export function BlueprintsPage() {
     });
   }
 
-  return <>
-    <PageHeading title={t('blueprints')} description={t('blueprintsDescription')}
-      actions={canCreate && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('createBlueprint')}</Button>} />
-    {list.isPending ? <Loading /> : list.isError ? <ErrorNotice error={list.error} retry={() => void list.refetch()} />
-      : <div className="grid items-start gap-4 lg:grid-cols-[20rem_1fr]">
-        <Panel title={t('blueprintLibrary')}>
-          <ul className="grid gap-1 p-2">
-            {blueprints.map((blueprint) => <li key={blueprint.id}>
-              <button type="button" onClick={() => { dryRun.reset(); select({ id: blueprint.id }); }}
-                className={'grid w-full gap-1 rounded-lg px-3 py-2 text-left text-sm ' + (blueprint.id === selected?.id ? 'bg-kumo-info-tint' : 'hover:bg-kumo-tint')}>
-                <span className="flex items-center gap-2 font-medium">
-                  {blueprint.name}
-                  <Badge variant={blueprint.isBuiltin ? 'info' : 'secondary'}>{t(blueprint.isBuiltin ? 'builtin' : 'custom')}</Badge>
-                </span>
-                <span className="text-xs text-kumo-subtle">{t('itemCount', { count: blueprint.items.length })}</span>
-              </button>
-            </li>)}
-            {!blueprints.length && <li className="p-3 text-sm text-kumo-subtle">{t('blueprintsEmpty')}</li>}
-          </ul>
-        </Panel>
-        {selected && <div className="grid gap-4">
-          <Panel title={selected.name} description={selected.description}
-            actions={!selected.isBuiltin && canCreate && <Button size="sm" variant="secondary-destructive" icon={TrashIcon}
-              onClick={() => { remove.reset(); setDeleting(selected); }}>{t('delete')}</Button>}>
-            <DataTable title={selected.name} headers={[t('target'), t('value'), t('apiEndpoint')]}>
-              {selected.items.map((item) => <Table.Row key={item.target}>
-                <Table.Cell>{t('tweak_' + item.target, { defaultValue: item.title })}</Table.Cell>
-                <Table.Cell><code className="text-xs">{formatValue(item.value)}</code></Table.Cell>
-                <Table.Cell><code className="text-xs text-kumo-subtle">{item.api ?? '—'}</code></Table.Cell>
-              </Table.Row>)}
-            </DataTable>
-          </Panel>
-          <Panel title={t('targetZones')} description={t('targetZonesDescription')}
-            actions={<span className="text-sm text-kumo-subtle">{t('selectedCount', { count: zoneIds.size })}</span>}>
-            <div className="grid gap-3 p-3 sm:px-4">
-              <Input type="search" className="w-full sm:max-w-72" aria-label={t('searchZones')} placeholder={t('searchZones')}
-                value={zoneFilter} onChange={(event) => setZoneFilter(event.target.value)} />
-              {zones.isPending ? <Loading /> : zones.isError ? <ErrorNotice error={zones.error} /> : <div className="grid max-h-80 gap-3 overflow-auto">
-                {grouped.map(([account, accountZones]) => {
-                  const ids = accountZones.map((zone) => zone.cfZoneId);
-                  const all = ids.every((id) => zoneIds.has(id));
-                  return <fieldset key={account} className="grid gap-1.5">
-                    <legend className="mb-1"><Checkbox label={account} checked={all} indeterminate={!all && ids.some((id) => zoneIds.has(id))}
-                      onCheckedChange={(checked) => toggleZones(ids, Boolean(checked))} /></legend>
-                    <div className="grid gap-1.5 pl-6 sm:grid-cols-2 xl:grid-cols-3">
-                      {accountZones.map((zone) => <Checkbox key={zone.cfZoneId} label={zone.name} checked={zoneIds.has(zone.cfZoneId)}
-                        onCheckedChange={(checked) => toggleZones([zone.cfZoneId], Boolean(checked))} />)}
-                    </div>
-                  </fieldset>;
-                })}
-                {!grouped.length && <p className="text-sm text-kumo-subtle">{t('noMatches')}</p>}
-              </div>}
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button disabled={!zoneIds.size} loading={dryRun.isPending} onClick={() => dryRun.mutate()}>{t('dryRunDiff')}</Button>
-                {canApply && <Button variant="primary" icon={PlayIcon} disabled={!zoneIds.size || !dryRun.data}
-                  onClick={() => { apply.reset(); setConfirmApply(true); }}>{t('runBulkJob')}</Button>}
-              </div>
-              {canApply && !dryRun.data && zoneIds.size > 0 && <p className="text-right text-xs text-kumo-subtle">{t('dryRunFirst')}</p>}
-              <ErrorNotice error={dryRun.error ?? (confirmApply ? null : apply.error)} />
-              {dryRun.data && <DryRunTable result={dryRun.data} />}
+  return <Panel title={t('bp_rollout')} description={t('bp_rolloutHint')}
+    actions={<span className="text-sm text-kumo-subtle tabular-nums">{t('bp_zonesSelected', { count: zoneIds.size })}</span>}>
+    <div className="grid gap-4 p-4">
+      <SearchField value={filter} onChange={setFilter} placeholder={t('bp_filterZones')} className="w-full sm:w-72" />
+      {zones.isPending ? <SkeletonBlock className="h-40" /> : zones.isError ? <ErrorNotice error={zones.error} /> : <div className="grid max-h-72 gap-4 overflow-y-auto pr-1">
+        {grouped.map(([account, accountZones]) => {
+          const ids = accountZones.map((zone) => zone.id);
+          const all = ids.every((id) => zoneIds.has(id));
+          return <fieldset key={account} className="grid gap-2">
+            <legend className="mb-1.5"><Checkbox label={<span className="font-medium">{account}</span>} checked={all}
+              indeterminate={!all && ids.some((id) => zoneIds.has(id))} onCheckedChange={(checked) => toggle(ids, Boolean(checked))} /></legend>
+            <div className="grid gap-x-4 gap-y-2 pl-6 sm:grid-cols-2 xl:grid-cols-3">
+              {accountZones.map((zone) => <Checkbox key={zone.id} label={<span className="truncate">{zone.name}</span>}
+                checked={zoneIds.has(zone.id)} onCheckedChange={(checked) => toggle([zone.id], Boolean(checked))} />)}
             </div>
-          </Panel>
-          {jobId && <JobTracker key={jobId} jobId={jobId} />}
-        </div>}
+          </fieldset>;
+        })}
+        {!grouped.length && <p className="text-sm text-kumo-subtle">{t('bp_noZones')}</p>}
       </div>}
-    {creating && <CreateDialog onClose={() => setCreating(false)} onCreated={(blueprint) => { setCreating(false); select({ id: blueprint.id }); }} />}
-    {deleting && <Confirm title={t('deleteBlueprint')} description={t('deleteBlueprintPrompt', { name: deleting.name })}
-      action={t('delete')} busy={remove.isPending} error={remove.error}
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
+        {canApply && !dryRun.data && zoneIds.size > 0 && <span className="mr-auto text-xs text-kumo-subtle">{t('bp_previewFirst')}</span>}
+        <Button icon={EyeIcon} disabled={!zoneIds.size} loading={dryRun.isPending} onClick={() => dryRun.mutate()}>{t('bp_preview')}</Button>
+        {canApply && <Button variant="primary" icon={PlayIcon} disabled={!zoneIds.size || !dryRun.data}
+          onClick={() => { apply.reset(); setConfirm(true); }}>{t('bp_run')}</Button>}
+      </div>
+      <ErrorNotice error={dryRun.error} />
+      {dryRun.data && <DryRunResults result={dryRun.data} labels={labels} />}
+    </div>
+    {confirm && <Confirm title={t('bp_run')}
+      description={t('bp_runPrompt', { name: blueprint.name, count: zoneIds.size, changes: dryRun.data?.summary.changes ?? 0 })}
+      action={t('bp_run')} variant="primary" busy={apply.isPending} error={apply.error}
+      onClose={() => setConfirm(false)} onConfirm={() => apply.mutate()} />}
+  </Panel>;
+}
+
+function BlueprintDetail({ blueprint, canModify, canCreate, labels, onEdit, onDuplicate, onDelete }: {
+  blueprint: Blueprint;
+  canModify: boolean;
+  canCreate: boolean;
+  labels: ReturnType<typeof useLabels>;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+  const { catalog } = useCatalog();
+  const exportJson = () => {
+    const slug = blueprint.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'blueprint';
+    downloadText(`${slug}.blueprint.json`, JSON.stringify({
+      name: blueprint.name, description: blueprint.description,
+      items: blueprint.items.map(({ target, value }) => ({ target, value })),
+    }, null, 2), 'application/json');
+  };
+  return <Panel title={blueprint.name} description={blueprint.description || undefined}
+    actions={<>
+      {canModify && <Button size="sm" icon={PencilSimpleIcon} onClick={onEdit}>{t('bp_edit')}</Button>}
+      <RowActions actions={[
+        canCreate && { label: t('bp_duplicate'), icon: CopySimpleIcon, onSelect: onDuplicate },
+        { label: t('bp_export'), icon: DownloadSimpleIcon, onSelect: exportJson },
+        canModify && { label: t('bp_delete'), icon: TrashIcon, danger: true, separated: true, onSelect: onDelete },
+      ]} />
+    </>}>
+    <table className="data-table w-full table-fixed">
+      <colgroup><col /><col className="w-[34%]" /><col className="w-32" /></colgroup>
+      <thead><tr><th>{t('bp_colSetting')}</th><th>{t('bp_colValue')}</th><th>{t('bp_colPlan')}</th></tr></thead>
+      <tbody>
+        {blueprint.items.map((item) => {
+          const entry = resolveEntry(item.target, catalog);
+          const value = labels.value(item.target, item.value);
+          return <tr key={item.target}>
+            <td>
+              <span className="block truncate text-kumo-default" title={labels.label(item.target)}>{labels.label(item.target)}</span>
+              <code className="block truncate font-mono text-[0.6875rem] text-kumo-subtle">{entry?.id ?? item.target}</code>
+            </td>
+            <td><span className="block truncate" title={value}>{value}</span></td>
+            <td><PlanTag entry={entry} /></td>
+          </tr>;
+        })}
+      </tbody>
+    </table>
+    {!canModify && canCreate && <p className="border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">{t('bp_readOnly')}</p>}
+  </Panel>;
+}
+
+export function BlueprintsPage() {
+  const { t } = useTranslation();
+  const user = usePrincipal();
+  const canCreate = hasCapability(user, 'tweaks:write');
+  const canApply = hasCapability(user, 'bulk:execute');
+  const isAdmin = hasCapability(user, 'system:admin');
+  const navigate = useNavigate();
+  const { id: selectedId, job: jobId } = route.useSearch();
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [deleting, setDeleting] = useState<Blueprint | null>(null);
+  const [filter, setFilter] = useState('');
+  const list = useQuery({ queryKey: blueprintsKey, queryFn: ({ signal }) => blueprintsApi.list(signal) });
+  const { catalog } = useCatalog();
+  const labels = useLabels(catalog);
+  const blueprints = list.data?.blueprints ?? [];
+  const selected = blueprints.find((item) => item.id === selectedId) ?? blueprints[0];
+  const select = (search: { id?: string; job?: string }) => void navigate({ to: '/blueprints', search, replace: true });
+  const needle = filter.trim().toLowerCase();
+  const visible = needle ? blueprints.filter((item) => item.name.toLowerCase().includes(needle)) : blueprints;
+
+  const remove = useMutation({
+    mutationFn: (blueprint: Blueprint) => blueprintsApi.remove(blueprint.id),
+    onSuccess: async (_, blueprint) => {
+      setDeleting(null);
+      select({});
+      notify.success(t('bp_deleted'), blueprint.name);
+      await queryClient.invalidateQueries({ queryKey: blueprintsKey });
+    },
+  });
+
+  const createActions = canCreate && <>
+    <Button icon={UploadSimpleIcon} onClick={() => setImporting(true)}>{t('bp_import')}</Button>
+    <Button variant="primary" icon={PlusIcon} onClick={() => setEditor({})}>{t('bp_new')}</Button>
+  </>;
+
+  return <>
+    <PageHeader title={t('nav_blueprints')} description={t('bp_description')} actions={createActions} />
+    {list.isPending ? <SplitView list={<SkeletonBlock className="h-64" />}><SkeletonBlock className="h-80" /></SplitView>
+      : list.isError ? <ErrorNotice error={list.error} retry={() => void list.refetch()} />
+        : !blueprints.length ? <div className="panel">
+          <EmptyState icon={StackIcon} title={t('bp_emptyTitle')} description={t('bp_emptyBody')} action={createActions} />
+        </div>
+          : <SplitView list={<div className="panel overflow-hidden">
+            <div className="border-b border-kumo-hairline p-2.5">
+              <SearchField className="w-full" value={filter} onChange={setFilter} placeholder={t('bp_search')} />
+            </div>
+            <div className="fh-list max-h-[calc(100dvh-14rem)] overflow-y-auto p-1.5">
+              {visible.map((blueprint) => <ListItem key={blueprint.id} selected={blueprint.id === selected?.id}
+                onSelect={() => select({ id: blueprint.id })} title={blueprint.name}
+                meta={<>{t('bp_settingsCount', { count: blueprint.items.length })} · <DateValue value={blueprint.updatedAt} /></>} />)}
+              {!visible.length && <p className="p-3 text-sm text-kumo-subtle">{t('noMatches')}</p>}
+            </div>
+          </div>}>
+            {selected && <>
+              <BlueprintDetail blueprint={selected} labels={labels} canCreate={canCreate}
+                canModify={canCreate && (selected.createdBy === user.userId || isAdmin)}
+                onEdit={() => setEditor({ blueprint: selected })}
+                onDuplicate={() => setEditor({ initial: {
+                  name: t('bp_copySuffix', { name: selected.name }).slice(0, 100),
+                  description: selected.description,
+                  items: selected.items.map(({ target, value }) => ({ target, value })),
+                } })}
+                onDelete={() => { remove.reset(); setDeleting(selected); }} />
+              <Rollout key={selected.id} blueprint={selected} canApply={canApply} labels={labels}
+                onJob={(id) => select({ id: selected.id, job: id })} />
+              {jobId && <JobTracker key={jobId} jobId={jobId} labels={labels} />}
+            </>}
+          </SplitView>}
+    {editor && <BlueprintEditor blueprint={editor.blueprint} initial={editor.initial} onClose={() => setEditor(null)}
+      onSaved={(blueprint) => { setEditor(null); select({ id: blueprint.id }); }} />}
+    {importing && <ImportDialog onClose={() => setImporting(false)}
+      onReview={(initial) => { setImporting(false); setEditor({ initial }); }} />}
+    {deleting && <Confirm title={t('bp_deleteTitle')} description={t('bp_deletePrompt', { name: deleting.name })}
+      action={t('bp_delete')} busy={remove.isPending} error={remove.error}
       onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
-    {confirmApply && selected && <Confirm title={t('runBulkJob')}
-      description={t('runBulkJobPrompt', { name: selected.name, count: zoneIds.size, changes: dryRun.data?.summary.changes ?? 0 })}
-      action={t('runBulkJob')} busy={apply.isPending} error={apply.error}
-      onClose={() => setConfirmApply(false)} onConfirm={() => apply.mutate()} />}
   </>;
 }

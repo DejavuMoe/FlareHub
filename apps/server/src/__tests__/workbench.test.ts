@@ -423,7 +423,7 @@ describe('workbench setup', () => {
     expect((await operator.post('/api/auth/login', { email: 'wb-operator@example.com', password: 'operator-password-1' })).status).toBe(200);
   });
 
-  test('workbench tables exist and built-in blueprints are seeded', () => {
+  test('workbench tables exist and no blueprints are seeded', () => {
     const tables = sqlite()
       .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
       .all()
@@ -442,15 +442,23 @@ describe('workbench setup', () => {
     ]) {
       expect(tables).toContain(t);
     }
-    const free = sqlite()
-      .query<{ tweaks_json: string }, []>(`SELECT tweaks_json FROM blueprints WHERE name = 'Free Plan Speed & De-bloat'`)
-      .get();
-    const items = JSON.parse(free!.tweaks_json) as Array<{ target: string; value: unknown }>;
-    expect(items).toContainEqual({ target: 'enable_js', value: false });
-    expect(items).toContainEqual({ target: 'http3', value: 'on' });
-    expect(items).toContainEqual({ target: 'early_hints', value: 'on' });
-    expect(items).toContainEqual({ target: 'ech', value: 'on' });
-    expect(sqlite().query(`SELECT 1 FROM blueprints WHERE name = 'Strict Security Baseline'`).get()).toBeTruthy();
+    expect(sqlite().query<{ n: number }, []>('SELECT COUNT(*) AS n FROM blueprints').get()!.n).toBe(0);
+  });
+
+  test('legacy built-in blueprints are kept only while something references them', async () => {
+    const { retireBuiltinBlueprints } = await import('../db/workbench-tables');
+    const db = sqlite();
+    const insert = db.prepare(
+      `INSERT INTO blueprints (id, name, description, tweaks_json, is_builtin, created_at, updated_at) VALUES (?, ?, '', '[]', 1, 0, 0)`
+    );
+    insert.run('bp_legacy_unused', 'Legacy unused');
+    insert.run('bp_legacy_used', 'Legacy used');
+    db.run(`INSERT INTO bulk_jobs (id, kind, blueprint_id, status, created_at) VALUES ('job_legacy', 'blueprint_apply', 'bp_legacy_used', 'completed', 0)`);
+    retireBuiltinBlueprints(db);
+    expect(db.query(`SELECT 1 FROM blueprints WHERE id = 'bp_legacy_unused'`).get()).toBeNull();
+    expect(db.query<{ is_builtin: number }, []>(`SELECT is_builtin FROM blueprints WHERE id = 'bp_legacy_used'`).get()!.is_builtin).toBe(0);
+    db.run(`DELETE FROM bulk_jobs WHERE id = 'job_legacy'`);
+    db.run(`DELETE FROM blueprints WHERE id = 'bp_legacy_used'`);
   });
 });
 
@@ -786,7 +794,9 @@ describe('Power Tweaks', () => {
       ['0rtt', 'brotli', 'early_hints', 'ech', 'email_obfuscation', 'enable_js', 'http3', 'leaked_credential_check', 'mirage', 'rocket_loader', 'tiered_cache'].sort()
     );
     expect(resolveTarget('mirage')!.plans.free).toBe('pro_required');
-    expect(resolveTarget('setting:china_network')!.plans.pro).toBe('enterprise_required');
+    expect(resolveTarget('setting:china_network_enabled')!.plans.pro).toBe('enterprise_required');
+    expect(resolveTarget('setting:polish')!.plans).toMatchObject({ free: 'pro_required', pro: 'available' });
+    expect(resolveTarget('setting:china_network')).toBeNull(); // not a Cloudflare setting id
     expect(resolveTarget('nope')).toBeNull();
   });
 
@@ -845,12 +855,33 @@ describe('Power Tweaks', () => {
 describe('Blueprints', () => {
   let freeSpeedId = '';
 
-  test('lists built-in blueprints first', async () => {
+  test('creates a blueprint and lists it with its targets resolved', async () => {
+    const created = await owner.post('/api/blueprints', {
+      name: 'Free Plan Speed & De-bloat',
+      items: [
+        { target: 'enable_js', value: false },
+        { target: 'http3', value: 'on' },
+        { target: 'early_hints', value: 'on' },
+        { target: 'ech', value: 'on' },
+        { target: '0rtt', value: 'on' },
+        { target: 'brotli', value: 'on' },
+        { target: 'tiered_cache', value: 'on' },
+        { target: 'rocket_loader', value: 'off' },
+        { target: 'email_obfuscation', value: 'off' },
+        { target: 'mirage', value: 'off' },
+      ],
+    });
+    expect(created.status).toBe(201);
     const res = await viewer.get('/api/blueprints');
     expect(res.status).toBe(200);
-    const names = res.body.blueprints.map((b: any) => b.name);
-    expect(names.slice(0, 2).sort()).toEqual(['Free Plan Speed & De-bloat', 'Strict Security Baseline']);
-    freeSpeedId = res.body.blueprints.find((b: any) => b.name === 'Free Plan Speed & De-bloat').id;
+    const found = res.body.blueprints.find((b: any) => b.name === 'Free Plan Speed & De-bloat');
+    expect(found.items).toHaveLength(10);
+    expect(found).not.toHaveProperty('isBuiltin');
+    freeSpeedId = found.id;
+
+    const targets = await viewer.get('/api/blueprints/targets');
+    expect(targets.status).toBe(200);
+    expect(targets.body.tweaks.map((t: any) => t.id)).toContain('enable_js');
   });
 
   test('dry-run produces a cross-account, per-zone Before/After diff without writing', async () => {
@@ -898,17 +929,38 @@ describe('Blueprints', () => {
     expect(calls.some((c) => c.method === 'PATCH' && /^\/zones\/[^/]+\/settings$/.test(c.path))).toBe(false);
   });
 
-  test('custom blueprints: validation, create, delete; built-ins are protected', async () => {
+  test('custom blueprints: catalogue validation, create, update, delete', async () => {
     const bad = await owner.post('/api/blueprints', { name: 'Bad', items: [{ target: 'nope', value: 'on' }] });
     expect(bad.status).toBe(400);
+    const unknownSetting = await owner.post('/api/blueprints', { name: 'Bad', items: [{ target: 'setting:not_a_setting', value: 'on' }] });
+    expect(unknownSetting.status).toBe(400);
+    const badEnum = await owner.post('/api/blueprints', { name: 'Bad', items: [{ target: 'setting:ssl', value: 'bogus' }] });
+    expect(badEnum.status).toBe(400);
+    const badRange = await owner.post('/api/blueprints', { name: 'Bad', items: [{ target: 'setting:browser_cache_ttl', value: -5 }] });
+    expect(badRange.status).toBe(400);
+
     const created = await owner.post('/api/blueprints', {
       name: 'HTTPS only',
       items: [{ target: 'setting:always_use_https', value: 'on' }],
     });
     expect(created.status).toBe(201);
+    const id = created.body.blueprint.id;
     expect((await viewer.post('/api/blueprints', { name: 'X', items: [{ target: 'http3', value: 'on' }] })).status).toBe(403);
-    expect((await owner.del(`/api/blueprints/${freeSpeedId}`)).status).toBe(409);
-    expect((await owner.del(`/api/blueprints/${created.body.blueprint.id}`)).status).toBe(200);
+
+    const update = { name: 'HTTPS + TLS 1.2', description: 'Edited', items: [
+      { target: 'setting:always_use_https', value: 'on' },
+      { target: 'setting:min_tls_version', value: '1.2' },
+      { target: 'setting:browser_cache_ttl', value: 14400 },
+    ] };
+    expect((await viewer.put(`/api/blueprints/${id}`, update)).status).toBe(403);
+    expect((await owner.put(`/api/blueprints/${id}`, { ...update, items: [{ target: 'setting:min_tls_version', value: '9' }] })).status).toBe(400);
+    const updated = await owner.put(`/api/blueprints/${id}`, update);
+    expect(updated.status).toBe(200);
+    expect(updated.body.blueprint).toMatchObject({ name: 'HTTPS + TLS 1.2', description: 'Edited' });
+    expect(updated.body.blueprint.items).toHaveLength(3);
+
+    expect((await owner.del(`/api/blueprints/${id}`)).status).toBe(200);
+    expect((await owner.get(`/api/blueprints/${id}`)).status).toBe(404);
   });
 });
 
