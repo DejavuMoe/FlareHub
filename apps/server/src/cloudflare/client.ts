@@ -280,3 +280,61 @@ function tokenVerdict(result: TokenVerifyResult | undefined): VerifyResult {
     error: valid ? undefined : `Token status is '${result.status}'`,
   };
 }
+
+export interface CfGraphqlOptions {
+  priority?: RequestPriority;
+  timeoutMs?: number;
+}
+
+/**
+ * Cloudflare GraphQL Analytics API call (`POST /client/v4/graphql`). Counted against the same
+ * per-identity rate-limit bucket as REST calls. GraphQL replies use `{ data, errors }` instead
+ * of the REST envelope; any reported error raises CloudflareApiError.
+ */
+export async function cfGraphql<T = unknown>(
+  auth: CfAuth,
+  query: string,
+  variables: Record<string, unknown> = {},
+  opts: CfGraphqlOptions = {}
+): Promise<T> {
+  const key = rateLimitKeyFor(auth);
+  cfRateLimiter.consume(key, opts.priority ?? 'interactive');
+
+  let res: Response;
+  try {
+    res = await fetchImpl(`${CF_API_BASE}/graphql`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...buildAuthHeaders(auth) },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw new CloudflareApiError(`Cloudflare GraphQL request failed: ${sanitizeUpstreamMessage(err, [auth.secret])}`, 0);
+  }
+
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get('retry-after'));
+    cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
+  }
+
+  type GraphqlPayload = { data?: T | null; errors?: Array<{ message?: unknown }> | null };
+  let payload: GraphqlPayload | null = null;
+  try {
+    payload = (await res.json()) as GraphqlPayload;
+  } catch {
+    payload = null;
+  }
+  if (!payload || typeof payload !== 'object') {
+    throw new CloudflareApiError(`Cloudflare GraphQL returned a non-JSON response (HTTP ${res.status})`, res.status);
+  }
+  const errors: CfApiMessage[] = Array.isArray(payload.errors)
+    ? payload.errors.slice(0, 5).map((e) => ({
+        code: 0,
+        message: sanitizeUpstreamMessage(typeof e?.message === 'string' ? e.message : 'Unknown error', [auth.secret]),
+      }))
+    : [];
+  if (!res.ok || errors.length || payload.data == null) {
+    throw new CloudflareApiError(describeErrors(errors, `HTTP ${res.status}`), res.status || 400, errors);
+  }
+  return payload.data;
+}

@@ -3,6 +3,7 @@ import { getMasterKey } from './crypto/vault';
 import { initDatabase } from './db';
 import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
+import { startAnalyticsArchiver } from './services/analytics';
 
 initDatabase();
 getMasterKey(); // fail fast on a malformed key; generates data/master.key on first start
@@ -24,6 +25,9 @@ const sweep = setInterval(() => {
   }
 }, 60 * 60 * 1000);
 sweep.unref?.();
+
+// Optional long-term GraphQL analytics archive (only zones with an enabled policy are pulled).
+startAnalyticsArchiver();
 
 console.log(`[flarehub] listening on http://${server.hostname}:${server.port} (data: ${config.dataDir})`);
 

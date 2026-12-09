@@ -8,6 +8,14 @@ import { rbacRoutes } from './routes/rbac';
 import { credentialRoutes } from './routes/credentials';
 import { assetRoutes } from './routes/assets';
 import { auditRoutes } from './routes/audit';
+import { snapshotRoutes, zoneSnapshotRoutes } from './routes/snapshots';
+import { dnsRoutes, zoneDnsRoutes } from './routes/dns';
+import { analyticsRoutes, cacheRoutes, rulesetRoutes, sslRoutes } from './routes/zone-ops';
+import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes } from './routes/tweaks';
+import { openapiRoutes } from './routes/openapi';
+import { CloudflareApiError } from './cloudflare/client';
+import { RateLimitExceededError } from './cloudflare/rate-limiter';
+import { ApiError } from './lib/errors';
 import type { AppEnv } from './lib/http';
 
 const startedAt = Date.now();
@@ -63,7 +71,21 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/rbac', rbacRoutes)
     .route('/api/credentials', credentialRoutes)
     .route('/api/assets', assetRoutes)
-    .route('/api/audit', auditRoutes);
+    .route('/api/audit', auditRoutes)
+    // M3 site workbench (zone scoped)
+    .route('/api/zones/:zoneId/dns', zoneDnsRoutes)
+    .route('/api/zones/:zoneId/ssl', sslRoutes)
+    .route('/api/zones/:zoneId/cache', cacheRoutes)
+    .route('/api/zones/:zoneId/rulesets', rulesetRoutes)
+    .route('/api/zones/:zoneId/analytics', analyticsRoutes)
+    .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
+    .route('/api/zones/:zoneId/snapshots', zoneSnapshotRoutes)
+    // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
+    .route('/api/dns', dnsRoutes)
+    .route('/api/blueprints', blueprintRoutes)
+    .route('/api/bulk-jobs', bulkJobRoutes)
+    .route('/api/openapi', openapiRoutes)
+    .route('/api/snapshots', snapshotRoutes);
 
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
@@ -77,6 +99,14 @@ export function createApp(opts: { webDistDir?: string } = {}) {
 
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();
+    if (err instanceof ApiError) return c.json({ error: err.message, ...err.details }, err.status);
+    if (err instanceof RateLimitExceededError) {
+      return c.json({ error: err.message, retryAfterMs: err.retryAfterMs }, 429);
+    }
+    if (err instanceof CloudflareApiError) {
+      // Upstream messages are already sanitized by the Cloudflare client.
+      return c.json({ error: `Cloudflare API error: ${err.message}`, cfStatus: err.status, cfErrors: err.errors }, 502);
+    }
     console.error('[flarehub] Unhandled error:', err);
     return c.json({ error: 'Internal server error' }, 500);
   });
