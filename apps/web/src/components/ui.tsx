@@ -6,7 +6,7 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Select as KumoSelect } from '@cloudflare/kumo/components/select';
 import { Table } from '@cloudflare/kumo/components/table';
 import { CloudIcon, SpinnerGapIcon } from '@phosphor-icons/react';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../lib/api';
 import { useDensity } from '../lib/preferences';
@@ -172,6 +172,7 @@ export function Select({
   className?: string;
   description?: ReactNode;
 }) {
+  const triggerId = useId();
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
   const hasEmpty = options.some((option) => option.value === '');
@@ -186,9 +187,9 @@ export function Select({
       placeholder={placeholder}
       size={size}
       className={className ?? (label ? 'w-full' : 'min-w-32')}
+      id={triggerId}
       disabled={disabled}
       required={required || undefined}
-      name={hasEmpty ? undefined : name}
       items={items}
       value={selected}
       onValueChange={(next) => {
@@ -200,7 +201,17 @@ export function Select({
       {options.map((option) => <KumoSelect.Option key={option.value || EMPTY_OPTION}
         value={toInternal(option.value)} disabled={option.disabled}>{option.label}</KumoSelect.Option>)}
     </KumoSelect>
-    {hasEmpty && name && <input type="hidden" name={name} value={current} />}
+    {/*
+      Form value carrier: disabled selects are left out of FormData, and `required` blocks submitting an empty
+      value through native constraint validation (a visually hidden, non-readonly input so it is validated);
+      when the browser focuses it as the first invalid control, focus moves to the Select trigger.
+    */}
+    {name && <input
+      className="sr-only" tabIndex={-1} aria-hidden
+      name={name} value={current} required={required} disabled={disabled}
+      onChange={() => undefined}
+      onFocus={() => document.getElementById(triggerId)?.focus()}
+    />}
   </>;
 }
 

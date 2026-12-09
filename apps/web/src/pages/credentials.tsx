@@ -150,8 +150,12 @@ function CredentialDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
     <form className="grid gap-4" onSubmit={submit}>
       <div className="grid gap-1.5">
         <span className="text-base font-medium">{t('credentialType')}</span>
-        <Segmented label={t('credentialType')} value={type} fullWidth
-          onChange={(value) => { setType(value); add.reset(); }}
+        <Segmented label={t('credentialType')} value={type} fullWidth disabled={add.isPending}
+          onChange={(value) => {
+            if (add.isPending) return;
+            setType(value);
+            add.reset();
+          }}
           options={AUTH_TYPE_ORDER.map((kind) => ({ value: kind, label: t(kind) }))} />
         <p className="text-sm text-kumo-subtle">{t('authHint_' + type)}</p>
       </div>

@@ -23,7 +23,7 @@
   }
 
   :root {
-    --flarehub-focus-ring: color-mix(in oklab, var(--color-kumo-brand) 40%, transparent);
+    --flarehub-focus-ring: color-mix(in srgb, var(--color-kumo-brand) 80%, transparent);
   }
 
   kbd {

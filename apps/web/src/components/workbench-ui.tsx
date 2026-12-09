@@ -210,7 +210,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
         tabIndex={index === checkedIndex ? 0 : -1}
         onClick={() => onChange(option.value)}
         className={(fullWidth ? 'min-w-0 flex-1 truncate ' : '') + 'cursor-pointer rounded-md px-2.5 py-1 text-[0.8125rem] leading-5 whitespace-nowrap transition-colors '
-          + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/40 '
+          + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/80 '
           + 'disabled:cursor-not-allowed disabled:opacity-50 '
           + (checked
             ? 'bg-kumo-base font-medium text-kumo-default shadow-xs'
