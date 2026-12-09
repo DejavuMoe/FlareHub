@@ -7,6 +7,44 @@ import type { Database } from 'bun:sqlite';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type RiskLevel = 'L0' | 'L1' | 'L2';
+export const OPENAPI_CATEGORIES = [
+  'dns', 'ssl_tls', 'caching_speed', 'security_waf', 'rules_redirects', 'dev_platform', 'network_email', 'account_admin',
+] as const;
+export type OpenApiCategory = (typeof OPENAPI_CATEGORIES)[number];
+
+const categoryPatterns: readonly [OpenApiCategory, RegExp][] = [
+  ['dns', /\b(?:dns|dnssec|secondary dns|registrar)\b/],
+  ['ssl_tls', /\b(?:ssl|tls|mtls|https|hsts|certificate|certificates|origin ca|keyless|acm|ech|0rtt|custom hostname)\b/],
+  ['security_waf', /\b(?:waf|firewall|ddos|bot management|bot settings|turnstile|rate limits?|rate limiting|leaked credentials?|api shield|schema validation|security center|cloudforce one)\b/],
+  ['caching_speed', /\b(?:cache|caching|purge|http3|early hints|rocket loader|development mode|minify|polish|mirage|argo|speed|compression|analytics|waiting room)\b/],
+  ['rules_redirects', /\b(?:rulesets?|page rules|transform rules|origin rules|redirects?|rules lists|url normalization)\b/],
+  ['dev_platform', /\b(?:workers?|pages|durable objects?|kv|d1|r2|queues?|workflows?|snippets|images|stream|ai|vectorize|hyperdrive|browser rendering|realtime)\b/],
+  ['network_email', /\b(?:tunnels?|cfd tunnel|warp|email|magic wan|magic transit|spectrum|load balanc\w*|healthchecks|zero trust|access|gateway|devices?|addressing|network|bgp|ipam)\b/],
+];
+
+export function categoryForOperation(path: string, tag: string): OpenApiCategory {
+  if (/\/email(?:\/|_routing\b)/.test(path)) return 'network_email';
+  // Use resource names in the path before falling back to tags on newer schema endpoints.
+  for (const text of [path.replace(/\{[^}]+\}/g, ''), tag]) {
+    const words = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+    const category = categoryPatterns.find(([, pattern]) => pattern.test(words));
+    if (category) return category[0];
+  }
+  return 'account_admin';
+}
+
+/** Classify on upgrade without dropping the user's last synced schema or rebuilding FTS. */
+export function initOpenApiCategories(sqlite: Database): void {
+  if (sqlite.query("SELECT 1 FROM pragma_table_info('openapi_operations') WHERE name = 'category'").get()) return;
+  sqlite.transaction(() => {
+    sqlite.run("ALTER TABLE openapi_operations ADD COLUMN category TEXT NOT NULL DEFAULT 'account_admin'");
+    const update = sqlite.prepare('UPDATE openapi_operations SET category = ? WHERE operation_id = ?');
+    const rows = sqlite.query<{ operation_id: string; path: string; tag: string }, []>(
+      'SELECT operation_id, path, tag FROM openapi_operations'
+    ).all();
+    for (const row of rows) update.run(categoryForOperation(row.path, row.tag), row.operation_id);
+  })();
+}
 
 export interface OpenApiParameter {
   name: string;
@@ -89,8 +127,8 @@ export function replaceOpenApiIndex(
     sqlite.run('DELETE FROM openapi_operations');
     sqlite.run('DELETE FROM openapi_operations_fts');
     const insertOp = sqlite.prepare(
-      `INSERT INTO openapi_operations (operation_id, method, path, tag, summary, description, risk_level, spec_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO openapi_operations (operation_id, method, path, tag, summary, description, risk_level, spec_json, category)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     const insertFts = sqlite.prepare(
       `INSERT INTO openapi_operations_fts (operation_id, method, path, tag, summary, description)
@@ -117,7 +155,8 @@ export function replaceOpenApiIndex(
         op.summary || op.operationId,
         description,
         riskLevelFor(op.method, op.path),
-        specJson
+        specJson,
+        categoryForOperation(op.path, op.tag)
       );
       // Paths are indexed with separators spelled out so `dns_records` / `zone_id` are searchable.
       insertFts.run(

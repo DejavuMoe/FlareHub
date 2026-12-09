@@ -11,6 +11,7 @@ import { auditRoutes } from './routes/audit';
 import { snapshotRoutes, zoneSnapshotRoutes } from './routes/snapshots';
 import { dnsRoutes, zoneDnsRoutes } from './routes/dns';
 import { analyticsRoutes, cacheRoutes, rulesetRoutes, sslRoutes } from './routes/zone-ops';
+import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes } from './routes/tweaks';
 import { openapiRoutes } from './routes/openapi';
 import { devPlatformAccountRoutes, zoneWorkerRoutes } from './routes/dev-platform';
@@ -95,7 +96,8 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/blueprints', blueprintRoutes)
     .route('/api/bulk-jobs', bulkJobRoutes)
     .route('/api/openapi', openapiRoutes)
-    .route('/api/snapshots', snapshotRoutes);
+    .route('/api/snapshots', snapshotRoutes)
+    .route('/api', zoneExtrasRoutes);
 
   mountMcp(app);
   mountDriftTerraformRoutes(app);
