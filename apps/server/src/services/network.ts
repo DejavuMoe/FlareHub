@@ -64,8 +64,32 @@ interface TunnelConfigResult {
   created_at?: string;
 }
 
+/** Marker that replaces URL userinfo (`user:password@`) in tunnel service URLs. */
+export const URL_CREDENTIALS_REDACTED = '[REDACTED]';
+// Userinfo runs to the LAST `@` of the authority (as in WHATWG URL parsing), so a password
+// that contains a raw `@` is masked entirely.
+const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi;
+
+/** Masks embedded credentials: `https://user:secret@host` → `https://[REDACTED]@host`. */
+export function redactUrlCredentials(text: string): string {
+  return text.replace(URL_USERINFO_RE, `$1${URL_CREDENTIALS_REDACTED}@`);
+}
+
+/** Recursively masks URL userinfo in every string of a tunnel configuration. */
+function redactConfigUrls(value: unknown, depth = 0): unknown {
+  if (depth > 20) return null;
+  if (typeof value === 'string') return redactUrlCredentials(value);
+  if (Array.isArray(value)) return value.map((v) => redactConfigUrls(v, depth + 1));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, redactConfigUrls(v, depth + 1)])
+    );
+  }
+  return value;
+}
+
 function serializeTunnelConfig(tunnelId: string, r: TunnelConfigResult | null | undefined) {
-  const config = (stripSensitive(r?.config ?? null) ?? null) as Record<string, unknown> | null;
+  const config = (redactConfigUrls(stripSensitive(r?.config ?? null)) ?? null) as Record<string, unknown> | null;
   return {
     tunnelId: r?.tunnel_id ?? tunnelId,
     version: typeof r?.version === 'number' ? r.version : null,
@@ -129,7 +153,13 @@ export function validateIngress(ingress: Array<{ hostname?: string; path?: strin
   if (!ingress.length) issues.push('At least one ingress rule is required');
   ingress.forEach((rule, i) => {
     const n = i + 1;
-    if (!SERVICE_RE.test(rule.service)) issues.push(`Rule #${n}: unsupported service '${rule.service}'`);
+    if (!SERVICE_RE.test(rule.service)) {
+      issues.push(`Rule #${n}: unsupported service '${redactUrlCredentials(rule.service)}'`);
+    } else if (rule.service.includes(`${URL_CREDENTIALS_REDACTED}@`)) {
+      // A config read back from GET carries masked credentials; writing it would replace the
+      // real ones with the marker.
+      issues.push(`Rule #${n}: service credentials are redacted; enter the real credentials or remove them`);
+    }
     const host = rule.hostname?.trim();
     if (host && host !== '*' && !HOSTNAME_RE.test(host)) issues.push(`Rule #${n}: invalid hostname '${host}'`);
     if (i < ingress.length - 1 && isCatchAll(rule)) {
@@ -146,7 +176,7 @@ export function validateIngress(ingress: Array<{ hostname?: string; path?: strin
 function describeIngress(config: Record<string, unknown> | null | undefined): string {
   const ingress = Array.isArray(config?.ingress) ? (config!.ingress as Array<Record<string, unknown>>) : [];
   const text = ingress
-    .map((r) => `${str(r.hostname) ?? '*'}${str(r.path) ? `${r.path}` : ''} → ${str(r.service) ?? '?'}`)
+    .map((r) => `${str(r.hostname) ?? '*'}${str(r.path) ? `${r.path}` : ''} → ${redactUrlCredentials(str(r.service) ?? '?')}`)
     .join(', ');
   return text.length > 1500 ? `${text.slice(0, 1499)}…` : text;
 }

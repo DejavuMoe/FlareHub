@@ -33,7 +33,7 @@ const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
 const { setDevPlatformFetch, assertReadOnlySql, redactBinding, KV_PREVIEW_LIMIT_BYTES } = await import(
   '../services/dev-platform'
 );
-const { validateIngress } = await import('../services/network');
+const { validateIngress, redactUrlCredentials } = await import('../services/network');
 
 cfRateLimiter.reset();
 const app = createApp();
@@ -721,6 +721,14 @@ describe('d1', () => {
       'VACUUM',
       'SELECT 1 /* unterminated',
       "SELECT 'unterminated",
+      // Quoted identifiers flush against a keyword must not hide it from the word-boundary guard.
+      'WITH x AS (SELECT 1) REPLACE INTO"users" VALUES (1)',
+      'WITH x AS (SELECT 1) INSERT INTO"users" VALUES (1)',
+      'WITH x AS (SELECT 1) REPLACE INTO`users` VALUES (1)',
+      'WITH x AS (SELECT 1) REPLACE INTO[users] VALUES (1)',
+      "WITH x AS (SELECT 1) REPLACE INTO'users' VALUES (1)",
+      'WITH x AS (SELECT 1) DELETE FROM"users"',
+      'SELECT 1 FROM"t"UNION SELECT 1;DELETE FROM"users"',
     ];
     const mark = calls.length;
     for (const sql of blocked) {
@@ -729,6 +737,17 @@ describe('d1', () => {
     }
     expect(callsSince(mark).filter((c) => c.path.endsWith('/query'))).toHaveLength(0);
     expect(auditRows('d1.query').filter((r) => r.status === 'denied').length).toBe(blocked.length);
+  });
+
+  test('SQL guard keeps keyword boundaries when literals touch keywords', () => {
+    for (const sql of [
+      'WITH x AS (SELECT 1) REPLACE INTO"users" VALUES (1)',
+      'WITH x AS (SELECT 1) INSERT INTO"users" VALUES (1)',
+      'WITH x AS (SELECT 1)REPLACE/**/INTO"users" VALUES (1)',
+    ]) {
+      expect(() => assertReadOnlySql(sql)).toThrow(/data-modifying keyword/);
+    }
+    expect(() => assertReadOnlySql(`SELECT"id"FROM"users"WHERE"email"='a'`)).not.toThrow();
   });
 
   test('SQL guard allows read-only forms and keywords inside literals', () => {
@@ -840,6 +859,66 @@ describe('tunnels', () => {
     const upd = auditRows('tunnel.config.update');
     expect(upd.at(-1)).toMatchObject({ status: 'ok', target_scope: 'account:acc-A' });
     expect(upd.at(-1)!.summary).toContain(res.body.preWriteAuditId);
+  });
+
+  test('credentials embedded in ingress service URLs are redacted in responses and audit logs', async () => {
+    expect(redactUrlCredentials('https://user:secret@internal.local')).toBe('https://[REDACTED]@internal.local');
+    expect(redactUrlCredentials('http_status:404')).toBe('http_status:404');
+
+    const SVC_SECRET = 'svc-Pa55word-xyz';
+    const RAW_AT_SECRET = 'raw@at-secret-pw';
+    const withCreds = {
+      config: {
+        ingress: [
+          { hostname: 'app.alpha.com', service: `https://svc-user:${SVC_SECRET}@internal.local:8443` },
+          { hostname: 'legacy.alpha.com', service: `http://admin:${RAW_AT_SECRET}@legacy.local/path` },
+          { service: 'http_status:404' },
+        ],
+        originRequest: { proxyAddress: `http://proxy:${SVC_SECRET}@proxy.local:3128` },
+      },
+    };
+    const put = await owner.put('/api/accounts/acc-A/tunnels/tun-1/config', withCreds);
+    expect(put.status).toBe(200);
+    // Cloudflare received the real credentials …
+    expect((tunnelConfig.ingress as any[])[0].service).toContain(SVC_SECRET);
+    // … but the API response never echoes them.
+    expect(put.text).not.toContain(SVC_SECRET);
+    expect(put.text).not.toContain('raw@at');
+    expect(put.body.after.config.ingress.map((r: any) => r.service)).toEqual([
+      'https://[REDACTED]@internal.local:8443',
+      'http://[REDACTED]@legacy.local/path',
+      'http_status:404',
+    ]);
+    expect(put.body.after.config.originRequest.proxyAddress).toBe('http://[REDACTED]@proxy.local:3128');
+
+    const read = await viewer.get('/api/accounts/acc-A/tunnels/tun-1/config');
+    expect(read.status).toBe(200);
+    expect(read.text).not.toContain(SVC_SECRET);
+    expect(read.text).not.toContain('raw@at');
+    expect(read.body.config.ingress[0].service).toBe('https://[REDACTED]@internal.local:8443');
+
+    // The next write captures the credentialed config in its pre-write audit entry.
+    const plain = { config: { ingress: [{ hostname: 'app.alpha.com', service: 'http://localhost:8080' }, { service: 'http_status:404' }] } };
+    expect((await owner.put('/api/accounts/acc-A/tunnels/tun-1/config', plain)).status).toBe(200);
+    const pre = auditRows('tunnel.config.prewrite').at(-1)!;
+    expect(pre.summary).toContain('app.alpha.com → https://[REDACTED]@internal.local:8443');
+    const allSummaries = dbModule.sqlite
+      .query<{ summary: string }, []>(`SELECT summary FROM audit_logs WHERE action LIKE 'tunnel.%'`)
+      .all()
+      .map((r) => r.summary)
+      .join(' | ');
+    expect(allSummaries).toContain('[REDACTED]@');
+    expect(allSummaries).not.toContain(SVC_SECRET);
+    expect(allSummaries).not.toContain('raw@at');
+
+    // Writing back a redacted config would replace the real credentials with the marker.
+    const mark = calls.length;
+    const echoed = await owner.put('/api/accounts/acc-A/tunnels/tun-1/config', {
+      config: { ingress: [{ hostname: 'app.alpha.com', service: 'https://[REDACTED]@internal.local:8443' }, { service: 'http_status:404' }] },
+    });
+    expect(echoed.status).toBe(422);
+    expect(echoed.body.issues.join(' ')).toContain('redacted');
+    expect(callsSince(mark).filter((c) => c.method === 'PUT')).toHaveLength(0);
   });
 });
 

@@ -646,7 +646,7 @@ export class SqlGuardError extends ApiError {
 }
 
 /**
- * Replaces string literals, quoted identifiers and comments with neutral placeholders so the
+ * Replaces string literals, quoted identifiers and comments with single spaces so the
  * remaining text can be inspected for statement separators and keywords. Throws on an
  * unterminated literal or comment.
  */
@@ -684,7 +684,9 @@ export function maskSqlLiterals(sql: string): string {
         }
         j++;
       }
-      out += ch === "'" ? "''" : '_q_';
+      // A space (never a word character) keeps keyword word boundaries intact, so
+      // `REPLACE INTO"tbl"` still reads as `REPLACE INTO ` to the keyword guard.
+      out += ' ';
       i = j + 1;
       continue;
     }
