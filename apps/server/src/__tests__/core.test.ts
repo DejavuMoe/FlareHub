@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as OTPAuth from 'otpauth';
@@ -89,6 +89,10 @@ class Client {
 
 const OWNER = { email: 'Owner@Example.com', password: 'correct-horse-battery', displayName: 'Owner' };
 const USER_TOKEN = 'cf-user-token-GOOD-1234567890';
+const ACCOUNT_TOKEN = 'cf-account-token-GOOD-1234567890';
+const MIN_PAGE_ACCOUNT_TOKEN = 'cf-account-token-MINPAGE-1234567890';
+const NO_ACCOUNT_READ_TOKEN = 'cf-account-token-NOREAD-1234567890';
+const EMPTY_ACCOUNT_LIST_TOKEN = 'cf-account-token-EMPTYLIST-1234567890';
 // Cloudflare (or a proxy in between) echoing the secret back in an error message.
 const LEAKY_TOKEN = 'leaky-secret-value-01';
 
@@ -123,6 +127,7 @@ const ZONES = [
   },
 ];
 const cfCalls: string[] = [];
+const discoveryPages: string[] = [];
 
 function cfJson(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -132,7 +137,26 @@ setCloudflareFetch(async (input, init) => {
   const url = new URL(input);
   const path = url.pathname.replace(/^\/client\/v4/, '');
   cfCalls.push(path);
-  const auth = new Headers(init?.headers).get('authorization');
+  const headers = new Headers(init?.headers);
+  const auth = headers.get('authorization');
+  if (path === '/user' && headers.get('x-auth-key') === ACCOUNT_TOKEN) {
+    return cfJson({ success: false, errors: [{ code: 6003, message: 'Invalid request headers' }] }, 400);
+  }
+  const isAccountToken = [ACCOUNT_TOKEN, MIN_PAGE_ACCOUNT_TOKEN, NO_ACCOUNT_READ_TOKEN, EMPTY_ACCOUNT_LIST_TOKEN].some(
+    (token) => auth === `Bearer ${token}`
+  );
+  if (isAccountToken && path === '/accounts') {
+    const perPage = url.searchParams.get('per_page') ?? '';
+    discoveryPages.push(perPage);
+    if (auth === `Bearer ${NO_ACCOUNT_READ_TOKEN}`) {
+      return cfJson({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }, 403);
+    }
+    if (auth === `Bearer ${EMPTY_ACCOUNT_LIST_TOKEN}`) return cfJson({ success: true, result: [] });
+    if (auth === `Bearer ${MIN_PAGE_ACCOUNT_TOKEN}` && perPage === '1') {
+      return cfJson({ success: false, errors: [{ code: 1000, message: 'per_page must be at least 5' }] }, 400);
+    }
+    return cfJson({ success: true, result: [{ id: 'acc-1', name: 'Acme Corp' }] });
+  }
   if (auth === `Bearer ${LEAKY_TOKEN}`) {
     return cfJson(
       {
@@ -149,11 +173,17 @@ setCloudflareFetch(async (input, init) => {
       403
     );
   }
-  if (auth !== `Bearer ${USER_TOKEN}`) {
+  if (auth !== `Bearer ${USER_TOKEN}` && (!isAccountToken || path === '/user/tokens/verify')) {
     return cfJson({ success: false, errors: [{ code: 1000, message: 'Invalid API Token' }], messages: [], result: null }, 401);
   }
   if (path === '/user/tokens/verify') {
     return cfJson({ success: true, errors: [], messages: [], result: { id: 'tok-1', status: 'active' } });
+  }
+  if (isAccountToken && path === '/accounts/acc-1/tokens/verify') {
+    return cfJson({ success: true, result: { id: 'tok-account-1', status: 'active' } });
+  }
+  if (isAccountToken && path === '/accounts/acc-1') {
+    return cfJson({ success: true, result: { id: 'acc-1', name: 'Acme Corp' } });
   }
   if (path === '/accounts') {
     return cfJson({
@@ -169,13 +199,20 @@ setCloudflareFetch(async (input, init) => {
   }
   if (path === '/zones') {
     const page = Number(url.searchParams.get('page') ?? 1);
-    const result = page === 1 ? ZONES.slice(0, 2) : ZONES.slice(2);
+    const zones = isAccountToken ? ZONES.filter((zone) => zone.account.id === url.searchParams.get('account.id')) : ZONES;
+    const result = page === 1 ? zones.slice(0, 2) : zones.slice(2);
     return cfJson({
       success: true,
       errors: [],
       messages: [],
       result,
-      result_info: { page, per_page: 2, total_pages: 2, count: result.length, total_count: 3 },
+      result_info: {
+        page,
+        per_page: 2,
+        total_pages: Math.ceil(zones.length / 2),
+        count: result.length,
+        total_count: zones.length,
+      },
     });
   }
   return cfJson({ success: false, errors: [{ code: 7003, message: 'No route' }], messages: [], result: null }, 404);
@@ -259,6 +296,12 @@ describe('owner bootstrap & sessions', () => {
     const status = await owner.get('/api/auth/status');
     expect(status.body.needsBootstrap).toBe(false);
     expect(status.body.authenticated).toBe(true);
+  });
+
+  test.skipIf(process.platform === 'win32')('creates SQLite database, WAL and shared memory files with mode 0600', () => {
+    for (const file of ['flarehub.db', 'flarehub.db-wal', 'flarehub.db-shm']) {
+      expect(statSync(join(dataDir, file)).mode & 0o777).toBe(0o600);
+    }
   });
 
   test('bootstrap is refused once a user exists', async () => {
@@ -355,13 +398,72 @@ describe('credential vault & Cloudflare sync', () => {
     expect(cfCalls).toContain('/user/tokens/verify');
   });
 
-  test('account tokens require an account id', async () => {
+  test.each([
+    [
+      'discovers an Account ID for an account token', 'account_token', ACCOUNT_TOKEN, ['5'],
+      ['/accounts', '/accounts/acc-1/tokens/verify'],
+    ],
+    [
+      'recognizes an account token entered as a user token', 'user_token', ACCOUNT_TOKEN, ['1'],
+      ['/user/tokens/verify', '/accounts', '/accounts/acc-1/tokens/verify'],
+    ],
+    [
+      'retries account discovery with the minimum page size', 'user_token', MIN_PAGE_ACCOUNT_TOKEN, ['1', '5'],
+      ['/user/tokens/verify', '/accounts', '/accounts', '/accounts/acc-1/tokens/verify'],
+    ],
+  ] as const)('%s', async (_name, authType, secret, pages, verifyCalls) => {
+    const start = cfCalls.length;
+    const pageStart = discoveryPages.length;
+    const res = await owner.post('/api/credentials', { name: 'Account token', authType, secret });
+    expect(res.status).toBe(201);
+    expect(res.body.verification).toMatchObject({ valid: true, authType: 'account_token', accountId: 'acc-1' });
+    expect(res.body.credential).toMatchObject({ authType: 'account_token', accountIdHint: 'acc-1' });
+    expect(res.body.sync).toMatchObject({ accounts: 1, zones: 2 });
+    expect(cfCalls.slice(start, start + verifyCalls.length)).toEqual([...verifyCalls]);
+    expect(discoveryPages.slice(pageStart)).toEqual([...pages]);
+    const id = res.body.credential.id;
+    const verifyStart = cfCalls.length;
+    expect((await owner.post(`/api/credentials/${id}/verify`)).body.verification.valid).toBe(true);
+    expect(cfCalls.slice(verifyStart)).toEqual(['/accounts/acc-1/tokens/verify']);
+    expect((await owner.del(`/api/credentials/${id}`)).status).toBe(200);
+  });
+
+  test.each([
+    ['HTTP 403', NO_ACCOUNT_READ_TOKEN, 403],
+    ['an empty list', EMPTY_ACCOUNT_LIST_TOKEN, 400],
+  ])('requests an Account ID if automatic discovery returns %s', async (_label, secret, status) => {
+    const credential = { name: 'Without account discovery', authType: 'account_token', secret };
+    const res = await owner.post('/api/credentials', credential);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('paste the Account ID shown on the Cloudflare token creation screen');
+    expect(res.body.verification.httpStatus).toBe(status);
+
+    const start = cfCalls.length;
+    const created = await owner.post('/api/credentials', { ...credential, accountIdHint: 'acc-1' });
+    expect(created.status).toBe(201);
+    expect(cfCalls[start]).toBe('/accounts/acc-1/tokens/verify');
+    expect((await owner.del(`/api/credentials/${created.body.credential.id}`)).status).toBe(200);
+  });
+
+  test('verifying a stored unverified user token saves the detected type and Account ID', async () => {
     const res = await owner.post('/api/credentials?skipVerify=true', {
-      name: 'Acct',
-      authType: 'account_token',
-      secret: 'some-secret-value',
+      name: 'Offline account token', authType: 'user_token', secret: ACCOUNT_TOKEN,
+    });
+    expect(res.status).toBe(201);
+    const id = res.body.credential.id;
+    const verified = await owner.post(`/api/credentials/${id}/verify`);
+    expect(verified.status).toBe(200);
+    expect(verified.body.credential).toMatchObject({ authType: 'account_token', accountIdHint: 'acc-1', status: 'active' });
+    expect((await owner.del(`/api/credentials/${id}`)).status).toBe(200);
+  });
+
+  test('Global API Key error 6003 says which credential types accept an API token', async () => {
+    const res = await owner.post('/api/credentials', {
+      name: 'Wrong type', authType: 'global_key', secret: ACCOUNT_TOKEN, emailHint: OWNER.email,
     });
     expect(res.status).toBe(400);
+    expect(res.body.error).toContain('Cloudflare 6003');
+    expect(res.body.error).toContain('choose Account API Token or User API Token');
   });
 
   test('upstream Cloudflare errors are sanitized before being returned or persisted', async () => {

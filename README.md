@@ -25,30 +25,33 @@ FlareHub 是一个自托管的 Cloudflare 运维面板。多个账号的域名�
 
 ## Docker Compose 快速开始
 
-使用 Docker 和 Compose v2。从源码构建时执行：
+使用 Docker Compose v2。在 Linux 主机上下载 `compose.yml` 并拉取指定版本的镜像。
 
 ```sh
-git clone https://github.com/DejavuMoe/FlareHub.git
-cd FlareHub
-mkdir -p data
-docker compose up -d
-```
-
-使用已发布镜像只需下载 Compose 文件。在新目录执行以下命令，再按文件中的注释用 `image: ghcr.io/dejavumoe/flarehub:v0.1.0` 替换 `build: .`。
-
-```sh
-mkdir -p flarehub/data
+mkdir -p flarehub
 cd flarehub
-curl -fL -o docker-compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.1.0/docker-compose.yml
+curl -fL -o compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.2.1/compose.yml
+mkdir -p data && chmod 700 data
+docker compose pull && docker compose up -d
 ```
 
-运行 `docker compose up -d`，打开 `http://localhost:3456` 创建 Owner。`./data:/app/data` 把 `flarehub.db`、SQLite 的 WAL 文件和自动生成的 `master.key` 保存在 Compose 文件旁的 `./data`，容器重建后仍可使用原有数据。公网部署前请配置 HTTPS、访问域名和首次初始化口令，详见 [部署指南](docs/DEPLOYMENT.md)。
+默认只发布宿主机的 `127.0.0.1:3456`。在宿主机上打开 `http://localhost:3456` 创建 Owner，或从其他机器经 SSH 隧道访问。容器在 `./data:/app/data` 中以 `0600` 创建 `flarehub.db`、SQLite 的 WAL 和共享内存文件，以及自动生成的 `master.key`。若使用 rootless Docker 或自定义容器 UID，让映射到宿主机的 UID 拥有 `./data` 及现有数据文件。权限设置、版本升级和 HTTPS 部署见 [部署指南](docs/DEPLOYMENT.md)。
+
+从源码构建时，在仓库根目录准备好 `./data`，注释 `compose.yml` 的 `image:` 并启用 `build: .`，再运行 `docker compose up -d --build`。
 
 ## 接入 Cloudflare 账号
 
+### Token 创建指南
+
+| 凭证类型 | Cloudflare 控制台 | 适用场景 |
+| --- | --- | --- |
+| Account API Token（账户 API 令牌） | 账户设置 → 账户 API 令牌 | 推荐用于完整管理单一 Cloudflare 账户。令牌归账户所有，权限按操作授予。 |
+| User API Token（用户 API 令牌） | 用户设置 → API 凭据 → API 令牌 | 推荐用于同一个登录用户管理多个账户，权限和资源范围在创建时选择。 |
+| Global API Key（全局 API 密钥） | 用户设置 → API 凭据 → Global API Key | 仅用于需要旧式鉴权的场景。填写全局密钥和对应的 Cloudflare 邮箱，密钥拥有该用户的广泛权限。 |
+
 1. 在 FlareHub 的「账号凭证」查看服务器出口 IPv4 / IPv6。白名单应填写 Cloudflare API 实际看到的公网出站地址，例如 NAT 网关的固定地址。
-2. 创建 User API Token，或为单一账号创建 Account API Token。只授权目标账号和站点，把权限收窄至需要的操作，例如 `Zone:Read`、`DNS:Read`，确需修改时再加 `DNS:Edit`。在 **Client IP Address Filtering** 选择 **Allow**，添加服务器实际使用的出站地址或 CIDR。参见 [创建 API Token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) 和 [IP 限制说明](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)。
-3. 回到 FlareHub 添加凭证，按实际类型选择 User 或 Account Token。Account Token 需填写 Account ID。同步站点与 DNS 后确认列表能读取。Cloudflare 的 Verify Token 端点会跳过 IP 过滤，因此要靠实际资产读取验证白名单设置。参见 [Cloudflare Token 限制](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)。
+2. 按上表创建令牌。只授权目标账号和站点，把权限收窄至需要的操作，例如 `Zone:Read`、`DNS:Read`，确需修改时再加 `DNS:Edit`。在 **Client IP Address Filtering** 选择 **Allow**，添加服务器实际使用的出站地址或 CIDR。参见 [创建 API Token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) 和 [IP 限制说明](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)。
+3. 回到 FlareHub 添加凭证。服务端能自动识别填在 User API Token 选项里的账户令牌。若令牌缺少账户读取权限，选择 Account API Token 并填写 Cloudflare 令牌创建页面上的 Account ID。同步站点与 DNS 后确认列表能读取。Cloudflare 的 Verify Token 端点会跳过 IP 过滤，因此要靠实际资产读取验证白名单设置。参见 [Cloudflare Token 限制](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)。
 
 ## 接入 Claude Code 和 Codex
 
@@ -77,7 +80,7 @@ bearer_token_env_var = "FLAREHUB_MCP_TOKEN"
 
 只在需要让本地 AI（Claude Code / Codex）查看或操作 Cloudflare 时才接入，不必把 FlareHub 暴露到公网。
 
-1. 服务器上只监听本机：把 Compose 端口写成 `127.0.0.1:3456:3456`（无需公网访问时最安全）。
+1. 使用 `compose.yml` 默认的 `127.0.0.1:3456:3456` 端口映射，仅在服务器本机发布端口。
 2. 需要时在本地打开隧道：
 
 ```bash
