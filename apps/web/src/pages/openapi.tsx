@@ -2,7 +2,10 @@ import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
-import { ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, GithubLogoIcon, PlayIcon } from '@phosphor-icons/react';
+import {
+  ArrowsClockwiseIcon, ArrowsSplitIcon, CaretLeftIcon, CaretRightIcon, CpuIcon, GithubLogoIcon, GlobeHemisphereWestIcon,
+  LightningIcon, LockKeyIcon, PlayIcon, ShareNetworkIcon, ShieldCheckIcon, SquaresFourIcon, TagIcon, UsersThreeIcon, type Icon,
+} from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -16,6 +19,26 @@ import {
 import { usePrincipal } from './auth';
 
 const route = getRouteApi('/_app/openapi');
+
+/**
+ * The eight product categories `GET /api/openapi/meta` groups operations into. Server ids are matched exactly
+ * first (including common aliases), then by keyword, so a renamed id still lands in the right bucket.
+ */
+const OPENAPI_CATEGORIES: Array<{ key: string; icon: Icon; aliases: string[]; match: RegExp }> = [
+  { key: 'dns', icon: GlobeHemisphereWestIcon, aliases: ['dns', 'domains', 'domain', 'zones'], match: /dns|domain|zone|registrar/i },
+  { key: 'ssl', icon: LockKeyIcon, aliases: ['ssl', 'tls', 'ssl_tls', 'ssl-tls', 'certificates'], match: /ssl|tls|cert/i },
+  { key: 'cache', icon: LightningIcon, aliases: ['caching_speed', 'cache', 'speed', 'performance', 'caching'], match: /cach|speed|perf|accel|argo/i },
+  { key: 'security', icon: ShieldCheckIcon, aliases: ['security_waf', 'security', 'waf', 'firewall'], match: /secur|waf|firewall|bot|ddos/i },
+  { key: 'rules', icon: ArrowsSplitIcon, aliases: ['rules_redirects', 'rules', 'redirects', 'rulesets'], match: /rule|redirect|transform/i },
+  { key: 'developer', icon: CpuIcon, aliases: ['dev_platform', 'developer', 'dev', 'developer_platform', 'developer-platform', 'workers'], match: /dev|worker|pages|kv|d1|r2|platform/i },
+  { key: 'network', icon: ShareNetworkIcon, aliases: ['network_email', 'network', 'email', 'networking', 'tunnels'], match: /network|email|tunnel|spectrum|magic/i },
+  { key: 'account', icon: UsersThreeIcon, aliases: ['account_admin', 'account', 'accounts', 'admin', 'management', 'iam'], match: /account|admin|user|iam|billing|member|manage/i },
+];
+
+function categoryDef(id: string) {
+  const lower = id.toLowerCase();
+  return OPENAPI_CATEGORIES.find((item) => item.aliases.includes(lower)) ?? OPENAPI_CATEGORIES.find((item) => item.match.test(lower));
+}
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 const PAGE = 25;
 const CF_BASE = 'https://api.cloudflare.com/client/v4';
@@ -214,6 +237,7 @@ export function OpenApiPage() {
   const [q, setQ] = useState(search.q ?? '');
   const [method, setMethod] = useState('');
   const [tag, setTag] = useState('');
+  const [category, setCategory] = useState('');
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState('');
 
@@ -224,8 +248,10 @@ export function OpenApiPage() {
 
   const meta = useQuery({ queryKey: ['openapi', 'meta'], queryFn: ({ signal }) => openapiApi.meta(signal) });
   const results = useQuery({
-    queryKey: ['openapi', 'search', q, method, tag, offset],
-    queryFn: ({ signal }) => openapiApi.search({ q: q || undefined, method: method || undefined, tag: tag || undefined, limit: PAGE, offset }, signal),
+    queryKey: ['openapi', 'search', q, method, tag, category, offset],
+    queryFn: ({ signal }) => openapiApi.search({
+      q: q || undefined, method: method || undefined, tag: tag || undefined, category: category || undefined, limit: PAGE, offset,
+    }, signal),
     placeholderData: (previous) => previous,
   });
   const sync = useMutation({
@@ -238,6 +264,9 @@ export function OpenApiPage() {
     },
   });
   const tags = useMemo(() => meta.data?.tags ?? [], [meta.data]);
+  const categories = useMemo(() => (meta.data?.categories ?? [])
+    .map((item) => ({ ...item, def: categoryDef(item.id) }))
+    .sort((a, b) => (a.def ? OPENAPI_CATEGORIES.indexOf(a.def) : 99) - (b.def ? OPENAPI_CATEGORIES.indexOf(b.def) : 99)), [meta.data]);
   const total = results.data?.total ?? 0;
 
   return <>
@@ -251,6 +280,21 @@ export function OpenApiPage() {
     </div>}
     <SuccessNote>{notice}</SuccessNote>
     <ErrorNotice error={meta.error ?? sync.error} />
+    {categories.length > 0 && <nav aria-label={t('opCategories')} className="flex flex-wrap gap-2">
+      {[{ id: '', count: meta.data?.operationCount ?? 0, def: undefined }, ...categories].map((item) => {
+        const active = category === item.id;
+        const CategoryIcon = item.id ? item.def?.icon ?? TagIcon : SquaresFourIcon;
+        return <button key={item.id || 'all'} type="button" aria-pressed={active}
+          onClick={() => { setCategory(item.id); setTag(''); setOffset(0); }}
+          className={'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] transition-colors duration-200 ease-out '
+            + (active ? 'border-kumo-brand bg-kumo-info-tint font-medium text-kumo-default'
+              : 'border-kumo-line bg-kumo-base text-kumo-subtle hover:border-kumo-hairline hover:bg-kumo-tint hover:text-kumo-default')}>
+          <CategoryIcon size={15} weight="regular" aria-hidden />
+          {item.id ? (item.def ? t('opcat_' + item.def.key) : item.id) : t('allCategories')}
+          <span className="tabular-nums text-xs opacity-70">{item.count.toLocaleString()}</span>
+        </button>;
+      })}
+    </nav>}
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(22rem,30rem)_1fr]">
       <Panel>
         <div className="grid gap-2 border-b border-kumo-line p-3">

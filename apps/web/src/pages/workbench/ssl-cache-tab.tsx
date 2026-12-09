@@ -1,14 +1,15 @@
+import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Switch } from '@cloudflare/kumo/components/switch';
-import { BroomIcon, WarningIcon } from '@phosphor-icons/react';
+import { BroomIcon, SealCheckIcon, WarningIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
-import { Panel, Segmented, SettingRow, SuccessNote, ttlLabel } from '../../components/workbench-ui';
+import { CopyButton, Panel, Segmented, SettingRow, SuccessNote, ttlLabel } from '../../components/workbench-ui';
 import {
-  ApiError, cacheApi, hasCapability, queryClient, sslApi,
+  ApiError, cacheApi, dnssecApi, hasCapability, queryClient, sslApi,
   type CacheSettingsPatch, type FieldResult, type Hsts, type OnOff, type PurgeInput, type SslMode, type SslPatch, type TlsVersion,
 } from '../../lib/api';
 import { usePrincipal } from '../auth';
@@ -244,9 +245,93 @@ function CachePanel({ zoneId }: { zoneId: string }) {
   </Panel>;
 }
 
+const dnssecKey = (zoneId: string) => ['zone', zoneId, 'dnssec'] as const;
+const dnssecVariants: Record<string, BadgeVariant> = {
+  active: 'success', pending: 'warning', 'pending-disabled': 'warning', disabled: 'neutral', error: 'error',
+};
+
+function DnssecPanel({ zoneId }: { zoneId: string }) {
+  const { t } = useTranslation();
+  const user = usePrincipal();
+  const canWrite = hasCapability(user, 'dns:write');
+  const [confirming, setConfirming] = useState<'active' | 'disabled' | null>(null);
+  const [notice, setNotice] = useState('');
+  const dnssec = useQuery({ queryKey: dnssecKey(zoneId), queryFn: ({ signal }) => dnssecApi.get(zoneId, signal), retry: false });
+  const update = useMutation({
+    mutationFn: (status: 'active' | 'disabled') => dnssecApi.update(zoneId, status),
+    onMutate: () => setNotice(''),
+    onSuccess: (data, status) => {
+      setConfirming(null);
+      queryClient.setQueryData(dnssecKey(zoneId), data);
+      setNotice(t(status === 'active' ? 'dnssecEnabling' : 'dnssecDisabling'));
+    },
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: dnssecKey(zoneId) }),
+      queryClient.invalidateQueries({ queryKey: ['zone', zoneId, 'snapshots'] }),
+    ]),
+  });
+
+  if (dnssec.isPending) return <Panel title={t('dnssec')}><Loading /></Panel>;
+  if (dnssec.isError) return <Panel title={t('dnssec')}><div className="p-4"><ErrorNotice error={dnssec.error} retry={() => void dnssec.refetch()} /></div></Panel>;
+  const data = dnssec.data;
+  const status = data.status;
+  const on = status === 'active' || status === 'pending';
+  const ds = data.ds ?? '';
+  const details: Array<[string, string | number | null | undefined]> = [
+    [t('dnssecKeyTag'), data.key_tag],
+    [t('dnssecAlgorithm'), data.algorithm],
+    [t('dnssecDigestType'), data.digest_type],
+    [t('dnssecDigest'), data.digest],
+    [t('dnssecFlags'), data.flags],
+  ];
+
+  return <Panel title={<span className="inline-flex items-center gap-2"><SealCheckIcon size={16} aria-hidden />{t('dnssec')}</span>}
+    description={t('dnssecDescription')}
+    actions={<Badge appearance="dot" variant={dnssecVariants[status] ?? 'neutral'}>{t('dnssec_' + status, { defaultValue: status })}</Badge>}>
+    <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
+      <SuccessNote>{notice}</SuccessNote>
+      {!confirming && <ErrorNotice error={update.error} />}
+    </div>
+    <SettingRow label={t('dnssecToggle')} description={t(on ? 'dnssecOnDescription' : 'dnssecOffDescription')}>
+      <Switch aria-label={t('dnssecToggle')} checked={on} disabled={!canWrite || update.isPending || status === 'pending-disabled'}
+        onCheckedChange={(value) => { update.reset(); setConfirming(value ? 'active' : 'disabled'); }} />
+    </SettingRow>
+    {status === 'pending' && <div className="px-3 pt-3 sm:px-4"><Banner variant="alert" size="sm" description={t('dnssecPendingHint')} /></div>}
+    {ds ? <div className="grid gap-2 p-3 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-medium">{t('dnssecDsRecord')}</div>
+          <div className="text-xs text-kumo-subtle">{t('dnssecDsHint')}</div>
+        </div>
+        <CopyButton text={ds} label={t('copyDs')} />
+      </div>
+      <pre className="code-block overflow-x-auto whitespace-pre-wrap break-all">{ds}</pre>
+      <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
+        {details.filter(([, value]) => value !== undefined && value !== null && value !== '').map(([label, value]) => <div key={label} className="contents">
+          <dt className="text-kumo-subtle">{label}</dt>
+          <dd className="font-mono break-all">{String(value)}</dd>
+        </div>)}
+      </dl>
+    </div> : on && <p className="p-3 text-xs text-kumo-subtle sm:px-4">{t('dnssecDsMissing')}</p>}
+    {confirming && <Confirm
+      variant={confirming === 'active' ? 'primary' : 'destructive'}
+      title={t(confirming === 'active' ? 'dnssecEnableTitle' : 'dnssecDisableTitle')}
+      description={t(confirming === 'active' ? 'dnssecEnablePrompt' : 'dnssecDisablePrompt')}
+      action={t(confirming === 'active' ? 'dnssecEnable' : 'dnssecDisable')}
+      busy={update.isPending}
+      error={update.error}
+      onClose={() => setConfirming(null)}
+      onConfirm={() => update.mutate(confirming)}
+    />}
+  </Panel>;
+}
+
 export function SslCacheTab({ zoneId }: { zoneId: string }) {
   return <div className="grid items-start gap-4 xl:grid-cols-2">
-    <SslPanel zoneId={zoneId} />
+    <div className="grid gap-4">
+      <SslPanel zoneId={zoneId} />
+      <DnssecPanel zoneId={zoneId} />
+    </div>
     <CachePanel zoneId={zoneId} />
   </div>;
 }
