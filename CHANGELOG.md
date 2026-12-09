@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0]
+
+FlareHub 品牌重塑、像素级视觉精修、规则自然语言与 Dry-Run 演练引擎、以及 8 大分类 OpenAPI 浏览器。
+
+### 品牌与 UI/UX 精修（#14）
+
+- 重新设计 **FlareHub 几何矢量 Logo 与 Favicon**（`favicon.svg` + `BrandMark`），并在应用壳与认证页底部新增 `Powered by FlareHub`（外链 GitHub 仓库）。
+- 全站图标统一为 `@phosphor-icons/react`（`regular` 线宽），精准匹配语义（替换 MCP 等不贴合图标）。
+- 视觉与交互打磨：统一相邻 Secondary / Primary 按钮视觉高度（36px / 32px）；Segmented 选项卡增加 `gap-1` 间距与平滑滑动指示器；全站启用 6px 极细自隐藏自定义滚动条（`scrollbar-gutter: stable` 零抖动）；左侧栏多级子菜单增加竖向引导线与清晰缩进。
+
+### 规则引擎智能化与高频 API 补齐（#13、#14）
+
+- **规则自然语言化 & 可视化条件构建器**：自动将 Cloudflare Wirefilter 表达式翻译为中/英自然语言摘要，并支持无代码点选字段/操作符生成合法规则表达式。
+- **13 套预置精选规则模板**：覆盖 WAF 防扫描、后台保护、AI 爬虫拦截、静态资源缓存、跳过 API 缓存、重定向、安全响应头与 Free 套餐兼容速率限制，支持一键套用并保留完整 `ratelimit` 配置。
+- **规则测试台（Dry-Run + 实测探测）**：内置 ReDoS 保护的本地 Wirefilter 求值器演练模拟请求（展示命中/跳过/报错与最终动作），以及严格限定在当前域名下的 SSRF 安全 Live HTTP Probe（展示 `cf-cache-status`、`cf-ray` 与延迟）。
+- **高频能力扩展 & 8 大分类 OpenAPI**：新增 **DNSSEC** 一键开关与 DS 记录查看、**IP Access Rules**（支持 IPv4、IPv6 `/128`、ASN 与 Tor `T1`）、账号 **Bulk Redirect Lists** 查询，以及按 8 大直观业务类别归类的 OpenAPI 浏览器。
+- `compose.yml` 默认预构建镜像标签同步更新至 `v0.3.0`。
+
 ## [0.2.1]
 
 - Account API Token 省略 Account ID 时会自动探测。填在 User API Token 选项里的账户令牌可自动识别并保存正确的凭证类型和 Account ID。探测需要账户读取权限，也可以填写手动获取的 Account ID。
