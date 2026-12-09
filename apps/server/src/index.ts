@@ -4,6 +4,7 @@ import { initDatabase } from './db';
 import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
 import { startAnalyticsArchiver } from './services/analytics';
+import { startDriftScheduler } from './services/drift';
 
 initDatabase();
 getMasterKey(); // fail fast on a malformed key; generates data/master.key on first start
@@ -28,6 +29,9 @@ sweep.unref?.();
 
 // Optional long-term GraphQL analytics archive (only zones with an enabled policy are pulled).
 startAnalyticsArchiver();
+
+// Scheduled drift checks for enabled monitors (server entrypoint only, never in createApp()/tests).
+startDriftScheduler();
 
 console.log(`[flarehub] listening on http://${server.hostname}:${server.port} (data: ${config.dataDir})`);
 

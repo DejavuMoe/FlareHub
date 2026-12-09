@@ -6,7 +6,7 @@
 
 FlareHub 是一个自托管的 Cloudflare 运维面板。多个账号的域名和 DNS 记录集中显示，日常操作从同一个工作台完成。AI Agent 可以用独立的 MCP Token 查询资源，或把高危写入提交给管理员审批。
 
-**English** · FlareHub is a self-hosted Cloudflare control plane for fast multi-account operations. It combines cross-account DNS search and bulk replace, plan-aware zone controls, a schema-driven OpenAPI explorer, and scoped MCP access with Telegram and Feishu approvals.
+**English** · FlareHub is a self-hosted Cloudflare control plane for fast multi-account operations. It combines cross-account DNS search and bulk replace, plan-aware zone controls, a schema-driven OpenAPI explorer, and scoped MCP access with Telegram and Feishu approvals. V2 adds a Developer Platform browser (Workers, Pages, KV, D1, R2), Cloudflare Tunnel and Email Routing management, scheduled configuration drift detection with one-click reconcile, and Terraform HCL export.
 
 ## 能做什么
 
@@ -18,6 +18,10 @@ FlareHub 是一个自托管的 Cloudflare 运维面板。多个账号的域名�
 | 套餐感知的工作台 | 管理 DNS、SSL/TLS、缓存、Rulesets 和 Analytics。Free 套餐的规则配额和受限语法在提交前校验。Blueprints 可跨站点预览和下发配置。 |
 | OpenAPI Explorer | 内置常用端点索引。同步 Cloudflare 官方 schema 后可浏览其定义的全量 REST 操作，查看参数、复制 `curl`，并在 Cloudflare Token 权限、FlareHub RBAC 和执行护栏允许时调用。 |
 | 混合 MCP 与审批 | 高频操作使用专用工具，长尾 API 使用 `cf_api_search`、`cf_api_inspect`、`cf_api_execute`。高危写入须经有权限的用户在面板、Telegram 或飞书批准。 |
+| 开发者平台（V2） | 在 `/dev` 按账号浏览 Workers 设置和绑定（密钥值已脱敏）、Pages 部署、KV 键值、D1 表结构和 R2 存储桶。KV 写入和删除前需确认，D1 控制台只执行单条只读语句。 |
+| 网络与隧道（V2） | 在 `/network` 查看 Cloudflare Tunnel 连接，编辑入口规则。兜底规则始终保留，保存前需确认，旧配置写入审计。支持管理电子邮件路由规则和查看目标地址。 |
+| 配置漂移检测（V2） | 在 `/drift` 按蓝图定时检查站点配置，逐项显示期望值和实际值。发现漂移时通过站内通知和 `drift.detected` 渠道告警，确认后可一键修复。 |
+| Terraform 导出（V2） | 在站点工作台的 Terraform 标签页把 DNS、站点设置、Bot Management 和 Rulesets 导出为 HCL，可复制或下载 `cloudflare-<zone>.tf`。 |
 
 ## Docker Compose 快速开始
 
