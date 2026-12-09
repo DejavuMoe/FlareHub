@@ -176,6 +176,10 @@ export const blueprintRoutes = new Hono<AppEnv>()
     for (const zoneId of [...new Set(c.req.valid('json').zoneIds)]) {
       try {
         const ctx = await resolveZoneFor(principal, zoneId, 'asset:read');
+        // Bulk rollout is authorised per target zone, not by a capability held elsewhere.
+        if (!hasCapability(principal, 'bulk:execute', { cfAccountId: ctx.zone.cfAccountId, cfZoneId: ctx.zone.cfZoneId })) {
+          throw new ApiError(403, "Forbidden: missing capability 'bulk:execute' on this zone");
+        }
         zones.push(await dryRunBlueprintOnZone(ctx, items));
       } catch (err) {
         zones.push({ cfZoneId: zoneId, error: err instanceof Error ? err.message : String(err) });
@@ -203,11 +207,14 @@ export const blueprintRoutes = new Hono<AppEnv>()
     const unknown = defs.filter((d) => !d.def).map((d) => d.item.target);
     if (unknown.length) throw new ApiError(422, `Blueprint has unknown targets: ${unknown.join(', ')}`);
 
-    // RBAC: bulk:execute plus the write capability of every target on every zone.
+    // RBAC: bulk:execute plus the write capability of every target, checked on every zone.
     const contexts = new Map<string, ZoneContext>();
     const denied: string[] = [];
     for (const zoneId of zoneIds) {
       const ctx = await resolveZoneFor(principal, zoneId, 'asset:read', 'background');
+      if (!hasCapability(principal, 'bulk:execute', { cfAccountId: ctx.zone.cfAccountId, cfZoneId: ctx.zone.cfZoneId })) {
+        denied.push(`${ctx.zone.name}: bulk:execute`);
+      }
       for (const { def } of defs) {
         const cap = def!.category === 'setting' ? capabilityForResource(def!.resource.type, def!.resource.key) : 'tweaks:write';
         if (!hasCapability(principal, cap, { cfAccountId: ctx.zone.cfAccountId, cfZoneId: ctx.zone.cfZoneId })) {

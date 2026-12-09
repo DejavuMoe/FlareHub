@@ -29,14 +29,17 @@ const sqlite = () => dbModule.sqlite;
 
 const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
-const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
+const { cfRateLimiter, RateLimitExceededError } = await import('../cloudflare/rate-limiter');
 const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
 const { parseBind, diffImport, exportBind } = await import('../services/dns');
-const { jsonDiff, captureSnapshot, getSnapshot } = await import('../services/snapshots');
+const { jsonDiff, captureSnapshot, getSnapshot, executeDnsChange, DnsChangeError } = await import('../services/snapshots');
 const { usesRegex, validateRuleset } = await import('../services/rulesets');
 const { POWER_TWEAKS, resolveTarget } = await import('../services/power-tweaks');
-const { setOpenApiFetch } = await import('../services/openapi-engine');
-const { riskLevelFor } = await import('../services/openapi-index');
+const { setOpenApiFetch, validatePathParam, buildOperationUrl } = await import('../services/openapi-engine');
+const { riskLevelFor, extractOperations } = await import('../services/openapi-index');
+const { cfFetch, assertCloudflareApiUrl, CloudflareApiError } = await import('../cloudflare/client');
+const { findZone, zoneContextFor } = await import('../services/zone-context');
+const { ApiError } = await import('../lib/errors');
 
 cfRateLimiter.reset();
 const app = createApp();
@@ -176,6 +179,8 @@ interface CfCall {
 }
 const calls: CfCall[] = [];
 let idSeq = 100;
+/** Per-test override: return a Response to short-circuit the fake, or null to fall through. */
+let cfIntercept: ((path: string, method: string, body: any, init?: RequestInit) => Response | null) | null = null;
 
 function ok(result: unknown, extra: Record<string, unknown> = {}) {
   return new Response(JSON.stringify({ success: true, errors: [], messages: [], result, ...extra }), {
@@ -239,6 +244,8 @@ setCloudflareFetch(async (input, init) => {
   const method = (init?.method ?? 'GET').toUpperCase();
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   calls.push({ method, path, body });
+  const intercepted = cfIntercept?.(path, method, body, init);
+  if (intercepted) return intercepted;
   if (new Headers(init?.headers).get('authorization') !== `Bearer ${TOKEN}`) {
     return fail(401, 1000, 'Invalid API Token');
   }
@@ -733,7 +740,15 @@ describe('Rulesets free-plan guard', () => {
       rules: [1, 2, 3, 4, 5, 6].map((i) => rule(i)),
     });
     expect(pro.status).toBe(200); // Pro allows 20 custom rules
-    expect((await owner.put('/api/zones/zone-1/rulesets/http_request_origin', { rules: [1, 2, 3, 4].map((i) => rule(i)) })).status).toBe(422);
+    // Origin Rules: Free allows 10 (not 3).
+    const origin11 = await owner.put('/api/zones/zone-1/rulesets/http_request_origin', {
+      rules: Array.from({ length: 11 }, (_, i) => rule(i + 1)),
+    });
+    expect(origin11.status).toBe(422);
+    const origin10 = await owner.put('/api/zones/zone-1/rulesets/http_request_origin', {
+      rules: Array.from({ length: 10 }, (_, i) => rule(i + 1)),
+    });
+    expect(origin10.status).toBe(200);
     expect((await owner.put('/api/zones/zone-1/rulesets/not_a_phase', { rules: [] })).status).toBe(422);
   });
 
@@ -1043,10 +1058,132 @@ describe('OpenAPI engine', () => {
     });
     expect(patch.body.ok).toBe(true);
     expect(settings.get('zone-2')!.get('brotli')).toBe('off');
+    // Raw writes take a best-effort pre-write snapshot of the touched resource.
+    expect(patch.body.snapshotId).toBeTruthy();
+    const settingSnap = getSnapshot(patch.body.snapshotId)!;
+    expect(settingSnap).toMatchObject({ cfZoneId: 'zone-2', resourceType: 'zone_setting', resourceKey: 'brotli' });
+    expect(JSON.parse(settingSnap.snapshotJson).state).toBe('on');
     const audit = sqlite()
       .query<{ summary: string }, []>(`SELECT summary FROM audit_logs WHERE action = 'openapi.execute' AND status = 'ok' ORDER BY created_at DESC, rowid DESC LIMIT 1`)
       .get()!;
     expect(audit.summary).toContain('PATCH /zones/zone-2/settings/brotli');
+  });
+
+  test('path params cannot escape their segment and URLs must stay on api.cloudflare.com/client/v4', () => {
+    for (const bad of ['..', '.', '%2e%2e', 'a/b', 'a\\b', '%2F', 'x%2fy', '%5C', 'a\u0000b', '%00', '%0a', '%zz', '']) {
+      let err: unknown = null;
+      try {
+        validatePathParam('zone_id', bad);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as InstanceType<typeof ApiError>).status).toBe(400);
+    }
+    expect(() => validatePathParam('zone_id', 'zone-1')).not.toThrow();
+    expect(buildOperationUrl('/zones/{zone_id}/dns_records/{dns_record_id}', { zone_id: 'zone-1', dns_record_id: 'r 1' })).toEqual({
+      path: '/zones/zone-1/dns_records/r%201',
+      url: 'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records/r%201',
+    });
+    expect(() => buildOperationUrl('/zones/{zone_id}/dns_records', { zone_id: '..' })).toThrow();
+    expect(() => buildOperationUrl('/zones/{zone_id}/dns_records', {})).toThrow(/zone_id/);
+
+    expect(assertCloudflareApiUrl('https://api.cloudflare.com/client/v4/zones').href).toBe('https://api.cloudflare.com/client/v4/zones');
+    for (const bad of [
+      'https://evil.example/client/v4/zones',
+      'http://api.cloudflare.com/client/v4/zones',
+      'https://api.cloudflare.com/client/v5/zones',
+      'https://api.cloudflare.com/client/v4/../../other',
+      'https://user:pw@api.cloudflare.com/client/v4/zones',
+      'https://api.cloudflare.com.evil.example/client/v4/zones',
+    ]) {
+      expect(() => assertCloudflareApiUrl(bad)).toThrow(CloudflareApiError);
+    }
+  });
+
+  test('raw execute rejects traversal params before any credential is used', async () => {
+    const mark = calls.length;
+    const res = await owner.post('/api/openapi/execute', {
+      operationId: 'dns-records-for-a-zone-delete-dns-record',
+      params: { path: { zone_id: 'zone-1', dns_record_id: '..%2F..%2Fsettings' } },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('dns_record_id');
+    const dots = await owner.post('/api/openapi/execute', {
+      operationId: 'dns-records-for-a-zone-delete-dns-record',
+      params: { path: { zone_id: 'zone-1', dns_record_id: '..' } },
+    });
+    expect(dots.status).toBe(400);
+    expect(callsSince(mark)).toHaveLength(0);
+  });
+
+  test('cfFetch never follows redirects', async () => {
+    const ctx = await zoneContextFor(findZone('zone-1')!);
+    let seenRedirectMode: string | undefined;
+    cfIntercept = (_path, _method, _body, init) => {
+      seenRedirectMode = init?.redirect;
+      return new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } });
+    };
+    try {
+      await expect(cfFetch(ctx.auth, '/zones/zone-1')).rejects.toThrow(/redirect/);
+      expect(seenRedirectMode).toBe('manual');
+    } finally {
+      cfIntercept = null;
+    }
+  });
+
+  test('every scope in the path is authorized: zone/account mismatch and account scope for zone-scoped users', async () => {
+    sqlite().run(
+      `INSERT INTO openapi_operations (operation_id, method, path, tag, summary, description, risk_level, spec_json)
+       VALUES ('test-mixed-scope', 'GET', '/accounts/{account_id}/zones/{zone_id}/thing', 'Test', 'Mixed scope', '', 'L0', '{}')`
+    );
+    const mark = calls.length;
+    const mismatch = await owner.post('/api/openapi/execute', {
+      operationId: 'test-mixed-scope',
+      params: { path: { account_id: 'acc-B', zone_id: 'zone-1' } },
+    });
+    expect(mismatch.status).toBe(403);
+    expect(mismatch.body.error).toContain('does not belong');
+    // The operator holds openapi:read on zone-1 only, not on its account acc-A.
+    const account = await operator.post('/api/openapi/execute', { operationId: 'test-mixed-scope', zoneId: 'zone-1' });
+    expect(account.status).toBe(403);
+    expect(account.body.error).toContain('account acc-A');
+    expect(callsSince(mark)).toHaveLength(0);
+  });
+
+  test('the retired PATCH /zones/{zone_id}/settings batch endpoint is never executed', async () => {
+    sqlite().run(
+      `INSERT INTO openapi_operations (operation_id, method, path, tag, summary, description, risk_level, spec_json)
+       VALUES ('zone-settings-edit-zone-settings-info', 'PATCH', '/zones/{zone_id}/settings', 'Zone Settings', 'Edit settings', '', 'L2', '{}')`
+    );
+    const mark = calls.length;
+    const res = await owner.post('/api/openapi/execute', {
+      operationId: 'zone-settings-edit-zone-settings-info',
+      zoneId: 'zone-1',
+      body: { items: [{ id: 'brotli', value: 'off' }] },
+    });
+    expect(res.status).toBe(410);
+    expect(res.body.error).toContain('PATCH /zones/{zone_id}/settings/{setting_id}');
+    expect(callsSince(mark)).toHaveLength(0);
+  });
+
+  test('raw DNS delete keeps a pre-write snapshot of the record', async () => {
+    const created = await owner.post('/api/zones/zone-2/dns', { type: 'A', name: 'raw.beta.net', content: '192.0.2.55' });
+    expect(created.status).toBe(201);
+    const id = created.body.record.id as string;
+    const res = await owner.post('/api/openapi/execute', {
+      operationId: 'dns-records-for-a-zone-delete-dns-record',
+      params: { path: { zone_id: 'zone-2', dns_record_id: id } },
+    });
+    expect(res.body.ok).toBe(true);
+    expect(dns.get('zone-2')!.has(id)).toBe(false);
+    const snap = getSnapshot(res.body.snapshotId)!;
+    expect(snap.resourceType).toBe('dns_records');
+    expect(JSON.parse(snap.snapshotJson).state[id]).toMatchObject({ id, name: 'raw.beta.net', content: '192.0.2.55' });
+    const audit = sqlite()
+      .query<{ id: string }, [string]>(`SELECT id FROM audit_logs WHERE id = ?`)
+      .get(snap.triggerAuditId!);
+    expect(audit).toBeTruthy();
   });
 
   test('sync rebuilds the index from the upstream schema (admin only)', async () => {
@@ -1058,6 +1195,10 @@ describe('OpenAPI engine', () => {
           openapi: '3.0.3',
           components: { parameters: { zone: { name: 'zone_id', in: 'path', required: true, schema: { type: 'string' } } } },
           paths: {
+            '/zones/{zone_id}/settings': {
+              parameters: [{ $ref: '#/components/parameters/zone' }],
+              patch: { operationId: 'zone-settings-edit-zone-settings-info', tags: ['Zone Settings'], summary: 'Retired batch edit' },
+            },
             '/zones/{zone_id}/snippets': {
               parameters: [{ $ref: '#/components/parameters/zone' }],
               get: { operationId: 'zone-snippets', tags: ['Snippets'], summary: 'List zone snippets' },
@@ -1082,6 +1223,13 @@ describe('OpenAPI engine', () => {
     const op = await owner.get('/api/openapi/operations/zone-snippets-put');
     expect(op.body.operation.parameters[0]).toMatchObject({ name: 'zone_id', in: 'path', required: true });
     expect(op.body.operation.requestBody.properties.name.type).toBe('string');
+    // The retired batch endpoint is dropped from the index.
+    expect((await owner.get('/api/openapi/operations/zone-settings-edit-zone-settings-info')).status).toBe(404);
+    expect(
+      extractOperations({ paths: { '/zones/{zone_id}/settings': { get: { operationId: 'a' }, patch: { operationId: 'b' } } } }).map(
+        (o) => o.operationId
+      )
+    ).toEqual(['a']);
   });
 });
 
@@ -1105,5 +1253,148 @@ describe('snapshot primitives', () => {
       { path: 'rules[c]', kind: 'added', before: null, after: { ref: 'c', action: 'log' } },
     ]);
     expect(jsonDiff({ a: 1 }, { a: 1 })).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------
+// Review fixes: per-zone bulk RBAC and partial DNS batch failures
+// ---------------------------------------------------------------------------------------
+describe('per-zone bulk:execute and partial DNS failures', () => {
+  const bulkUser = new Client();
+  const IP = '192.0.2.77';
+
+  test('bulk:execute is checked on every target zone (DNS bulk replace and blueprints)', async () => {
+    const role = await owner.post('/api/rbac/roles', {
+      name: 'Global DNS editor',
+      capabilities: ['asset:read', 'dns:write', 'tweaks:write', 'ssl:write'],
+    });
+    expect(role.status).toBe(201);
+    const user = await owner.post('/api/rbac/users', {
+      email: 'wb-bulk@example.com',
+      password: 'bulk-password-123',
+      bindings: [
+        { roleId: role.body.role.id, scopeType: 'global' },
+        { roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'zone', scopeId: 'zone-1' },
+      ],
+    });
+    expect(user.status).toBe(201);
+    expect((await bulkUser.post('/api/auth/login', { email: 'wb-bulk@example.com', password: 'bulk-password-123' })).status).toBe(200);
+
+    for (const z of ['zone-1', 'zone-3']) {
+      expect((await owner.post(`/api/zones/${z}/dns`, { type: 'A', name: `bulk.${findZone(z)!.name}`, content: IP })).status).toBe(201);
+    }
+    const preview = await bulkUser.post('/api/dns/bulk-replace/preview', { find: IP, replace: '192.0.2.78' });
+    expect(preview.body.total).toBe(2);
+    const writable = Object.fromEntries(preview.body.changes.map((ch: any) => [ch.cfZoneId, ch.writable]));
+    expect(writable).toEqual({ 'zone-1': true, 'zone-3': false });
+
+    const z3 = preview.body.changes.find((ch: any) => ch.cfZoneId === 'zone-3');
+    const mark = calls.length;
+    const denied = await bulkUser.post('/api/dns/bulk-replace/execute', {
+      find: IP,
+      replace: '192.0.2.78',
+      selection: [{ zoneId: 'zone-3', recordId: z3.recordId }],
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error).toContain('bulk:execute');
+    expect(callsSince(mark).filter((c) => c.method !== 'GET')).toHaveLength(0);
+
+    const exec = await bulkUser.post('/api/dns/bulk-replace/execute', { find: IP, replace: '192.0.2.78' });
+    expect(exec.status).toBe(200);
+    expect(exec.body.items.map((i: any) => i.cfZoneId)).toEqual(['zone-1']);
+    expect([...dns.get('zone-3')!.values()].some((r) => r.content === IP)).toBe(true);
+
+    const list = await owner.get('/api/blueprints');
+    const blueprintId = list.body.blueprints.find((b: any) => b.name === 'Free Plan Speed & De-bloat').id;
+    const dry = await bulkUser.post(`/api/blueprints/${blueprintId}/dry-run`, { zoneIds: ['zone-1', 'zone-3'] });
+    expect(dry.status).toBe(200);
+    const byZone = Object.fromEntries(dry.body.zones.map((z: any) => [z.cfZoneId, z]));
+    expect(byZone['zone-1'].items).toBeDefined();
+    expect(byZone['zone-3'].error).toContain('bulk:execute');
+
+    const apply = await bulkUser.post(`/api/blueprints/${blueprintId}/apply?wait=true`, { zoneIds: ['zone-1', 'zone-3'] });
+    expect(apply.status).toBe(403);
+    expect(apply.body.error).toContain('gamma.org: bulk:execute');
+    expect(apply.body.error).not.toContain('alpha.com: bulk:execute');
+  });
+
+  test('a failed single-record write keeps its snapshot and reports per-record results', async () => {
+    cfIntercept = (path, method, body) =>
+      path === '/zones/zone-2/dns_records/batch' && method === 'POST' && body?.posts?.some((p: any) => p.name.startsWith('fail-'))
+        ? fail(400, 9005, 'Content for A record is invalid')
+        : null;
+    try {
+      const res = await owner.post('/api/zones/zone-2/dns', { type: 'A', name: 'fail-one.beta.net', content: '192.0.2.1' });
+      expect(res.status).toBe(502);
+      expect(res.body).toMatchObject({ partiallyApplied: false, applied: 0, failed: 1, cfStatus: 400 });
+      expect(res.body.recordResults).toEqual([
+        expect.objectContaining({ op: 'post', name: 'fail-one.beta.net', status: 'failed' }),
+      ]);
+      expect(getSnapshot(res.body.snapshotId)).toBeTruthy();
+    } finally {
+      cfIntercept = null;
+    }
+  });
+
+  test('a mid-batch chunk failure keeps the snapshot, records applied creates and reports each record', async () => {
+    const before = dns.get('zone-2')!.size;
+    cfIntercept = (path, method, body) =>
+      path === '/zones/zone-2/dns_records/batch' && method === 'POST' && body?.posts?.some((p: any) => p.name.startsWith('fail-'))
+        ? fail(400, 9005, 'Content for A record is invalid')
+        : null;
+    const posts = Array.from({ length: 205 }, (_, i) => ({
+      type: 'A',
+      name: i === 202 ? 'fail-me.beta.net' : `chunk-${i}.beta.net`,
+      content: '192.0.2.10',
+      ttl: 1,
+    }));
+    const ctx = await zoneContextFor(findZone('zone-2')!);
+    let err: any = null;
+    try {
+      await executeDnsChange(ctx, { posts }, { actor: { userId: null }, action: 'dns.import', summary: 'Chunked import' });
+    } catch (e) {
+      err = e;
+    } finally {
+      cfIntercept = null;
+    }
+    expect(err).toBeInstanceOf(DnsChangeError);
+    expect(err.status).toBe(502);
+    expect(err.details).toMatchObject({ partiallyApplied: true, applied: 200, failed: 5, notAttempted: 0 });
+    // First chunk (200 creates) landed upstream and in the local cache.
+    expect(dns.get('zone-2')!.size).toBe(before + 200);
+    const cached = sqlite()
+      .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM cf_dns_records_cache WHERE cf_zone_id = 'zone-2' AND name LIKE 'chunk-%'`)
+      .get()!.n;
+    expect(cached).toBe(200);
+    // The snapshot survives and maps every created record to null so a rollback deletes them.
+    const snap = getSnapshot(err.snapshotId)!;
+    const state = JSON.parse(snap.snapshotJson).state as Record<string, unknown>;
+    expect(Object.values(state).filter((v) => v === null)).toHaveLength(200);
+    const results = err.details.recordResults as Array<{ status: string; id: string | null }>;
+    expect(results).toHaveLength(205);
+    expect(results.slice(0, 200).every((r) => r.status === 'ok' && r.id)).toBe(true);
+    expect(results.slice(200).every((r) => r.status === 'failed')).toBe(true);
+    const audit = sqlite()
+      .query<{ status: string; summary: string }, [string]>(`SELECT status, summary FROM audit_logs WHERE id = ?`)
+      .get(err.details.auditId)!;
+    expect(audit.status).toBe('error');
+    expect(audit.summary).toContain('partially applied (200/205)');
+    expect(audit.summary).toContain(err.snapshotId);
+
+    // One-click rollback removes exactly the records the partial batch created.
+    const rollback = await owner.post(`/api/snapshots/${err.snapshotId}/rollback`);
+    expect(rollback.status).toBe(200);
+    expect(dns.get('zone-2')!.size).toBe(before);
+  });
+
+  test('rate-limit exhaustion maps a failed DNS change to 429 with the snapshot id', () => {
+    const limited = new DnsChangeError(new RateLimitExceededError('cred', 1500, 'budget exhausted'), 'budget exhausted', {
+      snapshotId: 'snap-1',
+      auditId: 'audit-1',
+      recordResults: [{ op: 'patch', id: 'r1', status: 'not_attempted' }],
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.rateLimited).toBe(true);
+    expect(limited.details).toMatchObject({ snapshotId: 'snap-1', retryAfterMs: 1500, notAttempted: 1, partiallyApplied: false });
   });
 });

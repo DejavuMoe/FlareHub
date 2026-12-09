@@ -23,7 +23,7 @@ export const RULESET_PHASES: Record<string, PhaseInfo> = {
   http_request_transform: { label: 'URL Rewrite Rules', limits: STANDARD },
   http_request_late_transform: { label: 'Request Header Transform Rules', limits: STANDARD },
   http_response_headers_transform: { label: 'Response Header Transform Rules', limits: STANDARD },
-  http_request_origin: { label: 'Origin Rules', limits: { free: 3, pro: 25, business: 50, enterprise: 300 } },
+  http_request_origin: { label: 'Origin Rules', limits: { free: 10, pro: 25, business: 50, enterprise: 300 } },
   http_ratelimit: { label: 'Rate Limiting Rules', limits: { free: 1, pro: 2, business: 5, enterprise: 100 } },
 };
 

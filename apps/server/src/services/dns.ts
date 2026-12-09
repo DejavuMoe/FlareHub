@@ -44,6 +44,8 @@ export interface DnsBatchResult {
   patches: DnsRecord[];
   puts: DnsRecord[];
   deletes: Array<{ id: string }>;
+  /** Per-record outcome, in request order. */
+  records: DnsRecordResult[];
 }
 
 /** Free plan limit of changes in one `POST /dns_records/batch` call. */
@@ -197,10 +199,43 @@ export async function getLiveRecordsByIds(ctx: ZoneContext, ids: string[]): Prom
   return out;
 }
 
+/** Outcome of one record operation inside a (possibly chunked) DNS batch. */
+export interface DnsRecordResult {
+  op: 'delete' | 'patch' | 'put' | 'post';
+  id: string | null;
+  name?: string;
+  type?: string;
+  status: 'ok' | 'failed' | 'not_attempted';
+  error?: string;
+}
+
+/**
+ * Raised when a chunk of a DNS batch fails. Earlier chunks may already be applied: `partial`
+ * holds what Cloudflare confirmed (already mirrored into the local cache) and
+ * `recordResults` the per-record status.
+ */
+export class DnsBatchError extends Error {
+  constructor(
+    readonly upstream: unknown,
+    readonly partial: DnsBatchResult,
+    readonly recordResults: DnsRecordResult[]
+  ) {
+    super(upstream instanceof Error ? upstream.message : String(upstream));
+    this.name = 'DnsBatchError';
+  }
+
+  get appliedCount(): number {
+    return this.recordResults.filter((r) => r.status === 'ok').length;
+  }
+}
+
+const OP_NAME = { deletes: 'delete', patches: 'patch', puts: 'put', posts: 'post' } as const;
+
 /**
  * Applies record changes through `POST /zones/{zone_id}/dns_records/batch` (deletes → patches
  * → puts → posts, atomic per call), chunked to the Free-plan batch size, and keeps the local
- * cache / FTS index in step with what Cloudflare returned.
+ * cache / FTS index in step with what Cloudflare returned. When a later chunk fails, the
+ * chunks already applied stay mirrored in the cache and a DnsBatchError reports them.
  */
 export async function applyDnsBatch(ctx: ZoneContext, ops: DnsBatchOps): Promise<DnsBatchResult> {
   const queue: Array<{ kind: keyof DnsBatchOps; item: unknown }> = [
@@ -209,25 +244,48 @@ export async function applyDnsBatch(ctx: ZoneContext, ops: DnsBatchOps): Promise
     ...(ops.puts ?? []).map((item) => ({ kind: 'puts' as const, item })),
     ...(ops.posts ?? []).map((item) => ({ kind: 'posts' as const, item })),
   ];
-  const result: DnsBatchResult = { posts: [], patches: [], puts: [], deletes: [] };
+  const result: DnsBatchResult = { posts: [], patches: [], puts: [], deletes: [], records: [] };
+  const describe = (kind: keyof DnsBatchOps, item: unknown) => {
+    const it = (item ?? {}) as { id?: string; name?: string; type?: string };
+    return { op: OP_NAME[kind], id: it.id ?? null, name: it.name, type: it.type };
+  };
+
+  let failure: unknown = null;
   for (let i = 0; i < queue.length; i += DNS_BATCH_CHUNK) {
     const chunk = queue.slice(i, i + DNS_BATCH_CHUNK);
+    if (failure) {
+      for (const { kind, item } of chunk) result.records.push({ ...describe(kind, item), status: 'not_attempted' });
+      continue;
+    }
     const body: Record<string, unknown[]> = {};
     for (const { kind, item } of chunk) (body[kind] ??= []).push(item);
-    const res = await cfFetch<Partial<DnsBatchResult>>(ctx.auth, dnsPath(ctx, '/batch'), {
-      method: 'POST',
-      body,
-      priority: ctx.priority,
-    });
-    const r = res.result ?? {};
-    result.posts.push(...(r.posts ?? []));
-    result.patches.push(...(r.patches ?? []));
-    result.puts.push(...(r.puts ?? []));
-    // Cloudflare echoes deleted records; fall back to the requested ids.
-    const deleted = (r.deletes ?? []).length
-      ? (r.deletes ?? []).map((d) => ({ id: d.id }))
-      : ((body.deletes ?? []) as Array<{ id: string }>);
-    result.deletes.push(...deleted);
+    try {
+      const res = await cfFetch<Partial<DnsBatchResult>>(ctx.auth, dnsPath(ctx, '/batch'), {
+        method: 'POST',
+        body,
+        priority: ctx.priority,
+      });
+      const r = res.result ?? {};
+      const posts = r.posts ?? [];
+      result.posts.push(...posts);
+      result.patches.push(...(r.patches ?? []));
+      result.puts.push(...(r.puts ?? []));
+      // Cloudflare echoes deleted records; fall back to the requested ids.
+      const deleted = (r.deletes ?? []).length
+        ? (r.deletes ?? []).map((d) => ({ id: d.id }))
+        : ((body.deletes ?? []) as Array<{ id: string }>);
+      result.deletes.push(...deleted);
+      let postIndex = 0;
+      for (const { kind, item } of chunk) {
+        const d = describe(kind, item);
+        if (kind === 'posts') d.id = posts[postIndex++]?.id ?? null;
+        result.records.push({ ...d, status: 'ok' });
+      }
+    } catch (err) {
+      failure = err;
+      const message = err instanceof Error ? err.message : String(err);
+      for (const { kind, item } of chunk) result.records.push({ ...describe(kind, item), status: 'failed', error: message });
+    }
   }
 
   const now = Date.now();
@@ -238,6 +296,7 @@ export async function applyDnsBatch(ctx: ZoneContext, ops: DnsBatchOps): Promise
     );
     upsertCacheRows(ctx, [...result.patches, ...result.puts, ...result.posts], now);
   })();
+  if (failure) throw new DnsBatchError(failure, result, result.records);
   return result;
 }
 

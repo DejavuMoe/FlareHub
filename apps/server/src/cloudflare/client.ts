@@ -92,6 +92,36 @@ export function buildAuthHeaders(auth: CfAuth): Record<string, string> {
   return { Authorization: `Bearer ${auth.secret}` };
 }
 
+/**
+ * Requests are sent with `redirect: 'manual'`; any 3xx (or an opaque redirect) is refused so
+ * credentials are never replayed against another location.
+ */
+export function assertNotRedirect(res: Response): void {
+  if ((res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect') {
+    throw new CloudflareApiError(
+      `Cloudflare answered with an unexpected redirect (HTTP ${res.status}); the request was not followed`,
+      res.status || 302
+    );
+  }
+}
+
+/** The configured API base, parsed (defaults to https://api.cloudflare.com/client/v4). */
+export const CF_API_BASE_URL = new URL(CF_API_BASE);
+export const CF_API_ORIGIN = CF_API_BASE_URL.origin;
+export const CF_API_PATH_PREFIX = `${CF_API_BASE_URL.pathname.replace(/\/+$/, '')}/`;
+
+/**
+ * Verifies that a fully built request URL still targets the Cloudflare API: same origin as
+ * the API base (https://api.cloudflare.com by default) and a path under `/client/v4/`.
+ */
+export function assertCloudflareApiUrl(url: string | URL): URL {
+  const u = typeof url === 'string' ? new URL(url) : url;
+  if (u.origin !== CF_API_ORIGIN || !u.pathname.startsWith(CF_API_PATH_PREFIX) || u.username || u.password) {
+    throw new CloudflareApiError(`Refusing to call a non-Cloudflare API URL (${u.origin}${u.pathname})`, 0);
+  }
+  return u;
+}
+
 function buildUrl(path: string, query?: CfFetchOptions['query']): string {
   const url = new URL(`${CF_API_BASE}${path.startsWith('/') ? path : `/${path}`}`);
   if (query) {
@@ -99,7 +129,7 @@ function buildUrl(path: string, query?: CfFetchOptions['query']): string {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     }
   }
-  return url.toString();
+  return assertCloudflareApiUrl(url).toString();
 }
 
 /**
@@ -150,6 +180,8 @@ export async function cfFetch<T = unknown>(
       headers,
       body,
       signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      // Never follow redirects: a redirected request would forward Cloudflare credentials.
+      redirect: 'manual',
     });
   } catch (err) {
     throw new CloudflareApiError(
@@ -157,6 +189,7 @@ export async function cfFetch<T = unknown>(
       0
     );
   }
+  assertNotRedirect(res);
 
   if (res.status === 429) {
     const retryAfter = Number(res.headers.get('retry-after'));
@@ -302,15 +335,17 @@ export async function cfGraphql<T = unknown>(
 
   let res: Response;
   try {
-    res = await fetchImpl(`${CF_API_BASE}/graphql`, {
+    res = await fetchImpl(assertCloudflareApiUrl(`${CF_API_BASE}/graphql`).toString(), {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...buildAuthHeaders(auth) },
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      redirect: 'manual',
     });
   } catch (err) {
     throw new CloudflareApiError(`Cloudflare GraphQL request failed: ${sanitizeUpstreamMessage(err, [auth.secret])}`, 0);
   }
+  assertNotRedirect(res);
 
   if (res.status === 429) {
     const retryAfter = Number(res.headers.get('retry-after'));

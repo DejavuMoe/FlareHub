@@ -64,6 +64,15 @@ export function pathParamNames(path: string): string[] {
   return [...path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!);
 }
 
+/**
+ * Endpoints Cloudflare has retired and FlareHub must never index or execute.
+ * `PATCH /zones/{zone_id}/settings` (multi-setting batch edit) is deprecated in favour of
+ * `PATCH /zones/{zone_id}/settings/{setting_id}`.
+ */
+export function isRetiredOperation(method: string, path: string): boolean {
+  return method.toUpperCase() === 'PATCH' && /^\/zones\/\{[^}]+\}\/settings\/?$/.test(path);
+}
+
 export function replaceOpenApiIndex(
   sqlite: Database,
   operations: OpenApiOperation[],
@@ -73,7 +82,7 @@ export function replaceOpenApiIndex(
   const ops = operations.filter((op) => {
     if (!op?.operationId || seen.has(op.operationId)) return false;
     seen.add(op.operationId);
-    return METHODS.includes(op.method) && typeof op.path === 'string';
+    return METHODS.includes(op.method) && typeof op.path === 'string' && !isRetiredOperation(op.method, op.path);
   });
 
   sqlite.transaction(() => {
@@ -181,7 +190,7 @@ export function extractOperations(doc: Json): OpenApiOperation[] {
     const shared = Array.isArray(item.parameters) ? (item.parameters as unknown[]) : [];
     for (const method of METHODS) {
       const raw = item[method.toLowerCase()] as Json | undefined;
-      if (!raw || typeof raw !== 'object') continue;
+      if (!raw || typeof raw !== 'object' || isRetiredOperation(method, path)) continue;
       const operationId =
         typeof raw.operationId === 'string' && raw.operationId ? raw.operationId : `${method.toLowerCase()} ${path}`;
       const params = [...shared, ...(Array.isArray(raw.parameters) ? (raw.parameters as unknown[]) : [])]

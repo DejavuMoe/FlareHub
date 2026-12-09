@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
@@ -117,14 +118,17 @@ export const openapiRoutes = new Hono<AppEnv>()
       throw err;
     }
 
-    const result = await executePlan(plan, input);
+    // The audit id is fixed up front so a pre-write snapshot can reference it.
+    const auditId = randomUUID();
+    const result = await executePlan(plan, input, { auditId, actorUserId: principal.userId });
     await recordAudit({
+      id: auditId,
       actorUserId: principal.userId,
       action: 'openapi.execute',
       targetScope: plan.targetScope,
       summary: `${plan.op.method} ${plan.path} (${plan.op.operationId}, ${plan.op.riskLevel})${body.reason ? ` — ${body.reason}` : ''}${
         result.ok ? '' : `: ${result.errors.map((e) => `${e.code} ${e.message}`).join('; ')}`
-      }`.slice(0, 1000),
+      }${result.snapshotId ? ` [snapshot ${result.snapshotId}]` : ''}`.slice(0, 1000),
       status: result.ok ? 'ok' : 'error',
       cfStatusCode: result.status || null,
       durationMs: result.durationMs,

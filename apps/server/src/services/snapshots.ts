@@ -8,12 +8,14 @@ import { RateLimitExceededError } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { ApiError } from '../lib/errors';
 import {
+  DnsBatchError,
   applyDnsBatch,
   getLiveRecordsByIds,
   writableRecord,
   type DnsBatchOps,
   type DnsBatchResult,
   type DnsRecord,
+  type DnsRecordResult,
 } from './dns';
 import type { Actor, ZoneContext } from './zone-context';
 import {
@@ -83,7 +85,7 @@ export function captureSnapshot(
   return id;
 }
 
-function updateSnapshotState(id: string, payload: SnapshotPayload): void {
+export function updateSnapshotState(id: string, payload: SnapshotPayload): void {
   db.update(configSnapshots).set({ snapshotJson: JSON.stringify(payload) }).where(eq(configSnapshots.id, id)).run();
 }
 
@@ -233,20 +235,75 @@ export async function executeDnsChange(
     });
     return { snapshotId, auditId, result };
   } catch (err) {
-    deleteSnapshot(snapshotId);
+    // The snapshot is kept: earlier chunks may already be applied (or the failed call may
+    // have landed upstream), so the pre-write state must stay available for a rollback.
+    const upstream = err instanceof DnsBatchError ? err.upstream : err;
+    const recordResults: DnsRecordResult[] = err instanceof DnsBatchError ? err.recordResults : [];
+    if (err instanceof DnsBatchError) {
+      for (const created of err.partial.posts) state[created.id] = null;
+      updateSnapshotState(snapshotId, { ...payload, state });
+    }
+    const applied = recordResults.filter((r) => r.status === 'ok').length;
+    const reason = sanitizeUpstreamMessage(upstream, [ctx.auth.secret]);
     await recordAudit({
       id: auditId,
       actorUserId: opts.actor.userId,
       actorMcpTokenId: opts.actor.mcpTokenId ?? null,
       action: opts.action,
       targetScope: `zone:${ctx.zone.cfZoneId}`,
-      summary: `${opts.summary} failed (${ctx.zone.name}): ${sanitizeUpstreamMessage(err, [ctx.auth.secret])}`,
+      summary: `${opts.summary} ${applied ? `partially applied (${applied}/${recordResults.length})` : 'failed'} (${ctx.zone.name}; snapshot ${snapshotId}): ${reason}`,
       status: 'error',
-      cfStatusCode: errorStatus(err),
+      cfStatusCode: errorStatus(upstream),
       durationMs: Date.now() - started,
       ip: opts.actor.ip ?? null,
     });
-    throw err;
+    throw new DnsChangeError(upstream, reason, { snapshotId, auditId, recordResults });
+  }
+}
+
+/**
+ * A failed (possibly partially applied) DNS change. Carries the kept pre-write snapshot and
+ * per-record outcomes; maps to 429 for rate-limit exhaustion and 502 for upstream failures.
+ */
+export class DnsChangeError extends ApiError {
+  readonly upstream: unknown;
+  readonly snapshotId: string;
+  readonly recordResults: DnsRecordResult[];
+
+  constructor(
+    upstream: unknown,
+    reason: string,
+    info: { snapshotId: string; auditId: string; recordResults: DnsRecordResult[] }
+  ) {
+    const rateLimited = upstream instanceof RateLimitExceededError;
+    const applied = info.recordResults.filter((r) => r.status === 'ok').length;
+    const details: Record<string, unknown> = {
+      snapshotId: info.snapshotId,
+      auditId: info.auditId,
+      partiallyApplied: applied > 0,
+      applied,
+      failed: info.recordResults.filter((r) => r.status === 'failed').length,
+      notAttempted: info.recordResults.filter((r) => r.status === 'not_attempted').length,
+      recordResults: info.recordResults,
+    };
+    if (upstream instanceof CloudflareApiError) {
+      details.cfStatus = upstream.status;
+      details.cfErrors = upstream.errors;
+    }
+    if (rateLimited) details.retryAfterMs = upstream.retryAfterMs;
+    super(
+      rateLimited ? 429 : 502,
+      upstream instanceof CloudflareApiError ? `Cloudflare API error: ${reason}` : reason,
+      details
+    );
+    this.name = 'DnsChangeError';
+    this.upstream = upstream;
+    this.snapshotId = info.snapshotId;
+    this.recordResults = info.recordResults;
+  }
+
+  get rateLimited(): boolean {
+    return this.upstream instanceof RateLimitExceededError;
   }
 }
 

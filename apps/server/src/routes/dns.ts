@@ -22,7 +22,7 @@ import {
   type DnsRecord,
   type ParseResult,
 } from '../services/dns';
-import { executeDnsChange } from '../services/snapshots';
+import { DnsChangeError, executeDnsChange } from '../services/snapshots';
 import {
   createBulkJob,
   finalizeBulkJob,
@@ -330,7 +330,11 @@ function planBulkReplace(principal: Parameters<typeof principalCan>[0], body: z.
   const hits = reverseSearch(body.find, zones, { mode: body.mode, types: body.types, limit: 5000 });
   const changes = planReplacement(hits, body.find, body.replace, body.mode);
   const zoneById = new Map(zones.map((z) => [z.cfZoneId, z]));
-  return changes.map((ch) => ({ ...ch, writable: principalCan(principal, zoneById.get(ch.cfZoneId)!, 'dns:write') }));
+  // Writable needs both `dns:write` and `bulk:execute` on that record's own zone/account.
+  return changes.map((ch) => {
+    const zone = zoneById.get(ch.cfZoneId)!;
+    return { ...ch, writable: principalCan(principal, zone, 'dns:write') && principalCan(principal, zone, 'bulk:execute') };
+  });
 }
 
 export const dnsRoutes = new Hono<AppEnv>()
@@ -400,7 +404,7 @@ export const dnsRoutes = new Hono<AppEnv>()
     }
     const denied = changes.filter((ch) => !ch.writable);
     if (body.selection && denied.length) {
-      throw new ApiError(403, `Forbidden: 'dns:write' is missing for ${denied.length} selected record(s)`, {
+      throw new ApiError(403, `Forbidden: 'dns:write' or 'bulk:execute' is missing for ${denied.length} selected record(s)`, {
         zones: [...new Set(denied.map((d) => d.zoneName))],
       });
     }
@@ -468,11 +472,21 @@ export const dnsRoutes = new Hono<AppEnv>()
           updateBulkItem(it.id, done.has(recordId) ? { status: 'ok', snapshotId: res.snapshotId } : { status: 'failed', error: 'Not confirmed by Cloudflare' });
         }
       } catch (err) {
-        if (err instanceof RateLimitExceededError) exhausted.add(ctx.zone.credentialId);
-        const status = err instanceof RateLimitExceededError ? 'skipped' : 'failed';
+        const rateLimited = err instanceof RateLimitExceededError || (err instanceof DnsChangeError && err.rateLimited);
+        if (rateLimited) exhausted.add(ctx.zone.credentialId);
+        const message = sanitizeUpstreamMessage(err instanceof DnsChangeError ? err.upstream : err, [ctx.auth.secret]);
+        // A partially applied batch reports per record; the kept snapshot covers every record.
+        const perRecord = new Map(
+          (err instanceof DnsChangeError ? err.recordResults : []).map((r) => [r.id, r] as const)
+        );
+        const snapshotId = err instanceof DnsChangeError ? err.snapshotId : null;
         for (const it of zoneItems) {
           if (getBulkJob(jobId)!.items.find((x) => x.id === it.id)?.status !== 'pending') continue;
-          updateBulkItem(it.id, { status, error: sanitizeUpstreamMessage(err, [ctx.auth.secret]) });
+          const r = perRecord.get(it.target.slice(4));
+          if (r?.status === 'ok') updateBulkItem(it.id, { status: 'ok', snapshotId });
+          else if (r?.status === 'not_attempted' || (!r && rateLimited)) {
+            updateBulkItem(it.id, { status: 'skipped', error: `Not attempted: ${message}`, snapshotId });
+          } else updateBulkItem(it.id, { status: rateLimited ? 'skipped' : 'failed', error: message, snapshotId });
         }
       }
     }

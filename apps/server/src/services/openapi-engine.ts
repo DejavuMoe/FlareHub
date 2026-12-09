@@ -1,20 +1,26 @@
+import { randomUUID } from 'node:crypto';
 import type { Capability } from '@flarehub/shared';
 import { sqlite } from '../db';
 import type { AuthPrincipal } from '../auth/rbac';
 import { hasCapability } from '../auth/rbac';
 import { resolveScopeFilter } from '../auth/scope';
-import { CF_API_BASE, CloudflareApiError, cfFetch, type CfAuth } from '../cloudflare/client';
+import { CF_API_BASE, CloudflareApiError, assertCloudflareApiUrl, cfFetch, type CfAuth } from '../cloudflare/client';
+import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
 import { ApiError } from '../lib/errors';
 import { buildFtsQuery } from '../routes/assets';
 import {
   extractOperations,
+  isRetiredOperation,
   pathParamNames,
   replaceOpenApiIndex,
   type OpenApiParameter,
   type RiskLevel,
 } from './openapi-index';
-import { findZone } from './zone-context';
+import { getLiveRecordsByIds } from './dns';
+import { captureSnapshot, getSnapshot, updateSnapshotState, type SnapshotPayload } from './snapshots';
+import { findZone, normalizePlan, type ZoneContext, type ZoneRow } from './zone-context';
+import { readResource, type ResourceRef } from './zone-resources';
 
 export const OPENAPI_SCHEMA_URL =
   process.env.FLAREHUB_OPENAPI_SCHEMA_URL || 'https://raw.githubusercontent.com/cloudflare/api-schemas/main/openapi.json';
@@ -199,10 +205,70 @@ export interface ExecuteInput {
 
 export interface ExecutionPlan {
   op: OperationDetail;
+  /** Path relative to the API base, e.g. `/zones/abc/dns_records`. */
   path: string;
+  /** Fully built and verified request URL (without query string). */
+  url: string;
   auth: CfAuth;
   targetScope: string;
   capability: Capability;
+  /** Zone targeted by the path, when any (used for pre-write snapshots). */
+  zone: ZoneRow | null;
+}
+
+const ZONE_PARAMS = new Set(['zone_id', 'zone_identifier']);
+const ACCOUNT_PARAMS = new Set(['account_id', 'account_identifier']);
+
+/** The retired batch endpoint; zone settings must be written one by one. */
+export const isRetiredZoneSettingsBatch = isRetiredOperation;
+
+/**
+ * Rejects path-parameter values that could change the request path once substituted:
+ * `.` / `..` segments, separators (`/`, `\`), their percent-encodings and control characters.
+ */
+export function validatePathParam(name: string, value: string): void {
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    throw new ApiError(400, `Invalid path parameter '${name}': malformed percent-encoding`);
+  }
+  if (
+    !value ||
+    value.length > 512 ||
+    /[/\\]/.test(value) ||
+    /%2f|%5c/i.test(value) ||
+    /[\u0000-\u001f\u007f]/.test(decoded) ||
+    /[/\\]/.test(decoded) ||
+    /^\.{1,2}$/.test(decoded.trim())
+  ) {
+    throw new ApiError(400, `Invalid path parameter '${name}': it must be a single path segment`);
+  }
+}
+
+/**
+ * Substitutes path parameters and verifies the final URL is a Cloudflare API URL
+ * (origin https://api.cloudflare.com, path under /client/v4/) and that normalization did not
+ * move it to a different path.
+ */
+export function buildOperationUrl(template: string, params: Record<string, string>): { path: string; url: string } {
+  const names = pathParamNames(template);
+  const missing = names.filter((n) => params[n] === undefined || params[n] === '');
+  if (missing.length) throw new ApiError(400, `Missing path parameter(s): ${missing.join(', ')}`);
+  for (const n of names) validatePathParam(n, params[n]!);
+  const path = template.replace(/\{([^}]+)\}/g, (_m, name: string) => encodeURIComponent(params[name]!));
+  const raw = `${CF_API_BASE}${path}`;
+  let url: URL;
+  try {
+    url = assertCloudflareApiUrl(raw);
+  } catch {
+    throw new ApiError(400, 'The operation does not resolve to a Cloudflare API URL');
+  }
+  // URL normalization (dot segments, duplicate slashes) must not have changed the path.
+  if (url.pathname !== new URL(CF_API_BASE).pathname.replace(/\/+$/, '') + path || url.search || url.hash) {
+    throw new ApiError(400, 'The operation path changed during URL normalization');
+  }
+  return { path, url: `${url.origin}${url.pathname}` };
 }
 
 function accountCredential(cfAccountId: string): string | null {
@@ -216,91 +282,228 @@ function accountCredential(cfAccountId: string): string | null {
 }
 
 /**
- * Resolves an execution request: RBAC (capability by method, scoped to the zone / account the
- * path targets), path-parameter substitution and credential injection. Throws ApiError.
+ * Resolves an execution request in a fixed order:
+ * 1. operation lookup and the retired-endpoint guard;
+ * 2. path-parameter validation and strict URL verification (before any credential is chosen);
+ * 3. RBAC for EVERY scope the path references (zone and account), by method capability;
+ * 4. credential injection.
  */
 export async function planExecution(principal: AuthPrincipal, input: ExecuteInput): Promise<ExecutionPlan> {
   const op = getOperation(input.operationId);
   if (!op) throw new ApiError(404, `Unknown operation '${input.operationId}'`);
+  if (isRetiredZoneSettingsBatch(op.method, op.path)) {
+    throw new ApiError(
+      410,
+      'PATCH /zones/{zone_id}/settings (batch edit) is retired by Cloudflare. Use PATCH /zones/{zone_id}/settings/{setting_id} for each setting instead.'
+    );
+  }
   const capability = op.requiredCapability;
   const params = { ...(input.pathParams ?? {}) };
   const names = pathParamNames(op.path);
+  const zoneParam = names.find((n) => ZONE_PARAMS.has(n));
+  const accountParam = names.find((n) => ACCOUNT_PARAMS.has(n));
 
-  const zoneId = names.includes('zone_id') ? params.zone_id : undefined;
-  const accountParam = names.find((n) => n === 'account_id' || n === 'account_identifier');
-  let accountId = accountParam ? params[accountParam] : undefined;
-
-  let credentialId: string | null = null;
-  let targetScope = 'global';
-
-  if (names.includes('zone_id')) {
-    if (!zoneId) throw new ApiError(400, 'Missing path parameter: zone_id');
-    const zone = findZone(zoneId);
+  // Zone lookup is needed to auto-fill a missing account id; the zone id itself is validated
+  // as a path segment first.
+  let zone: ZoneRow | null = null;
+  if (zoneParam) {
+    const zoneId = params[zoneParam];
+    if (!zoneId) throw new ApiError(400, `Missing path parameter: ${zoneParam}`);
+    validatePathParam(zoneParam, zoneId);
+    zone = findZone(zoneId);
     if (!zone || !hasCapability(principal, 'asset:read', { cfAccountId: zone.cfAccountId, cfZoneId: zone.cfZoneId })) {
       throw new ApiError(404, 'Zone not found or not accessible');
+    }
+    if (accountParam && !params[accountParam]) params[accountParam] = zone.cfAccountId;
+  }
+
+  const { path, url } = buildOperationUrl(op.path, params);
+
+  // Authorize every scope present in the path.
+  const accountId = accountParam ? params[accountParam]! : null;
+  if (zone) {
+    if (accountId && accountId !== zone.cfAccountId) {
+      throw new ApiError(403, `Zone ${zone.name} does not belong to account ${accountId}`);
     }
     if (!hasCapability(principal, capability, { cfAccountId: zone.cfAccountId, cfZoneId: zone.cfZoneId })) {
       throw new ApiError(403, `Forbidden: '${capability}' is required for ${op.method} ${op.path} on zone ${zone.name}`);
     }
+  }
+  if (accountId && !hasCapability(principal, capability, { cfAccountId: accountId })) {
+    throw new ApiError(403, `Forbidden: '${capability}' is required for ${op.method} ${op.path} on account ${accountId}`);
+  }
+  if (!zone && !accountId && !resolveScopeFilter(principal, capability).all) {
+    // Unscoped endpoints (user tokens, zone creation, …) need the capability at global scope.
+    throw new ApiError(403, `Forbidden: '${capability}' at global scope is required for ${op.method} ${op.path}`);
+  }
+
+  // Credential selection happens only after the URL and every scope were verified. Zone /
+  // account scoped operations use the credential mirroring that resource.
+  let credentialId: string | null = null;
+  let targetScope = 'global';
+  if (zone) {
     credentialId = zone.credentialId;
     targetScope = `zone:${zone.cfZoneId}`;
-    if (accountParam && !accountId) {
-      accountId = zone.cfAccountId;
-      params[accountParam] = accountId;
-    }
-  } else if (accountParam) {
-    if (!accountId) throw new ApiError(400, `Missing path parameter: ${accountParam}`);
-    if (!hasCapability(principal, capability, { cfAccountId: accountId })) {
-      throw new ApiError(403, `Forbidden: '${capability}' is required for ${op.method} ${op.path} on account ${accountId}`);
-    }
+  } else if (accountId) {
     credentialId = accountCredential(accountId);
     if (!credentialId) throw new ApiError(404, `No stored credential covers account ${accountId}`);
     targetScope = `account:${accountId}`;
   } else {
-    // Unscoped endpoints (user tokens, zone creation, …) need the capability at global scope.
-    if (!resolveScopeFilter(principal, capability).all) {
-      throw new ApiError(403, `Forbidden: '${capability}' at global scope is required for ${op.method} ${op.path}`);
-    }
+    credentialId = input.credentialId ?? null;
   }
-
-  // Zone / account scoped operations always use the credential that mirrors that resource;
-  // only unscoped operations (already gated at global scope above) may pick one explicitly.
-  credentialId = credentialId ?? input.credentialId ?? null;
   if (!credentialId) {
     throw new ApiError(400, 'This operation is not scoped to a zone or account; pass credentialId to choose a credential');
   }
   const cred = await getCredentialRow(credentialId);
   if (!cred) throw new ApiError(404, 'Credential not found');
 
-  const missing = names.filter((n) => params[n] === undefined || params[n] === '');
-  if (missing.length) throw new ApiError(400, `Missing path parameter(s): ${missing.join(', ')}`);
-  const path = op.path.replace(/\{([^}]+)\}/g, (_m, name: string) => encodeURIComponent(String(params[name])));
-
-  return { op, path, auth: credentialToAuth(cred), targetScope, capability };
+  return { op, path, url, auth: credentialToAuth(cred), targetScope, capability, zone };
 }
 
 export function curlFor(plan: ExecutionPlan, query?: ExecuteInput['query'], body?: unknown): string {
-  const url = new URL(`${CF_API_BASE}${plan.path}`);
+  const url = new URL(plan.url);
   for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, String(v));
   const parts = [`curl -X ${plan.op.method} '${url.toString()}'`, `-H 'Authorization: Bearer $CLOUDFLARE_API_TOKEN'`];
   if (body !== undefined) parts.push(`-H 'Content-Type: application/json'`, `--data '${JSON.stringify(body).replace(/'/g, "'\\''")}'`);
   return parts.join(' \\\n  ');
 }
 
-export async function executePlan(plan: ExecutionPlan, input: ExecuteInput) {
+// ---------------------------------------------------------------------------------------
+// Pre-write snapshots for raw writes
+// ---------------------------------------------------------------------------------------
+
+export interface RawSnapshotTarget {
+  kind: 'dns_records' | 'resource';
+  ref?: ResourceRef;
+  /** DNS record ids touched (state recorded before the write). */
+  recordIds?: string[];
+  /** A DNS record create: the created id is recorded as null after the write. */
+  createsRecord?: boolean;
+  /** A ruleset addressed by id: its phase is resolved before snapshotting. */
+  rulesetId?: string;
+}
+
+/**
+ * Maps a mutating raw call on a zone to the resource it changes (DNS records, rulesets, Bot
+ * Management, zone settings). Returns null for calls Flarehub cannot snapshot.
+ */
+export function rawSnapshotTarget(method: string, path: string, body: unknown): RawSnapshotTarget | null {
+  const m = method.toUpperCase();
+  if (m === 'GET') return null;
+  const rel = /^\/zones\/[^/]+(\/.*)$/.exec(path)?.[1];
+  if (!rel) return null;
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  let match: RegExpExecArray | null;
+  if (rel === '/dns_records' && m === 'POST') return { kind: 'dns_records', recordIds: [], createsRecord: true };
+  if (rel === '/dns_records/batch' && m === 'POST') {
+    const ids = ['deletes', 'patches', 'puts']
+      .flatMap((k) => (Array.isArray(b[k]) ? (b[k] as Array<{ id?: unknown }>) : []))
+      .map((x) => x?.id)
+      .filter((id): id is string => typeof id === 'string');
+    return { kind: 'dns_records', recordIds: ids, createsRecord: Array.isArray(b.posts) && b.posts.length > 0 };
+  }
+  if ((match = /^\/dns_records\/([^/]+)$/.exec(rel)) && ['PUT', 'PATCH', 'DELETE'].includes(m)) {
+    return { kind: 'dns_records', recordIds: [decodeURIComponent(match[1]!)] };
+  }
+  if ((match = /^\/rulesets\/phases\/([^/]+)\/entrypoint$/.exec(rel)) && m === 'PUT') {
+    return { kind: 'resource', ref: { type: 'ruleset', key: decodeURIComponent(match[1]!) } };
+  }
+  if ((match = /^\/rulesets\/([^/]+)(\/rules(\/[^/]+)?)?$/.exec(rel)) && match[1] !== 'phases') {
+    return { kind: 'resource', rulesetId: decodeURIComponent(match[1]!) };
+  }
+  if (rel === '/bot_management' && ['PUT', 'PATCH'].includes(m)) return { kind: 'resource', ref: { type: 'bot_management' } };
+  if ((match = /^\/settings\/([^/]+)$/.exec(rel)) && m === 'PATCH') {
+    return { kind: 'resource', ref: { type: 'zone_setting', key: decodeURIComponent(match[1]!) } };
+  }
+  return null;
+}
+
+export interface RawSnapshotResult {
+  snapshotId: string | null;
+  createsRecord: boolean;
+  error: string | null;
+}
+
+/**
+ * Best-effort pre-write snapshot for a raw OpenAPI write: failures to read the current state
+ * are reported but never block the call (the operation itself is already authorized).
+ */
+export async function captureRawPreWriteSnapshot(
+  plan: ExecutionPlan,
+  input: ExecuteInput,
+  auditId: string,
+  actorUserId: string | null
+): Promise<RawSnapshotResult> {
+  const target = plan.zone ? rawSnapshotTarget(plan.op.method, plan.path, input.body) : null;
+  if (!target || !plan.zone) return { snapshotId: null, createsRecord: false, error: null };
+  const ctx: ZoneContext = { zone: plan.zone, auth: plan.auth, plan: normalizePlan(plan.zone.planId), priority: 'interactive' };
+  const summary = `Raw ${plan.op.method} ${plan.path} (${plan.op.operationId})`;
+  try {
+    if (target.kind === 'dns_records') {
+      const live = target.recordIds?.length ? await getLiveRecordsByIds(ctx, target.recordIds) : new Map();
+      const state: Record<string, unknown> = {};
+      for (const id of target.recordIds ?? []) state[id] = live.get(id) ?? null;
+      const snapshotId = captureSnapshot(ctx.zone.cfZoneId, 'dns_records', summary, { ref: { type: 'dns_records', key: null }, state }, auditId, actorUserId);
+      return { snapshotId, createsRecord: Boolean(target.createsRecord), error: null };
+    }
+    let ref = target.ref;
+    if (!ref && target.rulesetId) {
+      const rs = await cfFetch<{ phase?: string; kind?: string }>(
+        ctx.auth,
+        `/zones/${encodeURIComponent(ctx.zone.cfZoneId)}/rulesets/${encodeURIComponent(target.rulesetId)}`
+      );
+      if (rs.result?.phase && rs.result.kind === 'zone') ref = { type: 'ruleset', key: rs.result.phase };
+    }
+    if (!ref) return { snapshotId: null, createsRecord: false, error: 'Resource cannot be snapshotted' };
+    const state = await readResource(ctx, ref);
+    const snapshotId = captureSnapshot(ctx.zone.cfZoneId, ref.type, summary, { ref: { type: ref.type, key: ref.key ?? null }, state }, auditId, actorUserId);
+    return { snapshotId, createsRecord: false, error: null };
+  } catch (err) {
+    return { snapshotId: null, createsRecord: false, error: sanitizeUpstreamMessage(err, [plan.auth.secret]) };
+  }
+}
+
+function createdRecordIds(result: unknown): string[] {
+  if (!result || typeof result !== 'object') return [];
+  const r = result as { id?: unknown; posts?: Array<{ id?: unknown }> };
+  if (typeof r.id === 'string') return [r.id];
+  return (r.posts ?? []).map((p) => p?.id).filter((id): id is string => typeof id === 'string');
+}
+
+export async function executePlan(
+  plan: ExecutionPlan,
+  input: ExecuteInput,
+  opts: { auditId?: string; actorUserId?: string | null } = {}
+) {
   const started = Date.now();
+  const snapshot =
+    plan.op.method === 'GET'
+      ? { snapshotId: null, createsRecord: false, error: null }
+      : await captureRawPreWriteSnapshot(plan, input, opts.auditId ?? randomUUID(), opts.actorUserId ?? null);
   try {
     const res = await cfFetch<unknown>(plan.auth, plan.path, {
       method: plan.op.method,
       query: input.query,
       body: plan.op.method === 'GET' ? undefined : input.body,
     });
+    if (snapshot.snapshotId && snapshot.createsRecord) {
+      // Records created by the call did not exist before: a rollback deletes them.
+      const row = getSnapshot(snapshot.snapshotId);
+      if (row) {
+        const payload = JSON.parse(row.snapshotJson) as SnapshotPayload;
+        const state = { ...((payload.state ?? {}) as Record<string, unknown>) };
+        for (const id of createdRecordIds(res.result)) state[id] = null;
+        updateSnapshotState(snapshot.snapshotId, { ...payload, state });
+      }
+    }
     return {
       ok: true as const,
       status: 200,
       result: res.result,
       resultInfo: res.result_info ?? null,
       messages: res.messages,
+      snapshotId: snapshot.snapshotId,
+      snapshotError: snapshot.error,
       durationMs: Date.now() - started,
     };
   } catch (err) {
@@ -309,6 +512,8 @@ export async function executePlan(plan: ExecutionPlan, input: ExecuteInput) {
         ok: false as const,
         status: err.status,
         errors: err.errors.length ? err.errors : [{ code: 0, message: err.message }],
+        snapshotId: snapshot.snapshotId,
+        snapshotError: snapshot.error,
         durationMs: Date.now() - started,
       };
     }
