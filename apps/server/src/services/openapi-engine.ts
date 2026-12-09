@@ -363,7 +363,7 @@ export async function planExecution(principal: AuthPrincipal, input: ExecuteInpu
 export function curlFor(plan: ExecutionPlan, query?: ExecuteInput['query'], body?: unknown): string {
   const url = new URL(plan.url);
   for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, String(v));
-  const parts = [`curl -X ${plan.op.method} '${url.toString()}'`, `-H 'Authorization: Bearer $CLOUDFLARE_API_TOKEN'`];
+  const parts = [`curl -X ${plan.op.method} '${url.toString()}'`, `-H "Authorization: Bearer $CF_API_TOKEN"`];
   if (body !== undefined) parts.push(`-H 'Content-Type: application/json'`, `--data '${JSON.stringify(body).replace(/'/g, "'\\''")}'`);
   return parts.join(' \\\n  ');
 }

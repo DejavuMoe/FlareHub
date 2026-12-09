@@ -1,0 +1,134 @@
+# FlareHub 自托管部署
+
+FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456`。生产环境建议使用单实例、服务器本地磁盘和 HTTPS 入口。
+
+## Compose 和首位 Owner
+
+1. 按 [README 快速开始](../README.md#docker-compose-快速开始) 准备 `docker-compose.yml` 和相邻的 `./data`。生产环境可使用 `ghcr.io/dejavumoe/flarehub:v0.1.0`。若发布者将 GHCR 包设为私有，先以具有读取权限的账号登录 GHCR。
+2. 将 [`.env.example`](../.env.example) 复制为同目录下的 `.env`。下载单文件部署时，也可以按下面的示例创建 `.env`。限制文件权限，例如 `chmod 600 .env`。
+
+   ```dotenv
+   FLAREHUB_ORIGIN=https://flarehub.example.com
+   FLAREHUB_RP_ID=flarehub.example.com
+   FLAREHUB_SETUP_TOKEN=replace-with-a-random-secret
+   ```
+
+3. `FLAREHUB_ORIGIN` 填用户实际打开的站点 origin，包含 `https://` 和任何非默认端口，省略路径及尾部斜杠。`FLAREHUB_RP_ID` 只填 WebAuthn 域名，留空时取 Origin 的主机名。浏览器通常要求 HTTPS，`localhost` 可用于本地开发。变更 RP ID 后，旧 Passkey 需要重新注册。`FLAREHUB_SETUP_TOKEN` 可用 `openssl rand -hex 32` 生成，在首次创建 Owner 时填入。
+4. 代理运行在同一台宿主机上时，把 Compose 端口从 `3456:3456` 改为 `127.0.0.1:3456:3456`，再执行 `docker compose up -d`。访问配置好的 HTTPS 域名创建 Owner。初始化完成后可从 `.env` 清除 setup token，并用 `docker compose up -d` 应用配置。
+
+`./data:/app/data` 挂载整个数据目录。让容器对 `./data` 有读写权限，并使用本地文件系统承载 SQLite 的 `flarehub.db`、`flarehub.db-wal`、`flarehub.db-shm` 和 `master.key`。默认主密钥自动生成。若通过 `FLAREHUB_MASTER_KEY` 提供由 64 个十六进制字符组成的密钥，应用优先使用环境中的值。
+
+## HTTPS 反向代理
+
+以下三种方式任选其一。若代理也在容器中，把它连入 FlareHub 的 Compose 网络，使用 `http://flarehub:3456` 作为上游，并可省略 FlareHub 的主机端口发布。确保 `/mcp` 的 `Authorization` 头和通知回调路径原样传给应用。
+
+### Caddy
+
+在同机 Caddy 的 `Caddyfile` 中配置域名并将 DNS 指向服务器：
+
+```caddyfile
+flarehub.example.com {
+    reverse_proxy 127.0.0.1:3456
+}
+```
+
+### Nginx
+
+先为域名准备有效的 TLS 证书，再加载此站点配置：
+
+```nginx
+server {
+    listen 80;
+    server_name flarehub.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name flarehub.example.com;
+    ssl_certificate     /etc/letsencrypt/live/flarehub.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/flarehub.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:3456;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+    }
+}
+```
+
+### Cloudflare Tunnel
+
+为 Tunnel 添加 Published application route，将 `flarehub.example.com` 指向宿主机 `cloudflared` 可访问的 `http://127.0.0.1:3456`。`FLAREHUB_ORIGIN` 使用 Tunnel 对外提供的 `https://flarehub.example.com`。如果启用了 Cloudflare Access，请确认 MCP 客户端和 Telegram / 飞书回调能按相应策略到达各自路径。参见 [Cloudflare Tunnel 发布应用](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/)。
+
+部署后可用 `curl -fsS https://flarehub.example.com/api/health` 检查公网入口。
+
+## SQLite WAL 备份和恢复
+
+最简单的备份方式是短暂停机后打包整个 `./data`。WAL 可能含有尚未写回 `flarehub.db` 的已提交事务。需要在线备份时，使用 SQLite `.backup` 生成一致的数据库副本，并同时保管对应的主密钥。参见 [SQLite WAL 说明](https://www.sqlite.org/wal.html) 和 [SQLite CLI `.backup`](https://www.sqlite.org/cli.html#special_commands_to_sqlite3_dot_commands)。
+
+```sh
+docker compose stop flarehub
+umask 077
+tar -czf "flarehub-data-$(date +%Y%m%d-%H%M%S).tar.gz" data
+docker compose up -d
+```
+
+若宿主机普通用户无法读取容器创建的文件，用有权限的账号执行归档并确认归档权限。把备份存到受保护的位置。通过环境注入主密钥时，备份相同版本的 `FLAREHUB_MASTER_KEY` 到独立的密钥库。通过 `FLAREHUB_DB_PATH` 或 `FLAREHUB_MASTER_KEY_FILE` 更改存放位置的部署，也需要归档实际路径中的文件。
+
+恢复时选用同一时间点的数据库和主密钥。先检查归档内容，再停止服务并保留原目录：
+
+```sh
+archive=/path/to/flarehub-data-backup.tar.gz
+tar -tzf "$archive"
+docker compose stop flarehub
+mv data "data.before-restore-$(date +%Y%m%d-%H%M%S)"
+tar -xzf "$archive"
+docker compose up -d
+```
+
+若使用外部密钥，在启动前恢复匹配的环境值或文件。启动后检查 `/api/health`，登录并使用一项现有 Cloudflare 凭证读取资产，以验证数据库和密钥配对正确。
+
+## 轮换主密钥
+
+先按上节停机并完成备份。保持应用停止，用同一个 Compose 服务的镜像、环境和挂载运行 CLI：
+
+```sh
+docker compose stop flarehub
+docker compose run --rm --no-deps --entrypoint bun flarehub /app/apps/server/src/cli/rotate-key.ts
+```
+
+CLI 在一个 SQLite 事务内重加密 Cloudflare 凭证、TOTP 密钥、通知渠道配置和审批请求密文。文件模式会更新 `master.key`。环境变量模式下 stdout 会显示新密钥，须在私密终端执行并在启动前更新部署中的 `FLAREHUB_MASTER_KEY`。数据库提交和密钥持久化分两步完成。如果轮换中断或密钥写入失败，请保持服务停止并从轮换前的成套备份恢复，再重试。
+
+成功后运行 `docker compose up -d`，确认凭证读取和通知正常，并备份新数据库与新密钥。从源码部署时，可在相同配置、服务已停止的情况下运行 `pnpm --filter @flarehub/server key:rotate`。
+
+## Telegram 与飞书互动审批
+
+在「通知」创建并启用相应渠道，订阅 `approval.pending`。用面板的测试按钮先确认消息能送达，再在「IM 用户绑定」把审批人的 Telegram 数字用户 ID 或飞书 `open_id` 关联到 FlareHub 用户。绑定用户须具有目标账号或站点范围的 `approval:decide`。最后提交一条测试审批，通过拒绝按钮验证回调可用。
+
+### Telegram Long Polling
+
+用 BotFather 创建机器人，将机器人加入目标聊天并在渠道中填入 Bot Token、Chat ID，选择 Long Polling。容器主动出站调用 Telegram，适合只有内网入口的部署。若这个 Bot 已配置 webhook，先用 Bot API 的 `deleteWebhook` 移除它，再启用轮询。每个 Bot 使用一个轮询实例。参见 [Telegram getUpdates](https://core.telegram.org/bots/api#getupdates) 和 [deleteWebhook](https://core.telegram.org/bots/api#deletewebhook)。
+
+### Telegram Webhook
+
+在渠道中选择 Webhook 并设置随机的 Webhook Secret。保存后复制渠道列表中的 `https://flarehub.example.com/api/webhooks/telegram/<channelId>`。用以下参数向 `https://api.telegram.org/bot<BOT_TOKEN>/setWebhook` 发送 POST。FlareHub 会校验 Telegram 回调头中的相同 secret。参见 [Telegram setWebhook](https://core.telegram.org/bots/api#setwebhook)。
+
+```json
+{
+  "url": "https://flarehub.example.com/api/webhooks/telegram/<channelId>",
+  "secret_token": "same-webhook-secret-as-flarehub",
+  "allowed_updates": ["callback_query"]
+}
+```
+
+### 飞书应用机器人
+
+1. 在飞书开放平台创建企业自建应用并启用机器人，申请 `im:message:send_as_bot` 权限，把应用发布给目标群成员并将机器人加入群。参见 [飞书互动机器人指南](https://open.feishu.cn/document/uAjLw4CM/ukzMukzMukzM/feishu-cards/quick-start)。
+2. 在 FlareHub 选择飞书的应用模式，填写 App ID、App Secret、群 Chat ID、Verification Token，启用加密回调时同时填入 Encrypt Key。
+3. 在飞书的「事件与回调」配置 HTTPS 回调地址，使用渠道列表里的 `https://flarehub.example.com/api/webhooks/feishu/<channelId>`，添加卡片回传交互 `card.action.trigger`。回调校验通过后发布配置。用于绑定审批人的 `open_id` 必须来自同一个应用。参见 [飞书回调说明](https://open.feishu.cn/document/event-subscription-guide/callback-subscription/callback-overview)。
+
+飞书的群机器人 Webhook 模式可发送通知。互动审批使用上面的应用模式。

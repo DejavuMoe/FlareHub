@@ -1024,7 +1024,7 @@ describe('OpenAPI engine', () => {
     expect(read.status).toBe(200);
     expect(read.body.ok).toBe(true);
     expect(read.body.request.path).toBe('/zones/zone-1/dns_records');
-    expect(read.body.curl).toContain('$CLOUDFLARE_API_TOKEN');
+    expect(read.body.curl).toContain('-H "Authorization: Bearer $CF_API_TOKEN"');
     expect(read.body.curl).not.toContain(TOKEN);
 
     const mark = calls.length;

@@ -28,7 +28,7 @@ function buildCurl(op: OperationDetail, path: Record<string, string>, query: Rec
   let url = op.path.replace(/\{([^}]+)\}/g, (_, name: string) => encodeURIComponent(path[name] || `{${name}}`));
   const search = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== '')).toString();
   if (search) url += '?' + search;
-  const lines = [`curl -X ${op.method} ${shellQuote(CF_BASE + url)}`, `  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`];
+  const lines = [`curl -X ${op.method} ${shellQuote(CF_BASE + url)}`, `  -H "Authorization: Bearer $CF_API_TOKEN"`];
   if (op.method !== 'GET' && body.trim()) {
     lines.push(`  -H 'Content-Type: application/json'`, `  --data ${shellQuote(body.trim())}`);
   }

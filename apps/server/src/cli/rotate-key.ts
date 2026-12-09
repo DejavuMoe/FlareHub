@@ -4,22 +4,20 @@ import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { decryptSecret, encryptSecret, getMasterKey } from '../crypto/vault';
 import { db, initDatabase, sqlite } from '../db';
+import { approvalRequests, notificationChannels } from '../db/mcp-tables';
 import { cfCredentials, users } from '../db/schema';
 
 /**
- * CLI tool to atomically rotate the AES-256-GCM master key across all encrypted DB columns.
+ * Rotate all AES-256-GCM columns in one SQLite transaction with the server stopped.
  * Usage: pnpm --filter @flarehub/server key:rotate
  */
-async function main() {
+function main() {
   initDatabase();
   const oldKey = getMasterKey();
   const newKey = randomBytes(32);
 
-  const allCreds = await db.select().from(cfCredentials);
-  const allUsers = await db.select().from(users);
-
   sqlite.transaction(() => {
-    for (const cred of allCreds) {
+    for (const cred of db.select().from(cfCredentials).all()) {
       const plaintext = decryptSecret(cred.encryptedSecret, `cf_cred:${cred.id}`, oldKey);
       const reEncrypted = encryptSecret(plaintext, `cf_cred:${cred.id}`, newKey);
       db.update(cfCredentials)
@@ -28,7 +26,7 @@ async function main() {
         .run();
     }
 
-    for (const user of allUsers) {
+    for (const user of db.select().from(users).all()) {
       if (!user.totpSecretEnc) continue;
       const plaintext = decryptSecret(user.totpSecretEnc, `user_totp:${user.id}`, oldKey);
       const reEncrypted = encryptSecret(plaintext, `user_totp:${user.id}`, newKey);
@@ -37,7 +35,27 @@ async function main() {
         .where(eq(users.id, user.id))
         .run();
     }
-  })();
+
+    for (const channel of db.select().from(notificationChannels).all()) {
+      const aad = `notif_ch:${channel.id}`;
+      const plaintext = decryptSecret(channel.configEnc, aad, oldKey);
+      db.update(notificationChannels)
+        .set({ configEnc: encryptSecret(plaintext, aad, newKey) })
+        .where(eq(notificationChannels.id, channel.id))
+        .run();
+    }
+
+    for (const approval of db.select().from(approvalRequests).all()) {
+      const payload = JSON.parse(approval.requestPayloadJson) as { encrypted?: unknown } | null;
+      if (typeof payload?.encrypted !== 'string' || !payload.encrypted.startsWith('enc:v1:')) continue;
+      const aad = `approval:${approval.id}`;
+      const plaintext = decryptSecret(payload.encrypted, aad, oldKey);
+      db.update(approvalRequests)
+        .set({ requestPayloadJson: JSON.stringify({ ...payload, encrypted: encryptSecret(plaintext, aad, newKey) }) })
+        .where(eq(approvalRequests.id, approval.id))
+        .run();
+    }
+  }).immediate();
 
   if (config.masterKeyEnv) {
     console.log('Database rotated successfully.');
@@ -50,11 +68,13 @@ async function main() {
     } catch {
       // Windows no-op
     }
-    console.log(`Rotated ${allCreds.length} credentials and updated ${config.masterKeyPath}`);
+    console.log(`Rotated encrypted database fields and updated ${config.masterKeyPath}`);
   }
 }
 
-main().catch((err) => {
+try {
+  main();
+} catch (err) {
   console.error('Key rotation failed:', err);
   process.exit(1);
-});
+}

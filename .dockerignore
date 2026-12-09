@@ -1,0 +1,14 @@
+.git
+.github
+**/node_modules
+**/dist
+**/.vite
+**/.env*
+**/*.db
+**/*.db-*
+**/master.key
+data
+docs
+README.md
+CHANGELOG.md
+apps/server/src/__tests__
