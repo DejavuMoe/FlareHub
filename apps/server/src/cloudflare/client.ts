@@ -92,6 +92,36 @@ export function buildAuthHeaders(auth: CfAuth): Record<string, string> {
   return { Authorization: `Bearer ${auth.secret}` };
 }
 
+/**
+ * Requests are sent with `redirect: 'manual'`; any 3xx (or an opaque redirect) is refused so
+ * credentials are never replayed against another location.
+ */
+export function assertNotRedirect(res: Response): void {
+  if ((res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect') {
+    throw new CloudflareApiError(
+      `Cloudflare answered with an unexpected redirect (HTTP ${res.status}); the request was not followed`,
+      res.status || 302
+    );
+  }
+}
+
+/** The configured API base, parsed (defaults to https://api.cloudflare.com/client/v4). */
+export const CF_API_BASE_URL = new URL(CF_API_BASE);
+export const CF_API_ORIGIN = CF_API_BASE_URL.origin;
+export const CF_API_PATH_PREFIX = `${CF_API_BASE_URL.pathname.replace(/\/+$/, '')}/`;
+
+/**
+ * Verifies that a fully built request URL still targets the Cloudflare API: same origin as
+ * the API base (https://api.cloudflare.com by default) and a path under `/client/v4/`.
+ */
+export function assertCloudflareApiUrl(url: string | URL): URL {
+  const u = typeof url === 'string' ? new URL(url) : url;
+  if (u.origin !== CF_API_ORIGIN || !u.pathname.startsWith(CF_API_PATH_PREFIX) || u.username || u.password) {
+    throw new CloudflareApiError(`Refusing to call a non-Cloudflare API URL (${u.origin}${u.pathname})`, 0);
+  }
+  return u;
+}
+
 function buildUrl(path: string, query?: CfFetchOptions['query']): string {
   const url = new URL(`${CF_API_BASE}${path.startsWith('/') ? path : `/${path}`}`);
   if (query) {
@@ -99,7 +129,7 @@ function buildUrl(path: string, query?: CfFetchOptions['query']): string {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     }
   }
-  return url.toString();
+  return assertCloudflareApiUrl(url).toString();
 }
 
 /**
@@ -150,6 +180,8 @@ export async function cfFetch<T = unknown>(
       headers,
       body,
       signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      // Never follow redirects: a redirected request would forward Cloudflare credentials.
+      redirect: 'manual',
     });
   } catch (err) {
     throw new CloudflareApiError(
@@ -157,6 +189,7 @@ export async function cfFetch<T = unknown>(
       0
     );
   }
+  assertNotRedirect(res);
 
   if (res.status === 429) {
     const retryAfter = Number(res.headers.get('retry-after'));
@@ -279,4 +312,64 @@ function tokenVerdict(result: TokenVerifyResult | undefined): VerifyResult {
     expiresOn: result.expires_on ?? null,
     error: valid ? undefined : `Token status is '${result.status}'`,
   };
+}
+
+export interface CfGraphqlOptions {
+  priority?: RequestPriority;
+  timeoutMs?: number;
+}
+
+/**
+ * Cloudflare GraphQL Analytics API call (`POST /client/v4/graphql`). Counted against the same
+ * per-identity rate-limit bucket as REST calls. GraphQL replies use `{ data, errors }` instead
+ * of the REST envelope; any reported error raises CloudflareApiError.
+ */
+export async function cfGraphql<T = unknown>(
+  auth: CfAuth,
+  query: string,
+  variables: Record<string, unknown> = {},
+  opts: CfGraphqlOptions = {}
+): Promise<T> {
+  const key = rateLimitKeyFor(auth);
+  cfRateLimiter.consume(key, opts.priority ?? 'interactive');
+
+  let res: Response;
+  try {
+    res = await fetchImpl(assertCloudflareApiUrl(`${CF_API_BASE}/graphql`).toString(), {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...buildAuthHeaders(auth) },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      redirect: 'manual',
+    });
+  } catch (err) {
+    throw new CloudflareApiError(`Cloudflare GraphQL request failed: ${sanitizeUpstreamMessage(err, [auth.secret])}`, 0);
+  }
+  assertNotRedirect(res);
+
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get('retry-after'));
+    cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
+  }
+
+  type GraphqlPayload = { data?: T | null; errors?: Array<{ message?: unknown }> | null };
+  let payload: GraphqlPayload | null = null;
+  try {
+    payload = (await res.json()) as GraphqlPayload;
+  } catch {
+    payload = null;
+  }
+  if (!payload || typeof payload !== 'object') {
+    throw new CloudflareApiError(`Cloudflare GraphQL returned a non-JSON response (HTTP ${res.status})`, res.status);
+  }
+  const errors: CfApiMessage[] = Array.isArray(payload.errors)
+    ? payload.errors.slice(0, 5).map((e) => ({
+        code: 0,
+        message: sanitizeUpstreamMessage(typeof e?.message === 'string' ? e.message : 'Unknown error', [auth.secret]),
+      }))
+    : [];
+  if (!res.ok || errors.length || payload.data == null) {
+    throw new CloudflareApiError(describeErrors(errors, `HTTP ${res.status}`), res.status || 400, errors);
+  }
+  return payload.data;
 }
