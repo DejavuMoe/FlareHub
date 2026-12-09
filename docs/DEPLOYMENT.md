@@ -18,6 +18,20 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
 
 `./data:/app/data` 挂载整个数据目录。让容器对 `./data` 有读写权限，并使用本地文件系统承载 SQLite 的 `flarehub.db`、`flarehub.db-wal`、`flarehub.db-shm` 和 `master.key`。默认主密钥自动生成。若通过 `FLAREHUB_MASTER_KEY` 提供由 64 个十六进制字符组成的密钥，应用优先使用环境中的值。
 
+## 推荐：用 SSH `-L` 隧道临时接入本地 AI
+
+只在需要让本地 AI（Claude Code / Codex）查看或操作 Cloudflare 时才接入，不必把 FlareHub 暴露到公网。
+
+1. 服务器上只监听本机：把 Compose 端口写成 `127.0.0.1:3456:3456`（无需公网访问时最安全）。
+2. 需要时在本地打开隧道：
+
+```bash
+ssh -N -L 3456:127.0.0.1:3456 user@your-server
+```
+
+3. 把 Claude Code / Codex 的 MCP 地址指向 `http://127.0.0.1:3456/mcp`，携带 `Bearer fhmcp_...` Token。
+4. 任务完成后按 `Ctrl+C` 关闭隧道，攻击面随之归零。
+
 ## HTTPS 反向代理
 
 以下三种方式任选其一。若代理也在容器中，把它连入 FlareHub 的 Compose 网络，使用 `http://flarehub:3456` 作为上游，并可省略 FlareHub 的主机端口发布。确保 `/mcp` 的 `Authorization` 头和通知回调路径原样传给应用。
