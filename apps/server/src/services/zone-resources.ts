@@ -126,7 +126,7 @@ export interface RulesetState {
   rules: Array<Record<string, unknown>>;
 }
 
-function zonePath(ctx: ZoneContext, suffix: string): string {
+export function zonePath(ctx: ZoneContext, suffix: string): string {
   return `/zones/${encodeURIComponent(ctx.zone.cfZoneId)}${suffix}`;
 }
 

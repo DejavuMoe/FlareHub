@@ -6,6 +6,7 @@ import { requireAuth, requireCapability } from '../auth/session';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { ApiError } from '../lib/errors';
 import { clientIp, jsonBody, queryParams, type AppEnv } from '../lib/http';
+import { OPENAPI_CATEGORIES } from '../services/openapi-index';
 import {
   curlFor,
   executePlan,
@@ -19,6 +20,7 @@ import {
 const SearchQuery = z.object({
   q: z.string().trim().max(200).optional(),
   tag: z.string().trim().max(100).optional(),
+  category: z.enum(OPENAPI_CATEGORIES).optional(),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'get', 'post', 'put', 'patch', 'delete']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(25),
   offset: z.coerce.number().int().min(0).default(0),
@@ -49,8 +51,8 @@ export const openapiRoutes = new Hono<AppEnv>()
 
   .get('/search', requireCapability('openapi:read'), queryParams(SearchQuery), (c) => {
     const q = c.req.valid('query');
-    const res = searchOperations({ q: q.q, tag: q.tag, method: q.method, limit: q.limit, offset: q.offset });
-    return c.json({ query: q.q ?? null, tag: q.tag ?? null, method: q.method?.toUpperCase() ?? null, ...res });
+    const res = searchOperations(q);
+    return c.json({ query: q.q ?? null, tag: q.tag ?? null, method: q.method?.toUpperCase() ?? null, category: q.category ?? null, ...res });
   })
 
   .get('/operations/:operationId', requireCapability('openapi:read'), (c) => {

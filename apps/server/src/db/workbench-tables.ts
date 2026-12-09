@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import seed from '../data/openapi-seed.json';
-import { replaceOpenApiIndex, type OpenApiSeedFile } from '../services/openapi-index';
+import { initOpenApiCategories, replaceOpenApiIndex, type OpenApiSeedFile } from '../services/openapi-index';
 
 // ---------------------------------------------------------------------------------------
 // Drizzle table definitions (SPEC §6 groups 3–5)
@@ -133,8 +133,9 @@ export const openapiOperations = sqliteTable(
     description: text('description').notNull().default(''),
     riskLevel: text('risk_level').notNull(), // L0 | L1 | L2
     specJson: text('spec_json').notNull(),
+    category: text('category').notNull().default('account_admin'),
   },
-  (t) => [index('idx_openapi_tag').on(t.tag)]
+  (t) => [index('idx_openapi_tag').on(t.tag), index('idx_openapi_category').on(t.category)]
 );
 
 // ---------------------------------------------------------------------------------------
@@ -288,7 +289,8 @@ export function initWorkbenchTables(sqlite: Database): void {
       summary TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       risk_level TEXT NOT NULL,
-      spec_json TEXT NOT NULL
+      spec_json TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'account_admin'
     );
     CREATE INDEX IF NOT EXISTS idx_openapi_tag ON openapi_operations(tag);
 
@@ -304,6 +306,8 @@ export function initWorkbenchTables(sqlite: Database): void {
   `);
 
   seedBuiltinBlueprints(sqlite);
+  initOpenApiCategories(sqlite);
+  sqlite.run('CREATE INDEX IF NOT EXISTS idx_openapi_category ON openapi_operations(category)');
   seedOpenApiIfEmpty(sqlite);
 }
 

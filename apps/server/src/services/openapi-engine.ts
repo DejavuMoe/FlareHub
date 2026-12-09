@@ -12,8 +12,10 @@ import { buildFtsQuery } from '../routes/assets';
 import {
   extractOperations,
   isRetiredOperation,
+  OPENAPI_CATEGORIES,
   pathParamNames,
   replaceOpenApiIndex,
+  type OpenApiCategory,
   type OpenApiParameter,
   type RiskLevel,
 } from './openapi-index';
@@ -41,6 +43,7 @@ export interface OperationSummary {
   tag: string;
   summary: string;
   riskLevel: RiskLevel;
+  category: OpenApiCategory;
 }
 
 export interface OperationDetail extends OperationSummary {
@@ -60,6 +63,7 @@ interface OpRow {
   description: string;
   risk_level: string;
   spec_json: string;
+  category: OpenApiCategory;
 }
 
 function toSummary(r: OpRow): OperationSummary {
@@ -70,6 +74,7 @@ function toSummary(r: OpRow): OperationSummary {
     tag: r.tag,
     summary: r.summary,
     riskLevel: r.risk_level as RiskLevel,
+    category: r.category,
   };
 }
 
@@ -87,6 +92,10 @@ export function getOpenApiMeta() {
   const tags = sqlite
     .query<{ tag: string; n: number }, []>('SELECT tag, COUNT(*) AS n FROM openapi_operations GROUP BY tag ORDER BY tag')
     .all();
+  const counts = sqlite
+    .query<{ category: OpenApiCategory; n: number }, []>('SELECT category, COUNT(*) AS n FROM openapi_operations GROUP BY category')
+    .all();
+  const byCategory = new Map(counts.map(({ category, n }) => [category, n] as const));
   return {
     source: row?.source ?? 'none',
     schemaCommitSha: row?.schema_commit_sha ?? null,
@@ -94,47 +103,54 @@ export function getOpenApiMeta() {
     operationCount: row?.operation_count ?? 0,
     schemaUrl: OPENAPI_SCHEMA_URL,
     tags: tags.map((t) => ({ tag: t.tag, count: t.n })),
+    categories: OPENAPI_CATEGORIES.map((id) => ({ id, count: byCategory.get(id) ?? 0 })),
   };
 }
 
-export function searchOperations(opts: { q?: string; tag?: string; method?: string; limit?: number; offset?: number }) {
+export function searchOperations(opts: {
+  q?: string; tag?: string; method?: string; category?: OpenApiCategory; limit?: number; offset?: number;
+}) {
   const limit = opts.limit ?? 25;
   const offset = opts.offset ?? 0;
   const tag = opts.tag?.trim() || null;
   const method = opts.method?.trim().toUpperCase() || null;
+  const category = opts.category ?? null;
   const match = opts.q ? buildFtsQuery(opts.q) : null;
 
   if (opts.q && !match) return { total: 0, results: [] as OperationSummary[] };
 
   if (match) {
     const rows = sqlite
-      .query<OpRow & { rank: number }, [string, string | null, string | null]>(
+      .query<OpRow & { rank: number }, [string, string | null, string | null, OpenApiCategory | null]>(
         `SELECT o.*, bm25(openapi_operations_fts, 4.0, 1.0, 2.0, 2.0, 6.0, 1.0) AS rank
            FROM openapi_operations_fts f
            JOIN openapi_operations o ON o.operation_id = f.operation_id
           WHERE openapi_operations_fts MATCH ?1
             AND (?2 IS NULL OR o.tag = ?2 COLLATE NOCASE)
             AND (?3 IS NULL OR o.method = ?3)
+            AND (?4 IS NULL OR o.category = ?4)
           ORDER BY rank`
       )
-      .all(match, tag, method);
+      .all(match, tag, method, category);
     return { total: rows.length, results: rows.slice(offset, offset + limit).map(toSummary) };
   }
 
   const total =
     sqlite
-      .query<{ n: number }, [string | null, string | null]>(
+      .query<{ n: number }, [string | null, string | null, OpenApiCategory | null]>(
         `SELECT COUNT(*) AS n FROM openapi_operations
-          WHERE (?1 IS NULL OR tag = ?1 COLLATE NOCASE) AND (?2 IS NULL OR method = ?2)`
+          WHERE (?1 IS NULL OR tag = ?1 COLLATE NOCASE) AND (?2 IS NULL OR method = ?2)
+            AND (?3 IS NULL OR category = ?3)`
       )
-      .get(tag, method)?.n ?? 0;
+      .get(tag, method, category)?.n ?? 0;
   const rows = sqlite
-    .query<OpRow, [string | null, string | null, number, number]>(
+    .query<OpRow, [string | null, string | null, OpenApiCategory | null, number, number]>(
       `SELECT * FROM openapi_operations
         WHERE (?1 IS NULL OR tag = ?1 COLLATE NOCASE) AND (?2 IS NULL OR method = ?2)
-        ORDER BY tag, path, method LIMIT ?3 OFFSET ?4`
+          AND (?3 IS NULL OR category = ?3)
+        ORDER BY tag, path, method LIMIT ?4 OFFSET ?5`
     )
-    .all(tag, method, limit, offset);
+    .all(tag, method, category, limit, offset);
   return { total, results: rows.map(toSummary) };
 }
 

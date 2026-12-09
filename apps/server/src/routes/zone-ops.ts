@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
+import { auditZoneRulesets } from '../services/rule-templates';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
@@ -305,10 +306,14 @@ export const rulesetRoutes = new Hono<AppEnv>()
         out.push({ phase, label: info.label, used: null, limit, remaining: null, rules: [], error: sanitizeUpstreamMessage(err, [ctx.auth.secret]) });
       }
     }
+    const inspected = out.filter((phase) => phase.used !== null);
+    const audit = auditZoneRulesets(ctx.plan, inspected);
+    const inspectedPhases = new Set(inspected.map(({ phase }) => phase));
     return c.json({
       zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan },
       regexAllowed: regexAllowed(ctx.plan),
       phases: out,
+      audit: { ...audit, recommendations: audit.recommendations.filter(({ phase }) => inspectedPhases.has(phase)) },
     });
   })
 
