@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { db, sqlite } from '../db';
+import { inArray } from 'drizzle-orm';
 import { cfAccounts, cfZones } from '../db/schema';
 import type { AuthPrincipal } from '../auth/rbac';
-import { canAccessAccount, canAccessZone } from '../auth/scope';
+import { canAccessAccount, canAccessZone, resolveScopeFilter } from '../auth/scope';
 import { requireAuth, requireCapability } from '../auth/session';
 import { queryParams, type AppEnv } from '../lib/http';
 
@@ -44,6 +45,16 @@ function accountNames(): Map<string, string> {
 
 function visibleZones(principal: AuthPrincipal): ZoneRow[] {
   return latestBy(db.select().from(cfZones).all(), (z) => z.cfZoneId).filter((z) => canAccessZone(principal, z));
+}
+
+function parentAccountsOf(zoneIds: string[]): string[] {
+  if (!zoneIds.length) return [];
+  return db
+    .selectDistinct({ cfAccountId: cfZones.cfAccountId })
+    .from(cfZones)
+    .where(inArray(cfZones.cfZoneId, zoneIds))
+    .all()
+    .map((r) => r.cfAccountId);
 }
 
 /**
@@ -123,52 +134,58 @@ export const assetRoutes = new Hono<AppEnv>()
     const match = buildFtsQuery(q);
     if (!match) return c.json({ query: q, results: [] });
 
+    // RBAC scope is applied inside SQL, before ranking/LIMIT, so hits from other accounts can
+    // never crowd a scoped user's results out of the top N.
+    const scope = resolveScopeFilter(principal, 'asset:read');
+    const grantedAccounts = scope.all ? [] : scope.accountIds;
+    const grantedZones = scope.all ? [] : scope.zoneIds;
+    // Accounts visible as search hits: granted accounts plus parents of granted zones.
+    const visibleAccounts = scope.all ? [] : [...new Set([...grantedAccounts, ...parentAccountsOf(grantedZones)])];
+
     const rows = sqlite
-      .query<FtsRow, [string, string | null]>(
-        `SELECT asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle, bm25(cf_assets_fts) AS rank
-           FROM cf_assets_fts
-          WHERE cf_assets_fts MATCH ?1 AND (?2 IS NULL OR asset_type = ?2)
+      .query<FtsRow, [string, string | null, number, string, string, string, number]>(
+        `WITH hits AS MATERIALIZED (
+           -- materialized so bm25() is evaluated in the FTS query, not in the aggregate below
+           SELECT asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle,
+                  bm25(cf_assets_fts) AS rank
+             FROM cf_assets_fts
+            WHERE cf_assets_fts MATCH ?1
+              AND (?2 IS NULL OR asset_type = ?2)
+              AND (
+                ?3 = 1
+                OR (asset_type = 'account'
+                    AND cf_account_id IN (SELECT value FROM json_each(?5)))
+                OR (asset_type <> 'account'
+                    AND (cf_zone_id IN (SELECT value FROM json_each(?6))
+                         OR cf_account_id IN (SELECT value FROM json_each(?4))))
+              )
+         )
+         SELECT asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle, MIN(rank) AS rank
+           FROM hits
+          -- the same asset mirrored by several credentials is returned once
+          GROUP BY asset_type,
+                   CASE asset_type WHEN 'account' THEN cf_account_id WHEN 'zone' THEN cf_zone_id ELSE asset_id END
           ORDER BY rank
-          LIMIT 500`
+          LIMIT ?7`
       )
-      .all(match, type ?? null);
+      .all(
+        match,
+        type ?? null,
+        scope.all ? 1 : 0,
+        JSON.stringify(grantedAccounts),
+        JSON.stringify(visibleAccounts),
+        JSON.stringify(grantedZones),
+        limit
+      );
 
-    // Precompute account visibility for account hits (zone-scoped users see parent accounts).
-    const zoneAccountIds = new Set(visibleZones(principal).map((z) => z.cfAccountId));
-    const seen = new Set<string>();
-    const results: {
-      type: string;
-      id: string;
-      cfAccountId: string | null;
-      cfZoneId: string | null;
-      title: string;
-      subtitle: string;
-      score: number;
-    }[] = [];
-
-    for (const r of rows) {
-      const allowed =
-        r.asset_type === 'account'
-          ? !!r.cf_account_id && canAccessAccount(principal, r.cf_account_id, zoneAccountIds)
-          : !!r.cf_zone_id && canAccessZone(principal, { cfAccountId: r.cf_account_id ?? '', cfZoneId: r.cf_zone_id });
-      if (!allowed) continue;
-
-      const dedupeKey = `${r.asset_type}:${r.asset_type === 'account' ? r.cf_account_id : r.cf_zone_id}:${
-        r.asset_type === 'dns' ? r.asset_id : ''
-      }`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-
-      results.push({
-        type: r.asset_type,
-        id: r.asset_id,
-        cfAccountId: r.cf_account_id,
-        cfZoneId: r.cf_zone_id,
-        title: r.title,
-        subtitle: r.subtitle,
-        score: -r.rank,
-      });
-      if (results.length >= limit) break;
-    }
+    const results = rows.map((r) => ({
+      type: r.asset_type,
+      id: r.asset_id,
+      cfAccountId: r.cf_account_id,
+      cfZoneId: r.cf_zone_id,
+      title: r.title,
+      subtitle: r.subtitle,
+      score: -r.rank,
+    }));
     return c.json({ query: q, results });
   });

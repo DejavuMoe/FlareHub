@@ -19,7 +19,12 @@ const { initDatabase, sqlite } = await import('../db');
 const { createApp } = await import('../app');
 const { decryptSecret } = await import('../crypto/vault');
 const { setCloudflareFetch } = await import('../cloudflare/client');
-const { SlidingWindowRateLimiter, RateLimitExceededError } = await import('../cloudflare/rate-limiter');
+const { SlidingWindowRateLimiter, RateLimitExceededError, rateLimitIdentityKey } = await import(
+  '../cloudflare/rate-limiter'
+);
+const { sanitizeUpstreamMessage } = await import('../cloudflare/redact');
+const { recordAudit } = await import('../audit/logger');
+const { isValidSetupToken } = await import('../routes/auth');
 const { detectServerEgressIp } = await import('../cloudflare/egress-ip');
 const { buildFtsQuery } = await import('../routes/assets');
 const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
@@ -33,8 +38,8 @@ const app = createApp();
 class Client {
   private cookies = new Map<string, string>();
 
-  async request(method: string, path: string, body?: unknown) {
-    const headers: Record<string, string> = {};
+  async request(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}) {
+    const headers: Record<string, string> = { ...extraHeaders };
     if (this.cookies.size) {
       headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
     }
@@ -63,7 +68,8 @@ class Client {
   }
 
   get = (path: string) => this.request('GET', path);
-  post = (path: string, body?: unknown) => this.request('POST', path, body ?? {});
+  post = (path: string, body?: unknown, headers?: Record<string, string>) =>
+    this.request('POST', path, body ?? {}, headers);
   put = (path: string, body: unknown) => this.request('PUT', path, body);
   patch = (path: string, body: unknown) => this.request('PATCH', path, body);
   del = (path: string) => this.request('DELETE', path);
@@ -71,6 +77,8 @@ class Client {
 
 const OWNER = { email: 'Owner@Example.com', password: 'correct-horse-battery', displayName: 'Owner' };
 const USER_TOKEN = 'cf-user-token-GOOD-1234567890';
+// Cloudflare (or a proxy in between) echoing the secret back in an error message.
+const LEAKY_TOKEN = 'leaky-secret-value-01';
 
 // Fake Cloudflare API: 2 accounts, 3 zones spread over 2 pages.
 const ZONES = [
@@ -113,6 +121,22 @@ setCloudflareFetch(async (input, init) => {
   const path = url.pathname.replace(/^\/client\/v4/, '');
   cfCalls.push(path);
   const auth = new Headers(init?.headers).get('authorization');
+  if (auth === `Bearer ${LEAKY_TOKEN}`) {
+    return cfJson(
+      {
+        success: false,
+        errors: [
+          {
+            code: 9109,
+            message: `Unauthorized: token ${LEAKY_TOKEN} rejected; received Authorization: Bearer ${LEAKY_TOKEN} X-Auth-Key: 0123456789abcdef0123456789abcdef01234 ${'x'.repeat(1000)}`,
+          },
+        ],
+        messages: [],
+        result: null,
+      },
+      403
+    );
+  }
   if (auth !== `Bearer ${USER_TOKEN}`) {
     return cfJson({ success: false, errors: [{ code: 1000, message: 'Invalid API Token' }], messages: [], result: null }, 401);
   }
@@ -170,7 +194,7 @@ describe('owner bootstrap & sessions', () => {
   test('status reports bootstrap needed on an empty database', async () => {
     const res = await owner.get('/api/auth/status');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ needsBootstrap: true, authenticated: false });
+    expect(res.body).toEqual({ needsBootstrap: true, setupTokenRequired: false, authenticated: false });
   });
 
   test('protected routes reject anonymous callers', async () => {
@@ -178,7 +202,39 @@ describe('owner bootstrap & sessions', () => {
     expect((await new Client().get('/api/credentials')).status).toBe(401);
   });
 
+  test('FLAREHUB_SETUP_TOKEN, when set, gates bootstrap; unset keeps setup open', () => {
+    delete process.env.FLAREHUB_SETUP_TOKEN;
+    expect(isValidSetupToken(undefined)).toBe(true);
+    process.env.FLAREHUB_SETUP_TOKEN = 'setup-token-xyz';
+    try {
+      expect(isValidSetupToken(undefined)).toBe(false);
+      expect(isValidSetupToken('wrong')).toBe(false);
+      expect(isValidSetupToken('setup-token-xyz')).toBe(true);
+    } finally {
+      delete process.env.FLAREHUB_SETUP_TOKEN;
+    }
+  });
+
+  test('bootstrap rejects a missing or wrong setup token when one is configured', async () => {
+    process.env.FLAREHUB_SETUP_TOKEN = 'setup-token-xyz';
+    try {
+      const status = await new Client().get('/api/auth/status');
+      expect(status.body.setupTokenRequired).toBe(true);
+
+      const missing = await new Client().post('/api/auth/bootstrap', OWNER);
+      expect(missing.status).toBe(403);
+      const wrongHeader = await new Client().post('/api/auth/bootstrap', OWNER, { 'x-setup-token': 'nope' });
+      expect(wrongHeader.status).toBe(403);
+      const wrongBody = await new Client().post('/api/auth/bootstrap', { ...OWNER, setupToken: 'nope' });
+      expect(wrongBody.status).toBe(403);
+      expect(sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM users').get()!.n).toBe(0);
+    } finally {
+      delete process.env.FLAREHUB_SETUP_TOKEN;
+    }
+  });
+
   test('bootstrap creates the Owner with argon2id and starts a session', async () => {
+    // FLAREHUB_SETUP_TOKEN is unset here: first-run web setup works out of the box.
     const res = await owner.post('/api/auth/bootstrap', OWNER);
     expect(res.status).toBe(201);
     expect(res.body.user.isOwner).toBe(true);
@@ -296,6 +352,62 @@ describe('credential vault & Cloudflare sync', () => {
     expect(res.status).toBe(400);
   });
 
+  test('upstream Cloudflare errors are sanitized before being returned or persisted', async () => {
+    const res = await owner.post('/api/credentials', { name: 'Leaky', authType: 'user_token', secret: LEAKY_TOKEN });
+    expect(res.status).toBe(400);
+    const raw = JSON.stringify(res.body);
+    expect(raw).not.toContain(LEAKY_TOKEN);
+    expect(raw).not.toContain('0123456789abcdef0123456789abcdef01234');
+    expect(res.body.error).toContain('9109');
+    expect(res.body.verification.error.length).toBeLessThanOrEqual(300);
+
+    // Stored without verification, then synced: last_error must be sanitized too.
+    const created = await owner.post('/api/credentials?skipVerify=true', {
+      name: 'Leaky offline',
+      authType: 'user_token',
+      secret: LEAKY_TOKEN,
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.credential.id;
+    const sync = await owner.post(`/api/credentials/${id}/sync`);
+    expect(sync.status).toBe(502);
+    expect(JSON.stringify(sync.body)).not.toContain(LEAKY_TOKEN);
+
+    const verify = await owner.post(`/api/credentials/${id}/verify`);
+    expect(verify.status).toBe(200);
+    expect(verify.body.verification.valid).toBe(false);
+    expect(JSON.stringify(verify.body)).not.toContain(LEAKY_TOKEN);
+
+    const row = sqlite
+      .query<{ last_error: string }, [string]>('SELECT last_error FROM cf_credentials WHERE id = ?')
+      .get(id)!;
+    expect(row.last_error).not.toContain(LEAKY_TOKEN);
+    expect(row.last_error.length).toBeLessThanOrEqual(320);
+
+    const audit = sqlite.query<{ summary: string }, []>('SELECT summary FROM audit_logs').all();
+    expect(audit.some((a) => a.summary.includes(LEAKY_TOKEN))).toBe(false);
+
+    expect((await owner.del(`/api/credentials/${id}`)).status).toBe(200);
+  });
+
+  test('sanitizeUpstreamMessage masks secret-looking content and caps length', () => {
+    const msg = sanitizeUpstreamMessage(
+      'Authorization: Bearer abc.def-123 X-Auth-Key=deadbeef api_token: "tok123" ' +
+        'zone 023e105f4ecef8ad9ca31a8372d0c353 opaque ' +
+        'A'.repeat(40) +
+        ' mysecret!',
+      ['mysecret!']
+    );
+    expect(msg).not.toContain('abc.def-123');
+    expect(msg).not.toContain('deadbeef');
+    expect(msg).not.toContain('tok123');
+    expect(msg).not.toContain('A'.repeat(40));
+    expect(msg).not.toContain('mysecret!');
+    expect(msg).toContain('023e105f4ecef8ad9ca31a8372d0c353'); // 32-hex ids stay readable
+    expect(sanitizeUpstreamMessage('y'.repeat(5000)).length).toBeLessThanOrEqual(300);
+    expect(sanitizeUpstreamMessage('line1\n\n\tline2')).toBe('line1 line2');
+  });
+
   test('valid user token is verified, encrypted at rest, and synced (paginated)', async () => {
     const res = await owner.post('/api/credentials', { name: 'Main', authType: 'user_token', secret: USER_TOKEN });
     expect(res.status).toBe(201);
@@ -351,6 +463,31 @@ describe('credential vault & Cloudflare sync', () => {
     expect(sync.status).toBe(200);
     expect(sync.body.sync).toMatchObject({ accounts: 2, zones: 3 });
     expect(sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_assets_fts').get()!.n).toBe(5);
+  });
+
+  test('credentials of the same Cloudflare identity share one rate-limit bucket', async () => {
+    const mk = (name: string) =>
+      owner.post('/api/credentials?skipVerify=true', {
+        name,
+        authType: 'global_key',
+        secret: `global-key-${name}-abcdef`,
+        emailHint: 'Shared@Example.com',
+      });
+    const a = (await mk('a')).body.credential;
+    const b = (await mk('b')).body.credential;
+    expect(a.rateLimit.identity).toBe('email:shared@example.com');
+    expect(b.rateLimit.identity).toBe('email:shared@example.com');
+
+    await owner.post(`/api/credentials/${a.id}/verify`);
+    const list = (await owner.get('/api/credentials')).body.credentials;
+    const usedA = list.find((x: any) => x.id === a.id).rateLimit.used;
+    const usedB = list.find((x: any) => x.id === b.id).rateLimit.used;
+    expect(usedA).toBeGreaterThanOrEqual(1);
+    expect(usedB).toBe(usedA);
+    expect(list.find((x: any) => x.id === credentialId).rateLimit.identity).toBe(`cred:${credentialId}`);
+
+    await owner.del(`/api/credentials/${a.id}`);
+    await owner.del(`/api/credentials/${b.id}`);
   });
 
   test('FTS5 search finds zones by name, nameserver and id', async () => {
@@ -458,6 +595,38 @@ describe('RBAC enforcement', () => {
     expect((await operator.get('/api/credentials')).status).toBe(403);
   });
 
+  test('search applies RBAC scope before LIMIT', async () => {
+    // 600 better-ranked hits in an account the Operator cannot see.
+    const insert = sqlite.prepare(
+      `INSERT INTO cf_assets_fts (asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle, content)
+       VALUES ('zone', ?, 'acc-noise', ?, ?, 'noise', 'example example example')`
+    );
+    sqlite.transaction(() => {
+      for (let i = 0; i < 600; i++) insert.run(`noise-${i}`, `noise-zone-${i}`, `example${i}.example`);
+    })();
+    try {
+      const scoped = await operator.get('/api/assets/search?q=example&limit=1');
+      expect(scoped.status).toBe(200);
+      expect(scoped.body.results.map((r: any) => r.cfZoneId)).toEqual(['zone-a']);
+
+      const all = await owner.get('/api/assets/search?q=example&limit=5');
+      expect(all.body.results).toHaveLength(5);
+      expect(all.body.results.some((r: any) => r.cfAccountId === 'acc-noise')).toBe(true);
+    } finally {
+      sqlite.run(`DELETE FROM cf_assets_fts WHERE cf_account_id = 'acc-noise'`);
+    }
+  });
+
+  test('passkey ceremonies require user verification', async () => {
+    const login = await new Client().post('/api/auth/passkey/login/options', {});
+    expect(login.status).toBe(200);
+    expect(login.body.userVerification).toBe('required');
+
+    const register = await operator.post('/api/auth/passkey/register/options');
+    expect(register.status).toBe(200);
+    expect(register.body.authenticatorSelection.userVerification).toBe('required');
+  });
+
   test('a zone-scoped Admin binding does not grant global-only capabilities', async () => {
     const res = await owner.post('/api/rbac/users', {
       email: 'zone-admin@example.com',
@@ -530,9 +699,46 @@ describe('audit log', () => {
     await operator.post('/api/auth/login', { email: 'operator@example.com', password: 'operator-password-1' });
     const own = await operator.get('/api/audit');
     expect(own.status).toBe(200);
-    expect(own.body.scope).toBe('own');
+    expect(own.body.scope).toBe('scoped');
     expect(own.body.entries.length).toBeGreaterThan(0);
     expect(own.body.entries.every((e: any) => e.actorEmail === 'operator@example.com')).toBe(true);
+  });
+
+  test('scoped users only see entries targeting their authorized scopes', async () => {
+    const ownerId = (await owner.get('/api/auth/me')).body.user.userId;
+    for (const targetScope of ['zone:zone-a', 'zone:zone-b', 'zone:zone-c', 'account:acc-1', 'account:acc-2']) {
+      await recordAudit({ actorUserId: ownerId, action: 'test.scoped', targetScope, summary: targetScope, status: 'ok' });
+    }
+    const scopesFor = async (client: Client) =>
+      (await client.get('/api/audit?action=test.scoped&pageSize=200')).body.entries.map((e: any) => e.targetScope).sort();
+
+    // Zone-scoped Operator (zone-a): only zone:zone-a.
+    const operator = new Client();
+    await operator.post('/api/auth/login', { email: 'operator@example.com', password: 'operator-password-1' });
+    expect(await scopesFor(operator)).toEqual(['zone:zone-a']);
+    const operatorAll = (await operator.get('/api/audit?pageSize=200')).body.entries;
+    expect(operatorAll.some((e: any) => e.action === 'credential.create')).toBe(false); // owner's global actions
+
+    // Account-scoped Viewer (acc-1): the account plus every zone inside it.
+    const mkUser = async (email: string, scopeType: string, scopeId?: string) => {
+      const res = await owner.post('/api/rbac/users', {
+        email,
+        password: 'audit-user-password',
+        bindings: [{ roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType, scopeId }],
+      });
+      expect(res.status).toBe(201);
+      const client = new Client();
+      await client.post('/api/auth/login', { email, password: 'audit-user-password' });
+      return client;
+    };
+    const acctViewer = await mkUser('acct-viewer@example.com', 'account', 'acc-1');
+    expect(await scopesFor(acctViewer)).toEqual(['account:acc-1', 'zone:zone-a', 'zone:zone-b']);
+
+    // Global Viewer: everything.
+    const globalViewer = await mkUser('global-viewer@example.com', 'global');
+    const all = await globalViewer.get('/api/audit?action=test.scoped&pageSize=200');
+    expect(all.body.scope).toBe('all');
+    expect(all.body.entries).toHaveLength(5);
   });
 });
 

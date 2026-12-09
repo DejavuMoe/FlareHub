@@ -2,10 +2,11 @@ import type { CfAuthType } from '@flarehub/shared';
 import { sha256Hex } from '../crypto/vault';
 import {
   cfRateLimiter,
-  rateLimitKeyForCredential,
+  rateLimitIdentityKey,
   RateLimitExceededError,
   type RequestPriority,
 } from './rate-limiter';
+import { MAX_UPSTREAM_MESSAGE_LENGTH, sanitizeUpstreamMessage } from './redact';
 
 export const CF_API_BASE = (
   process.env.FLAREHUB_CF_API_BASE || 'https://api.cloudflare.com/client/v4'
@@ -24,7 +25,7 @@ export function setCloudflareFetch(impl?: FetchLike): void {
 
 /** Decrypted credential material needed to call Cloudflare. */
 export interface CfAuth {
-  /** Stored credential id; used as the rate-limit identity. Absent for ad-hoc verification. */
+  /** Stored credential id; rate-limit identity fallback. Absent for ad-hoc verification. */
   credentialId?: string;
   authType: CfAuthType;
   secret: string;
@@ -73,7 +74,13 @@ export interface CfFetchOptions {
 }
 
 export function rateLimitKeyFor(auth: CfAuth): string {
-  if (auth.credentialId) return rateLimitKeyForCredential(auth.credentialId);
+  const key = rateLimitIdentityKey({
+    credentialId: auth.credentialId,
+    authType: auth.authType,
+    email: auth.email,
+    accountId: auth.accountId,
+  });
+  if (key) return key;
   return `adhoc:${sha256Hex(`${auth.authType}:${auth.email ?? ''}:${auth.secret}`).slice(0, 16)}`;
 }
 
@@ -95,9 +102,22 @@ function buildUrl(path: string, query?: CfFetchOptions['query']): string {
   return url.toString();
 }
 
+/**
+ * Keeps only the structured `{ code, message }` pairs of a Cloudflare error envelope, with
+ * messages sanitized (secrets masked, length capped). Never keeps raw bodies or headers.
+ */
+function sanitizeErrors(raw: unknown, secrets: string[]): CfApiMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 5).map((e) => {
+    const code = typeof e?.code === 'number' && Number.isFinite(e.code) ? e.code : 0;
+    const message = typeof e?.message === 'string' ? sanitizeUpstreamMessage(e.message, secrets) : 'Unknown error';
+    return { code, message };
+  });
+}
+
 function describeErrors(errors: CfApiMessage[], fallback: string): string {
-  if (!errors.length) return fallback;
-  return errors.map((e) => `${e.code}: ${e.message}`).join('; ');
+  const text = errors.length ? errors.map((e) => `${e.code}: ${e.message}`).join('; ') : fallback;
+  return text.length > MAX_UPSTREAM_MESSAGE_LENGTH ? `${text.slice(0, MAX_UPSTREAM_MESSAGE_LENGTH - 1)}…` : text;
 }
 
 /**
@@ -132,8 +152,10 @@ export async function cfFetch<T = unknown>(
       signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new CloudflareApiError(`Cloudflare request failed: ${reason}`, 0);
+    throw new CloudflareApiError(
+      `Cloudflare request failed: ${sanitizeUpstreamMessage(err, [auth.secret])}`,
+      0
+    );
   }
 
   if (res.status === 429) {
@@ -152,10 +174,11 @@ export async function cfFetch<T = unknown>(
     throw new CloudflareApiError(`Cloudflare returned a non-JSON response (HTTP ${res.status})`, res.status);
   }
 
-  const errors = Array.isArray(envelope.errors) ? envelope.errors : [];
   if (!res.ok || envelope.success === false) {
+    const errors = sanitizeErrors(envelope.errors, [auth.secret]);
     throw new CloudflareApiError(describeErrors(errors, `HTTP ${res.status}`), res.status, errors);
   }
+  const errors = sanitizeErrors(envelope.errors, [auth.secret]);
 
   return {
     success: true,
@@ -237,7 +260,7 @@ export async function verifyCredential(auth: CfAuth): Promise<VerifyResult> {
     }
   } catch (err) {
     if (err instanceof CloudflareApiError) {
-      return { valid: false, error: err.message, httpStatus: err.status };
+      return { valid: false, error: sanitizeUpstreamMessage(err.message, [auth.secret]), httpStatus: err.status };
     }
     if (err instanceof RateLimitExceededError) {
       return { valid: false, error: err.message, httpStatus: 429 };

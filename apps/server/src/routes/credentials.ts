@@ -18,11 +18,23 @@ import { detectServerEgressIp } from '../cloudflare/egress-ip';
 import {
   cfRateLimiter,
   getCredentialRateLimitStatus,
-  rateLimitKeyForCredential,
+  rateLimitIdentityKey,
+  rateLimitKeyForCredentialRow,
   RateLimitExceededError,
 } from '../cloudflare/rate-limiter';
 import { purgeCredentialAssets, syncCredentialAssets, type SyncResult } from '../cloudflare/sync';
-import { clientIp, errorMessage, jsonBody, queryParams, type AppEnv } from '../lib/http';
+import { sanitizeUpstreamMessage } from '../cloudflare/redact';
+import { clientIp, jsonBody, queryParams, type AppEnv } from '../lib/http';
+
+/** Error text safe to persist / return: upstream secrets masked, length capped. */
+function safeError(err: unknown, secret?: string): string {
+  return sanitizeUpstreamMessage(err, secret ? [secret] : []);
+}
+
+/** Resets a limiter bucket only when it is private to this credential (never a shared identity). */
+function resetPrivateBucket(key: string | null): void {
+  if (key?.startsWith('cred:')) cfRateLimiter.reset(key);
+}
 
 const SECURITY_WARNINGS: Record<string, string> = {
   global_key:
@@ -65,7 +77,7 @@ function serializeCredential(row: CfCredentialRow, accountCount = 0, zoneCount =
     accountCount,
     zoneCount,
     securityWarning: SECURITY_WARNINGS[row.authType] ?? null,
-    rateLimit: getCredentialRateLimitStatus(row.id),
+    rateLimit: getCredentialRateLimitStatus(row),
   };
 }
 
@@ -136,17 +148,23 @@ export const credentialRoutes = new Hono<AppEnv>()
         email: emailHint,
       });
       if (!verification.valid) {
-        cfRateLimiter.reset(rateLimitKeyForCredential(id));
+        resetPrivateBucket(
+          rateLimitIdentityKey({ credentialId: id, authType: body.authType, email: emailHint, accountId: accountIdHint })
+        );
+        const reason = safeError(verification.error ?? 'invalid', secret);
         await recordAudit({
           actorUserId: principal.userId,
           action: 'credential.create',
           targetScope: 'global',
-          summary: `Credential '${body.name}' (${body.authType}) rejected by Cloudflare: ${verification.error ?? 'invalid'}`,
+          summary: `Credential '${body.name}' (${body.authType}) rejected by Cloudflare: ${reason}`,
           status: 'error',
           cfStatusCode: verification.httpStatus ?? null,
           ip: clientIp(c),
         });
-        return c.json({ error: `Cloudflare rejected the credential: ${verification.error ?? 'invalid'}`, verification }, 400);
+        return c.json(
+          { error: `Cloudflare rejected the credential: ${reason}`, verification: { ...verification, error: reason } },
+          400
+        );
       }
     }
 
@@ -174,7 +192,7 @@ export const credentialRoutes = new Hono<AppEnv>()
       try {
         sync = await syncCredentialAssets(id);
       } catch (err) {
-        syncError = errorMessage(err);
+        syncError = safeError(err, secret);
       }
     }
 
@@ -199,7 +217,9 @@ export const credentialRoutes = new Hono<AppEnv>()
     if (!row) return c.json({ error: 'Credential not found' }, 404);
 
     const started = Date.now();
-    const verification = await verifyCredential(credentialToAuth(row));
+    const auth = credentialToAuth(row);
+    const result = await verifyCredential(auth);
+    const verification = result.error ? { ...result, error: safeError(result.error, auth.secret) } : result;
     const now = Date.now();
     await db
       .update(cfCredentials)
@@ -244,9 +264,9 @@ export const credentialRoutes = new Hono<AppEnv>()
         durationMs: Date.now() - started,
         ip: clientIp(c),
       });
-      return c.json({ sync, rateLimit: getCredentialRateLimitStatus(row.id) });
+      return c.json({ sync, rateLimit: getCredentialRateLimitStatus(row) });
     } catch (err) {
-      const message = errorMessage(err);
+      const message = safeError(err);
       await recordAudit({
         actorUserId: principal.userId,
         action: 'credential.sync',
@@ -269,7 +289,7 @@ export const credentialRoutes = new Hono<AppEnv>()
       purgeCredentialAssets(row.id);
       db.delete(cfCredentials).where(eq(cfCredentials.id, row.id)).run();
     })();
-    cfRateLimiter.reset(rateLimitKeyForCredential(row.id));
+    resetPrivateBucket(rateLimitKeyForCredentialRow(row));
 
     await recordAudit({
       actorUserId: principal.userId,

@@ -5,6 +5,7 @@ import { cfAccounts, cfCredentials, cfZones } from '../db/schema';
 import { CloudflareApiError, cfFetch, cfFetchAll, type CfAuth } from './client';
 import { credentialToAuth, getCredentialRow } from './credential-store';
 import type { RequestPriority } from './rate-limiter';
+import { sanitizeUpstreamMessage } from './redact';
 
 interface CfAccountApi {
   id: string;
@@ -191,7 +192,7 @@ export async function syncCredentialAssets(
       .where(eq(cfCredentials.id, credentialId));
     return { credentialId, ...counts, syncedAt };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = sanitizeUpstreamMessage(err, [auth.secret]);
     await db
       .update(cfCredentials)
       .set({ lastError: `Sync failed: ${message}`, updatedAt: Date.now() })

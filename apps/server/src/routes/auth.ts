@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { and, count, eq } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   generateAuthenticationOptions,
@@ -64,6 +64,29 @@ function noteLoginFailure(email: string): void {
   else entry.count++;
 }
 
+/**
+ * Optional first-run guard: when FLAREHUB_SETUP_TOKEN is set, bootstrap requires the same value
+ * in the `x-setup-token` header or the `setupToken` body field. Unset (the default) keeps
+ * out-of-the-box web setup working on a fresh install.
+ */
+export function setupTokenRequired(): boolean {
+  return Boolean(process.env.FLAREHUB_SETUP_TOKEN);
+}
+
+export function isValidSetupToken(provided: string | null | undefined): boolean {
+  const expected = process.env.FLAREHUB_SETUP_TOKEN;
+  if (!expected) return true;
+  if (!provided) return false;
+  // Compare fixed-length digests so the check is constant-time regardless of input length.
+  const a = createHash('sha256').update(provided, 'utf8').digest();
+  const b = createHash('sha256').update(expected, 'utf8').digest();
+  return timingSafeEqual(a, b);
+}
+
+const BootstrapRequestSchema = BootstrapOwnerSchema.extend({
+  setupToken: z.string().max(512).optional(),
+});
+
 const TotpCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/, 'Expected a 6-digit code') });
 const TotpDisableSchema = z
   .object({
@@ -97,14 +120,25 @@ export const authRoutes = new Hono<AppEnv>()
     const session = await lookupSession(c);
     return c.json({
       needsBootstrap,
+      setupTokenRequired: needsBootstrap && setupTokenRequired(),
       authenticated: session.ok,
       user: session.ok ? serializePrincipal(session.principal) : undefined,
     });
   })
 
-  .post('/bootstrap', jsonBody(BootstrapOwnerSchema), async (c) => {
+  .post('/bootstrap', jsonBody(BootstrapRequestSchema), async (c) => {
     const body = c.req.valid('json');
     if (countUsers() > 0) return c.json({ error: 'Flarehub is already initialized' }, 409);
+    if (!isValidSetupToken(c.req.header('x-setup-token') ?? body.setupToken)) {
+      await recordAudit({
+        action: 'auth.bootstrap',
+        targetScope: 'global',
+        summary: 'Bootstrap rejected: missing or invalid setup token',
+        status: 'denied',
+        ip: clientIp(c),
+      });
+      return c.json({ error: 'A valid setup token is required (FLAREHUB_SETUP_TOKEN)' }, 403);
+    }
 
     const email = normalizeEmail(body.email);
     const passwordHash = await hashPassword(body.password);
@@ -311,7 +345,7 @@ export const authRoutes = new Hono<AppEnv>()
         id: p.credentialId,
         transports: parseTransports(p.transportsJson),
       })),
-      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
     });
     storeChallenge(c, 'register', options.challenge, principal.userId);
     return c.json(options);
@@ -332,7 +366,7 @@ export const authRoutes = new Hono<AppEnv>()
         expectedChallenge: pending.challenge,
         expectedOrigin: config.origin,
         expectedRPID: config.rpId,
-        requireUserVerification: false,
+        requireUserVerification: true,
       });
     } catch (err) {
       return c.json({ error: `Passkey registration failed: ${errorMessage(err)}` }, 400);
@@ -390,7 +424,8 @@ export const authRoutes = new Hono<AppEnv>()
     const options = await generateAuthenticationOptions({
       rpID: config.rpId,
       allowCredentials,
-      userVerification: 'preferred',
+      // Passkeys are a passwordless factor: demand user verification (PIN / biometrics).
+      userVerification: 'required',
     });
     storeChallenge(c, 'login', options.challenge, null);
     return c.json(options);
@@ -420,7 +455,7 @@ export const authRoutes = new Hono<AppEnv>()
           counter: passkey.counter,
           transports: parseTransports(passkey.transportsJson),
         },
-        requireUserVerification: false,
+        requireUserVerification: true,
       });
     } catch (err) {
       return c.json({ error: `Passkey authentication failed: ${errorMessage(err)}` }, 401);

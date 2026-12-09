@@ -25,3 +25,28 @@ export function canAccessAccount(
     visibleZoneAccountIds.has(cfAccountId)
   );
 }
+
+/** The set of resources a principal may read with a capability, for SQL-side filtering. */
+export type ScopeFilter =
+  | { all: true }
+  | {
+      all: false;
+      /** Accounts granted by account-scoped bindings. */
+      accountIds: string[];
+      /** Zones granted by zone-scoped bindings. */
+      zoneIds: string[];
+    };
+
+export function resolveScopeFilter(principal: AuthPrincipal, capability: Capability = 'asset:read'): ScopeFilter {
+  if (principal.isOwner) return { all: true };
+  const accountIds = new Set<string>();
+  const zoneIds = new Set<string>();
+  for (const b of principal.bindings) {
+    if (!b.capabilities.has(capability)) continue;
+    if (b.scopeType === 'global') return { all: true };
+    if (!b.scopeId) continue;
+    if (b.scopeType === 'account') accountIds.add(b.scopeId);
+    else if (b.scopeType === 'zone') zoneIds.add(b.scopeId);
+  }
+  return { all: false, accountIds: [...accountIds], zoneIds: [...zoneIds] };
+}

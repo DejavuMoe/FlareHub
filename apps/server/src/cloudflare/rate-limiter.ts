@@ -173,7 +173,54 @@ export function rateLimitKeyForCredential(credentialId: string): string {
   return `cred:${credentialId}`;
 }
 
-/** Rate-limit status for a stored credential, as exposed by the API. */
-export function getCredentialRateLimitStatus(credentialId: string): RateLimitStatus {
-  return cfRateLimiter.status(rateLimitKeyForCredential(credentialId));
+export interface RateLimitIdentity {
+  credentialId?: string | null;
+  authType?: string | null;
+  email?: string | null;
+  accountId?: string | null;
+}
+
+/**
+ * Cloudflare's 1,200 req / 5 min budget belongs to the Cloudflare identity, not to a single
+ * token, so credentials of the same identity must share one bucket:
+ * - `email:<email>` when the Cloudflare user email is known (Global API Key, or a hint);
+ * - `account:<id>` for Account API Tokens (owned by that account);
+ * - `cred:<credentialId>` as the fallback when the identity is unknown.
+ * Returns null when nothing identifies the caller (ad-hoc verification of an unsaved secret).
+ */
+export function rateLimitIdentityKey(id: RateLimitIdentity): string | null {
+  const email = id.email?.trim().toLowerCase();
+  if (email) return `email:${email}`;
+  const accountId = id.accountId?.trim();
+  if (id.authType === 'account_token' && accountId) return `account:${accountId}`;
+  if (id.credentialId) return rateLimitKeyForCredential(id.credentialId);
+  return null;
+}
+
+/** The limiter key a stored credential is accounted under. */
+export function rateLimitKeyForCredentialRow(row: {
+  id: string;
+  authType: string;
+  emailHint: string | null;
+  accountIdHint: string | null;
+}): string {
+  return (
+    rateLimitIdentityKey({
+      credentialId: row.id,
+      authType: row.authType,
+      email: row.emailHint,
+      accountId: row.accountIdHint,
+    }) ?? rateLimitKeyForCredential(row.id)
+  );
+}
+
+/** Rate-limit status for a stored credential (shared with other credentials of its identity). */
+export function getCredentialRateLimitStatus(row: {
+  id: string;
+  authType: string;
+  emailHint: string | null;
+  accountIdHint: string | null;
+}): RateLimitStatus & { identity: string } {
+  const key = rateLimitKeyForCredentialRow(row);
+  return { ...cfRateLimiter.status(key), identity: key };
 }
