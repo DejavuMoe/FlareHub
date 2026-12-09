@@ -3,9 +3,10 @@ import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Dialog } from '@cloudflare/kumo/components/dialog';
 import { Input } from '@cloudflare/kumo/components/input';
+import { Select as KumoSelect } from '@cloudflare/kumo/components/select';
 import { Table } from '@cloudflare/kumo/components/table';
 import { CloudIcon, SpinnerGapIcon } from '@phosphor-icons/react';
-import { useId, type ComponentProps, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../lib/api';
 import { useDensity } from '../lib/preferences';
@@ -140,12 +141,67 @@ export function DateValue({ value }: { value: number | null | undefined }) {
   </time>;
 }
 
-export function Select({ label, children, ...props }: ComponentProps<'select'> & { label: string }) {
-  const id = useId();
-  return <div className="grid gap-1.5">
-    <label className="text-sm font-medium" htmlFor={id}>{label}</label>
-    <select className="native-select" {...props} id={id}>{children}</select>
-  </div>;
+export type SelectOption = { value: string; label: ReactNode; disabled?: boolean };
+
+/** Internal stand-in for an option whose public value is the empty string ("All …"). */
+const EMPTY_OPTION = '__flarehub_empty__';
+
+/**
+ * Kumo `Select` with a string-valued, form-friendly API. Never renders a native select element.
+ *
+ * - `''` is a normal value: when an option has value `''` (e.g. "All accounts") it stays selectable;
+ *   otherwise `''` means "nothing selected" and the `placeholder` is shown.
+ * - `name` submits the current value with the surrounding form (FormData), `required` blocks empty submits.
+ * - Works controlled (`value` + `onChange`) or uncontrolled (`defaultValue`).
+ */
+export function Select({
+  label, options, value, defaultValue = '', onChange, placeholder, name, required, disabled,
+  size = 'base', className, description, 'aria-label': ariaLabel,
+}: {
+  label?: string;
+  'aria-label'?: string;
+  options: ReadonlyArray<SelectOption>;
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+  placeholder?: string;
+  name?: string;
+  required?: boolean;
+  disabled?: boolean;
+  size?: 'xs' | 'sm' | 'base' | 'lg';
+  className?: string;
+  description?: ReactNode;
+}) {
+  const [inner, setInner] = useState(defaultValue);
+  const current = value ?? inner;
+  const hasEmpty = options.some((option) => option.value === '');
+  const toInternal = (next: string) => next === '' ? EMPTY_OPTION : next;
+  const items = options.map((option) => ({ value: toInternal(option.value), label: option.label }));
+  const selected = current === '' && !hasEmpty ? null : toInternal(current);
+  return <>
+    <KumoSelect<string | null>
+      label={label}
+      aria-label={label ? undefined : ariaLabel}
+      description={description}
+      placeholder={placeholder}
+      size={size}
+      className={className ?? (label ? 'w-full' : 'min-w-32')}
+      disabled={disabled}
+      required={required || undefined}
+      name={hasEmpty ? undefined : name}
+      items={items}
+      value={selected}
+      onValueChange={(next) => {
+        const plain = next == null || next === EMPTY_OPTION ? '' : next;
+        setInner(plain);
+        onChange?.(plain);
+      }}
+    >
+      {options.map((option) => <KumoSelect.Option key={option.value || EMPTY_OPTION}
+        value={toInternal(option.value)} disabled={option.disabled}>{option.label}</KumoSelect.Option>)}
+    </KumoSelect>
+    {hasEmpty && name && <input type="hidden" name={name} value={current} />}
+  </>;
 }
 
 export function TotpInput({ required = false }: { required?: boolean }) {

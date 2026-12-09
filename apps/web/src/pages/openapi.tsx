@@ -7,7 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DateValue, ErrorNotice, Loading, PageHeading } from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, Loading, PageHeading, Select } from '../components/ui';
 import { CopyButton, JsonView, MethodBadge, Panel, RiskBadge, SuccessNote } from '../components/workbench-ui';
 import {
   accountsQuery, credentialsQuery, hasCapability, openapiApi, queryClient, zonesQuery,
@@ -130,31 +130,21 @@ function Inspector({ operationId }: { operationId: string }) {
       </div>
       {risky && <Banner variant="alert" size="sm" description={t('riskyMethodWarning', { method: op.method })} />}
       <div className="grid gap-3 sm:grid-cols-2">
-        {needsZone && <label className="grid gap-1.5 text-sm">
-          <span className="font-medium">{t('zoneQuickPick')}</span>
-          <select className="native-select" value={zoneId} onChange={(event) => {
-            setZoneId(event.target.value);
-            const zone = distinctZones.find((item) => item.cfZoneId === event.target.value);
+        {needsZone && <Select label={t('zoneQuickPick')} value={zoneId} placeholder={t('chooseZone')}
+          onChange={(next) => {
+            setZoneId(next);
+            const zone = distinctZones.find((item) => item.cfZoneId === next);
             if (zone && needsAccount && !accountId) setAccountId(zone.cfAccountId);
-          }}>
-            <option value="">{t('chooseZone')}</option>
-            {distinctZones.map((zone) => <option key={zone.cfZoneId} value={zone.cfZoneId}>{zone.name}</option>)}
-          </select>
-        </label>}
-        {needsAccount && <label className="grid gap-1.5 text-sm">
-          <span className="font-medium">{t('accountQuickPick')}</span>
-          <select className="native-select" value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-            <option value="">{t('chooseAccount')}</option>
-            {(accounts.data?.accounts ?? []).map((account) => <option key={account.cfAccountId} value={account.cfAccountId}>{account.name}</option>)}
-          </select>
-        </label>}
-        {credentials.isSuccess && <label className="grid gap-1.5 text-sm">
-          <span className="font-medium">{t('credential')}</span>
-          <select className="native-select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
-            <option value="">{t('credentialAuto')}</option>
-            {credentials.data.credentials.map((credential) => <option key={credential.id} value={credential.id}>{credential.name}</option>)}
-          </select>
-        </label>}
+          }}
+          options={distinctZones.map((zone) => ({ value: zone.cfZoneId, label: zone.name }))} />}
+        {needsAccount && <Select label={t('accountQuickPick')} value={accountId} placeholder={t('chooseAccount')}
+          onChange={setAccountId}
+          options={(accounts.data?.accounts ?? []).map((account) => ({ value: account.cfAccountId, label: account.name }))} />}
+        {credentials.isSuccess && <Select label={t('credential')} value={credentialId} onChange={setCredentialId}
+          options={[
+            { value: '', label: t('credentialAuto') },
+            ...credentials.data.credentials.map((credential) => ({ value: credential.id, label: credential.name })),
+          ]} />}
       </div>
       {[['pathParams', pathParams, pathValues, setPathValues] as const, ['queryParams', queryParams, queryValues, setQueryValues] as const].map(
         ([label, params, values, setValues]) => params.length > 0 && <fieldset key={label} className="grid gap-2">
@@ -165,7 +155,7 @@ function Inspector({ operationId }: { operationId: string }) {
               return <label key={parameter.name} className="grid gap-1 text-xs">
                 <span><code className="font-semibold">{parameter.name}</code>{parameter.required && <span className="text-kumo-danger"> *</span>}
                   <span className="ml-1.5 text-kumo-subtle">{schemaHint(parameter)}</span></span>
-                <input className="inline-input" value={values[parameter.name] ?? ''} placeholder={auto || undefined}
+                <Input size="sm" className="w-full font-mono" value={values[parameter.name] ?? ''} placeholder={auto || undefined}
                   title={parameter.description} onChange={(event) => setValues({ ...values, [parameter.name]: event.target.value })} />
               </label>;
             })}
@@ -267,14 +257,12 @@ export function OpenApiPage() {
           <Input type="search" className="w-full" aria-label={t('searchOperations')} placeholder={t('searchOperations')}
             value={input} onChange={(event) => setInput(event.target.value)} />
           <div className="flex gap-2">
-            <select className="native-select" aria-label={t('method')} value={method} onChange={(event) => { setMethod(event.target.value); setOffset(0); }}>
-              <option value="">{t('allMethods')}</option>
-              {METHODS.map((item) => <option key={item}>{item}</option>)}
-            </select>
-            <select className="native-select" aria-label={t('tag')} value={tag} onChange={(event) => { setTag(event.target.value); setOffset(0); }}>
-              <option value="">{t('allTags')}</option>
-              {tags.map((item) => <option key={item.tag} value={item.tag}>{item.tag} ({item.count})</option>)}
-            </select>
+            <Select aria-label={t('method')} value={method} size="sm" className="w-32 shrink-0"
+              onChange={(next) => { setMethod(next); setOffset(0); }}
+              options={[{ value: '', label: t('allMethods') }, ...METHODS.map((item) => ({ value: item, label: item }))]} />
+            <Select aria-label={t('tag')} value={tag} size="sm" className="min-w-0 flex-1"
+              onChange={(next) => { setTag(next); setOffset(0); }}
+              options={[{ value: '', label: t('allTags') }, ...tags.map((item) => ({ value: item.tag, label: `${item.tag} (${item.count})` }))]} />
           </div>
         </div>
         {results.isPending ? <Loading /> : results.isError ? <div className="p-3"><ErrorNotice error={results.error} retry={() => void results.refetch()} /></div> : <>

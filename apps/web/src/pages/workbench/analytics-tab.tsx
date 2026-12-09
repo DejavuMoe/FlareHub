@@ -5,7 +5,7 @@ import { ArchiveIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DateValue, ErrorNotice, Loading } from '../../components/ui';
+import { DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
 import { Panel, Segmented, SettingRow, SuccessNote, compactNumber, formatBytes } from '../../components/workbench-ui';
 import {
   analyticsApi, hasCapability, queryClient, type AnalyticsRange, type ArchivePolicy, type Granularity,
@@ -112,16 +112,15 @@ function ArchivePanel({ zoneId, canWrite }: { zoneId: string; canWrite: boolean 
             onCheckedChange={(enabled) => update.mutate({ enabled })} />
         </SettingRow>
         <SettingRow label={t('granularity')}>
-          <Segmented label={t('granularity')} value={data.granularity}
+          <Segmented label={t('granularity')} value={data.granularity} disabled={disabled}
             onChange={(granularity) => !disabled && update.mutate({ granularity })}
             options={[{ value: 'hour', label: t('hourly') }, { value: 'day', label: t('daily') }]} />
         </SettingRow>
         <SettingRow label={t('retentionDays')}>
-          <select className="native-select w-auto" aria-label={t('retentionDays')} value={data.retentionDays} disabled={disabled}
-            onChange={(event) => update.mutate({ retentionDays: Number(event.target.value) })}>
-            {[...new Set([30, 90, 180, 365, 730, 1825, 3650, data.retentionDays])].sort((a, b) => a - b).map((days) =>
-              <option key={days} value={days}>{t('daysCount', { count: days })}</option>)}
-          </select>
+          <Select aria-label={t('retentionDays')} value={String(data.retentionDays)} disabled={disabled} size="sm" className="min-w-28"
+            onChange={(value) => update.mutate({ retentionDays: Number(value) })}
+            options={[...new Set([30, 90, 180, 365, 730, 1825, 3650, data.retentionDays])].sort((a, b) => a - b).map((days) =>
+              ({ value: String(days), label: t('daysCount', { count: days }) }))} />
         </SettingRow>
       </>}
   </Panel>;
