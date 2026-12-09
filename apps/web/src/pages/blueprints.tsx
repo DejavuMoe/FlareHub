@@ -9,7 +9,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading } from '../components/ui';
+import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, PageHeading, Select } from '../components/ui';
 import { AvailabilityBadge, JobStatusBadge, Panel, PlanBadge, formatValue } from '../components/workbench-ui';
 import {
   ApiError, blueprintsApi, hasCapability, queryClient, zonesQuery,
@@ -89,21 +89,22 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
         {items.map((item, index) => {
           const known = TARGETS.find((target) => target.id === item.target);
           return <div key={index} className="flex flex-wrap items-center gap-2">
-            <select className="native-select max-w-64" aria-label={t('target')} value={item.target}
-              onChange={(event) => {
-                const next = TARGETS.find((target) => target.id === event.target.value);
-                update(index, { target: event.target.value, value: next ? String(next.values[0]) : '' });
-              }}>
-              {TARGETS.map((target) => <option key={target.id} value={target.id}>{t('tweak_' + target.id, { defaultValue: target.id })}</option>)}
-              <option value={CUSTOM}>{t('customSetting')}</option>
-            </select>
-            {item.target === CUSTOM && <input className="inline-input max-w-48" aria-label={t('settingId')} placeholder="always_online"
+            <Select aria-label={t('target')} value={item.target} size="sm" className="w-64 max-w-full"
+              onChange={(target) => {
+                const next = TARGETS.find((option) => option.id === target);
+                update(index, { target, value: next ? String(next.values[0]) : '' });
+              }}
+              options={[
+                ...TARGETS.map((target) => ({ value: target.id, label: t('tweak_' + target.id, { defaultValue: target.id }) })),
+                { value: CUSTOM, label: t('customSetting') },
+              ]} />
+            {item.target === CUSTOM && <Input size="sm" className="w-48" aria-label={t('settingId')} placeholder="always_online"
               required pattern="[a-z0-9_]+" value={item.setting} onChange={(event) => update(index, { setting: event.target.value })} />}
-            {known ? <select className="native-select w-auto" aria-label={t('value')} value={item.value}
-              onChange={(event) => update(index, { value: event.target.value })}>
-              {known.values.map((value) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}
-            </select> : <input className="inline-input max-w-48" aria-label={t('value')} placeholder="on" required value={item.value}
-              onChange={(event) => update(index, { value: event.target.value })} />}
+            {known ? <Select aria-label={t('value')} value={item.value} size="sm" className="min-w-24"
+              onChange={(value) => update(index, { value })}
+              options={known.values.map((value) => ({ value: String(value), label: String(value) }))} />
+              : <Input size="sm" className="w-48" aria-label={t('value')} placeholder="on" required value={item.value}
+                onChange={(event) => update(index, { value: event.target.value })} />}
             <Button size="sm" variant="ghost" shape="square" icon={XIcon} aria-label={t('remove')} disabled={items.length === 1}
               onClick={() => setItems(items.filter((_, i) => i !== index))} />
           </div>;

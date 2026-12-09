@@ -183,11 +183,11 @@ function IngressEditor({ accountId, tunnel, canWrite }: { accountId: string; tun
         <tbody>
           {current.rules.map((rule, index) => <tr key={rule.uid}>
             <td className="text-kumo-subtle">{index + 1}</td>
-            <td><input className="code-input w-full min-w-40" aria-label={t('hostname')} placeholder="app.example.com" value={rule.hostname}
+            <td><Input size="sm" className="w-full min-w-40 font-mono" aria-label={t('hostname')} placeholder="app.example.com" value={rule.hostname}
               disabled={!editable} maxLength={253} onChange={(event) => setRule(index, { hostname: event.target.value })} /></td>
-            <td><input className="code-input w-full min-w-24" aria-label={t('path')} placeholder="^/api" value={rule.path}
+            <td><Input size="sm" className="w-full min-w-24 font-mono" aria-label={t('path')} placeholder="^/api" value={rule.path}
               disabled={!editable} maxLength={1024} onChange={(event) => setRule(index, { path: event.target.value })} /></td>
-            <td><input className="code-input w-full min-w-56" aria-label={t('service')} placeholder="http://localhost:8080" value={rule.service}
+            <td><Input size="sm" className="w-full min-w-56 font-mono" aria-label={t('service')} placeholder="http://localhost:8080" value={rule.service}
               disabled={!editable} maxLength={2048} onChange={(event) => setRule(index, { service: event.target.value })} />
               {Object.keys(rule.extra).length > 0 && <Badge className="mt-1" variant="secondary">{t('extraOptions', { keys: Object.keys(rule.extra).join(', ') })}</Badge>}
             </td>
@@ -203,7 +203,7 @@ function IngressEditor({ accountId, tunnel, canWrite }: { accountId: string; tun
             <td className="text-kumo-subtle">{current.rules.length + 1}</td>
             <td colSpan={2}><Badge variant="info">{t('catchAllRule')}</Badge>
               <span className="ml-2 text-xs text-kumo-subtle">{t('catchAllHint')}</span></td>
-            <td><input className="code-input w-full min-w-56" aria-label={t('catchAllService')} value={current.catchAll.service}
+            <td><Input size="sm" className="w-full min-w-56 font-mono" aria-label={t('catchAllService')} value={current.catchAll.service}
               disabled={!editable} maxLength={2048} placeholder="http_status:404"
               onChange={(event) => update({ catchAll: { ...current.catchAll, service: event.target.value } })} /></td>
             {editable && <td />}
@@ -345,19 +345,18 @@ function EmailRuleDialog({ zoneId, rule, onClose, onSaved }: { zoneId: string; r
     <form className="grid gap-4" onSubmit={submit}>
       <Input label={t('nameOptional')} name="name" maxLength={256} defaultValue={rule?.name ?? ''} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Select label={t('emailMatcher')} value={matcher} onChange={(event) => setMatcher(event.target.value as MatcherKind)}>
-          <option value="literal">{t('emailMatchLiteral')}</option>
-          <option value="all">{t('emailMatchAll')}</option>
-        </Select>
+        <Select label={t('emailMatcher')} value={matcher} onChange={(value) => setMatcher(value as MatcherKind)}
+          options={[{ value: 'literal', label: t('emailMatchLiteral') }, { value: 'all', label: t('emailMatchAll') }]} />
         {matcher === 'literal' && <Input label={t('emailCustomAddress')} name="to" type="email" required maxLength={320}
           defaultValue={firstMatcher?.type === 'literal' ? firstMatcher.value ?? '' : ''} placeholder="hello@example.com" />}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Select label={t('emailActionLabel')} value={action} onChange={(event) => setAction(event.target.value as ActionKind)}>
-          <option value="forward">{t('emailAction_forward')}</option>
-          <option value="worker">{t('emailAction_worker')}</option>
-          <option value="drop">{t('emailActionDrop')}</option>
-        </Select>
+        <Select label={t('emailActionLabel')} value={action} onChange={(value) => setAction(value as ActionKind)}
+          options={[
+            { value: 'forward', label: t('emailAction_forward') },
+            { value: 'worker', label: t('emailAction_worker') },
+            { value: 'drop', label: t('emailActionDrop') },
+          ]} />
         {action !== 'drop' && <Input label={t(action === 'forward' ? 'emailForwardTo' : 'emailWorkerName')} name="target" required
           maxLength={action === 'forward' ? 8000 : 255}
           defaultValue={firstAction?.type === action ? firstAction.value.join(', ') : ''}

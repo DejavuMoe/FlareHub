@@ -1,83 +1,135 @@
+import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
+import { Collapsible } from '@cloudflare/kumo/components/collapsible';
 import { Input } from '@cloudflare/kumo/components/input';
+import { LayerCard } from '@cloudflare/kumo/components/layer-card';
 import { Meter } from '@cloudflare/kumo/components/meter';
 import { Table } from '@cloudflare/kumo/components/table';
-import { CF_AUTH_TYPES, CfAuthTypeSchema, CreateCredentialSchema } from '@flarehub/shared';
-import { ArrowClockwiseIcon, CheckIcon, CopyIcon, PlusIcon } from '@phosphor-icons/react';
+import { CF_AUTH_TYPES, CreateCredentialSchema } from '@flarehub/shared';
+import {
+  ArrowClockwiseIcon, ArrowSquareOutIcon, BookOpenTextIcon, CaretDownIcon, GlobeSimpleIcon, PlusIcon,
+} from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading,
-  Modal, PageHeading, Select, StatusBadge, formText,
+  Modal, PageHeading, StatusBadge, formText,
 } from '../components/ui';
+import { CopyButton, Segmented } from '../components/workbench-ui';
 import {
   api, ApiError, credentialsQuery, endpoint, queryClient, refreshAssets, type Credential,
 } from '../lib/api';
 
+type EgressAddresses = { ipv4: string | null; ipv6: string | null };
+const egressQuery = {
+  queryKey: ['credentials', 'egress'],
+  queryFn: ({ signal }: { signal: AbortSignal }) => api<EgressAddresses>('/credentials/egress-ip', { signal }),
+};
+const RESTRICT_TOKENS_DOCS = 'https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/';
+
+/** IPv4 / IPv6 chips with one-click copy, shared by the page card and the Add Credential guide. */
+function EgressAddressList() {
+  const { t } = useTranslation();
+  const addresses = useQuery(egressQuery);
+  if (addresses.isPending) return <p role="status" className="text-sm text-kumo-subtle">{t('loading')}</p>;
+  if (addresses.isError) return <div className="flex flex-wrap items-center gap-2 text-sm text-kumo-subtle">
+    <span>{t('egressFailed')}</span>
+    <Button size="sm" variant="secondary" onClick={() => void addresses.refetch()}>{t('retry')}</Button>
+  </div>;
+  return <div className="flex flex-wrap gap-2">
+    {([['IPv4', addresses.data.ipv4], ['IPv6', addresses.data.ipv6]] as const).map(([version, ip]) => (
+      <div key={version} className="flex min-w-0 items-center gap-2 rounded-lg bg-kumo-base py-1 pr-1 pl-2 ring ring-kumo-hairline">
+        <Badge variant="secondary">{version}</Badge>
+        <code className="min-w-0 truncate font-mono text-xs text-kumo-default">{ip ?? t('unavailable')}</code>
+        {ip && <CopyButton text={ip} label={t('copyIp', { version })} size="xs" />}
+      </div>
+    ))}
+  </div>;
+}
+
 function Egress() {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState<string>();
-  const [failed, setFailed] = useState(false);
-  const addresses = useQuery({
-    queryKey: ['credentials', 'egress'],
-    queryFn: ({ signal }) => api<{ ipv4: string | null; ipv6: string | null }>('/credentials/egress-ip', { signal }),
-  });
+  return <LayerCard>
+    <LayerCard.Secondary className="flex flex-wrap items-center justify-between gap-2">
+      <span className="flex items-center gap-2 font-medium">
+        <GlobeSimpleIcon size={16} className="text-kumo-subtle" aria-hidden />{t('egress')}
+      </span>
+      <a className="inline-flex items-center gap-1 text-sm text-kumo-link hover:underline" href={RESTRICT_TOKENS_DOCS}
+        target="_blank" rel="noreferrer">{t('egressDocs')}<ArrowSquareOutIcon size={13} aria-hidden /></a>
+    </LayerCard.Secondary>
+    <LayerCard.Primary className="grid gap-3">
+      <p className="text-sm text-kumo-subtle">{t('egressHint')}</p>
+      <EgressAddressList />
+    </LayerCard.Primary>
+  </LayerCard>;
+}
 
-  async function copy(version: string, ip: string) {
-    setFailed(false);
-    try {
-      await navigator.clipboard.writeText(ip);
-      setCopied(version);
-    } catch {
-      setCopied(undefined);
-      setFailed(true);
-    }
-  }
+type AuthType = (typeof CF_AUTH_TYPES)[number];
+const AUTH_TYPE_ORDER: readonly AuthType[] = ['account_token', 'user_token', 'global_key'];
+const GUIDE_STEPS: Record<AuthType, string[]> = {
+  account_token: ['guide_account_token_1', 'guide_ip', 'guide_account_token_3'],
+  user_token: ['guide_user_token_1', 'guide_ip', 'guide_user_token_3'],
+  global_key: ['guide_global_key_1', 'guide_global_key_2'],
+};
+const DASHBOARD_LINKS: Record<AuthType, string> = {
+  account_token: 'https://dash.cloudflare.com/?to=/:account/api-tokens',
+  user_token: 'https://dash.cloudflare.com/profile/api-tokens',
+  global_key: 'https://dash.cloudflare.com/profile/api-tokens',
+};
 
-  return <Banner
-    title={t('egress')}
-    description={<div className="grid gap-3">
-      <p>{t('egressHint')} <a className="font-medium underline"
-        href="https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/"
-        target="_blank" rel="noreferrer">{t('egressDocs')}</a></p>
-      {addresses.isPending ? <p role="status">{t('loading')}</p> : addresses.isError
-        ? <div className="flex items-center gap-2">
-          <span>{t('egressFailed')}</span>
-          <Button size="sm" onClick={() => void addresses.refetch()}>{t('retry')}</Button>
-        </div>
-        : <div className="flex flex-wrap gap-3">
-          {([['IPv4', addresses.data.ipv4], ['IPv6', addresses.data.ipv6]] as const).map(([version, ip]) => (
-            <div key={version} className="flex flex-wrap items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-2.5 py-1.5 text-kumo-default">
-              <strong className="text-xs">{version}</strong>
-              <code className="text-xs">{ip ?? t('unavailable')}</code>
-              {ip && <Button
-                size="sm" variant="ghost" icon={copied === version ? CheckIcon : CopyIcon}
-                aria-label={t('copyIp', { version })} onClick={() => void copy(version, ip)}
-              >{copied === version ? t('copied') : t('copy')}</Button>}
-            </div>
-          ))}
-        </div>}
-      <span className="sr-only" role="status">{copied ? t('copied') : ''}</span>
-      {failed && <p role="alert">{t('copyFailed')}</p>}
-    </div>}
-  />;
+/** Step-by-step creation guide for the selected auth type, shown inside the Add Credential dialog. */
+function TokenGuide({ type }: { type: AuthType }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(true);
+  const steps = GUIDE_STEPS[type];
+  return <Collapsible.Root open={open} onOpenChange={setOpen}
+    className="rounded-lg bg-kumo-elevated px-3 py-2.5 ring ring-kumo-hairline">
+    <Collapsible.Trigger className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md text-left text-sm font-medium">
+      <span className="flex items-center gap-2"><BookOpenTextIcon size={16} className="text-kumo-subtle" aria-hidden />{t('tokenGuideTitle')}</span>
+      <CaretDownIcon size={14} aria-hidden className={'text-kumo-subtle transition-transform ' + (open ? 'rotate-180' : '')} />
+    </Collapsible.Trigger>
+    <Collapsible.Panel className="grid gap-3 pt-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-xs text-kumo-subtle">{t('tokenGuidePath')}</span>
+        <code className="rounded-md bg-kumo-base px-1.5 py-0.5 text-xs ring ring-kumo-hairline">{t('guidePath_' + type)}</code>
+        <a className="inline-flex items-center gap-1 text-xs text-kumo-link hover:underline" href={DASHBOARD_LINKS[type]}
+          target="_blank" rel="noreferrer">{t('openDashboard')}<ArrowSquareOutIcon size={12} aria-hidden /></a>
+      </div>
+      <ol className="grid gap-2">
+        {steps.map((key, index) => <li key={key} className="flex gap-2.5">
+          <span className="grid size-5 flex-none place-items-center rounded-full bg-kumo-base text-[0.7rem] font-medium text-kumo-subtle ring ring-kumo-hairline">
+            {index + 1}
+          </span>
+          <div className="grid min-w-0 flex-1 gap-2 pt-px">
+            <span className="text-kumo-default">{t(key)}</span>
+            {key === 'guide_ip' && <EgressAddressList />}
+          </div>
+        </li>)}
+      </ol>
+      {type === 'global_key' && <Banner variant="error" size="sm" description={t('globalKeyWarning')} />}
+    </Collapsible.Panel>
+  </Collapsible.Root>;
 }
 
 function CredentialDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (syncFailed: boolean) => void }) {
   const { t } = useTranslation();
-  const [type, setType] = useState<(typeof CF_AUTH_TYPES)[number]>('user_token');
+  const [type, setType] = useState<AuthType>('account_token');
   const add = useMutation({
     mutationFn: async (form: FormData) => {
-      const parsed = CreateCredentialSchema.safeParse({
+      // Account ID is optional for account tokens (the server discovers it), so validate against the
+      // plain object schema and only keep the global-key email requirement here.
+      const accountIdHint = type === 'account_token' ? formText(form, 'accountId').trim() || undefined : undefined;
+      const emailHint = type === 'global_key' ? formText(form, 'email').trim() : undefined;
+      const parsed = CreateCredentialSchema.innerType().safeParse({
         name: formText(form, 'name').trim(),
         authType: type,
         secret: formText(form, 'secret').trim(),
-        accountIdHint: type === 'account_token' ? formText(form, 'accountId').trim() : undefined,
-        emailHint: type === 'global_key' ? formText(form, 'email').trim() : undefined,
+        accountIdHint,
+        emailHint,
       });
-      if (!parsed.success) throw new ApiError(400);
+      if (!parsed.success || (type === 'global_key' && !emailHint)) throw new ApiError(400);
       return api<{ syncError?: string | null }>('/credentials', { method: 'POST', body: parsed.data });
     },
     onSuccess: async ({ syncError }) => {
@@ -94,20 +146,26 @@ function CredentialDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
     add.mutate(new FormData(event.currentTarget));
   }
 
-  return <Modal title={t('addCredential')} busy={add.isPending} onClose={onClose}>
+  return <Modal title={t('addCredential')} busy={add.isPending} onClose={onClose} wide>
     <form className="grid gap-4" onSubmit={submit}>
+      <div className="grid gap-1.5">
+        <span className="text-base font-medium">{t('credentialType')}</span>
+        <Segmented label={t('credentialType')} value={type} fullWidth disabled={add.isPending}
+          onChange={(value) => {
+            if (add.isPending) return;
+            setType(value);
+            add.reset();
+          }}
+          options={AUTH_TYPE_ORDER.map((kind) => ({ value: kind, label: t(kind) }))} />
+        <p className="text-sm text-kumo-subtle">{t('authHint_' + type)}</p>
+      </div>
+      <TokenGuide type={type} />
       <Input label={t('credentialName')} name="name" required maxLength={100} />
-      <Select label={t('credentialType')} value={type} onChange={(event) => {
-        setType(CfAuthTypeSchema.parse(event.target.value));
-      }}>
-        {CF_AUTH_TYPES.map((kind) => <option key={kind} value={kind}>{t(kind)}</option>)}
-      </Select>
-      {type === 'account_token' && <Input label={t('accountId')} name="accountId" required />}
-      {type === 'global_key' && <>
-        <Banner variant="error" size="sm" description={t('globalKeyWarning')} />
-        <Input label={t('accountEmail')} type="email" name="email" required />
-      </>}
-      <Input key={type} label={t('secret')} name="secret" type="password" required minLength={8} autoComplete="off" />
+      {type === 'account_token' && <Input label={t('accountIdOptional')} name="accountId" autoComplete="off"
+        pattern="[0-9a-fA-F]{32}" description={t('accountIdAutoHint')} />}
+      {type === 'global_key' && <Input label={t('accountEmail')} type="email" name="email" required />}
+      <Input key={type} label={t(type === 'global_key' ? 'globalKeySecret' : 'apiTokenSecret')} name="secret"
+        type="password" required minLength={8} autoComplete="off" />
       <ErrorNotice error={add.error} />
       <FormActions submit={t('addCredential')} onClose={onClose} busy={add.isPending} />
     </form>

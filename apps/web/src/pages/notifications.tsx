@@ -128,9 +128,8 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationCh
   return <Modal title={t(editing ? 'editChannel' : 'addChannel')} busy={save.isPending} onClose={onClose}>
     <form className="grid gap-4" onSubmit={submit}>
       <Input label={t('name')} name="name" required maxLength={100} defaultValue={channel?.name} />
-      {!editing && <Select label={t('channelType')} value={type} onChange={(event) => setType(event.target.value as ChannelType)}>
-        {CHANNEL_TYPES.map((value) => <option key={value} value={value}>{t('ch_' + value)}</option>)}
-      </Select>}
+      {!editing && <Select label={t('channelType')} value={type} onChange={(value) => setType(value as ChannelType)}
+        options={CHANNEL_TYPES.map((value) => ({ value, label: t('ch_' + value) }))} />}
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">{t('events')}</legend>
         {NOTIFICATION_EVENTS.map((name) => <Checkbox key={name} label={t(EVENT_LABELS[name])} checked={events.includes(name)}
@@ -283,18 +282,15 @@ function Bindings() {
       </DataTable>}
     {adding && <Modal title={t('addBinding')} busy={create.isPending} onClose={() => setAdding(false)}>
       <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); create.mutate(new FormData(event.currentTarget)); }}>
-        <Select label={t('platform')} value={platform} onChange={(event) => setPlatform(event.target.value as ImPlatform)}>
-          {IM_PLATFORMS.map((value) => <option key={value} value={value}>{t('ch_' + value)}</option>)}
-        </Select>
+        <Select label={t('platform')} value={platform} onChange={(value) => setPlatform(value as ImPlatform)}
+          options={IM_PLATFORMS.map((value) => ({ value, label: t('ch_' + value) }))} />
         <Input label={t('externalUserId')} name="externalUserId" required maxLength={128}
           pattern={platform === 'telegram' ? '\\d{1,16}' : undefined} placeholder={platform === 'telegram' ? '123456789' : 'ou_xxx'} />
         <p className="-mt-2 text-xs text-kumo-subtle">{t(platform === 'telegram' ? 'telegramUserIdHelp' : 'feishuUserIdHelp')}</p>
         <Input label={t('labelOptional')} name="displayLabel" maxLength={100} />
-        <Select label={t('flarehubUser')} name="userId" required defaultValue="">
-          <option value="" disabled>{t('choose')}</option>
-          {(users.data?.users ?? []).filter((user) => user.status === 'active').map((user) =>
-            <option key={user.id} value={user.id}>{user.displayName ? `${user.displayName} (${user.email})` : user.email}</option>)}
-        </Select>
+        <Select label={t('flarehubUser')} name="userId" required placeholder={t('choose')}
+          options={(users.data?.users ?? []).filter((user) => user.status === 'active').map((user) =>
+            ({ value: user.id, label: user.displayName ? `${user.displayName} (${user.email})` : user.email }))} />
         <ErrorNotice error={create.error ?? users.error} />
         <FormActions submit={t('addBinding')} onClose={() => setAdding(false)} busy={create.isPending} />
       </form>

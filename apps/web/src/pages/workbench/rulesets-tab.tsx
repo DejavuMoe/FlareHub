@@ -1,6 +1,7 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
+import { Input } from '@cloudflare/kumo/components/input';
 import { Meter } from '@cloudflare/kumo/components/meter';
 import { Table } from '@cloudflare/kumo/components/table';
 import { ArrowsClockwiseIcon, PencilSimpleIcon, WarningIcon } from '@phosphor-icons/react';
@@ -73,7 +74,7 @@ function RuleEditor({ zoneId, phase, regexAllowed, onClose, onSaved }: {
       </div>}
       <textarea className="code-input min-h-80" aria-label={t('rulesJson')} spellCheck={false} value={text}
         onChange={(event) => { setText(event.target.value); save.reset(); }} />
-      <input className="inline-input" aria-label={t('rulesetDescription')} placeholder={t('rulesetDescription')} maxLength={500}
+      <Input size="sm" className="w-full" aria-label={t('rulesetDescription')} placeholder={t('rulesetDescription')} maxLength={500}
         value={description} onChange={(event) => setDescription(event.target.value)} />
       {parseError && <p className="text-xs text-kumo-danger">{t('invalidJson')}: {parseError}</p>}
       {overQuota && <Banner variant="error" size="sm" description={t('quotaExceeded', { count: parsed!.length, limit: phase.limit })} />}
