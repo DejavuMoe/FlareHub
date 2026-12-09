@@ -17,7 +17,7 @@ import { db, sqlite } from '../db';
 import { userPasskeys, userRoleBindings, users } from '../db/schema';
 import { recordAudit } from '../audit/logger';
 import { loadPrincipal, serializePrincipal } from '../auth/rbac';
-import { createSession, lookupSession, requireAuth, revokeCurrentSession } from '../auth/session';
+import { createSession, lookupSession, requireAuth, revokeCurrentSession, revokeUserSessions } from '../auth/session';
 import {
   buildTotp,
   decryptTotpSecret,
@@ -29,6 +29,11 @@ import {
 import { consumeChallenge, storeChallenge } from '../auth/challenge-store';
 import { hashPassword, normalizeEmail, verifyPassword } from '../auth/password';
 import { clientIp, errorMessage, jsonBody, type AppEnv } from '../lib/http';
+
+const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: z.string().min(10, 'Password must be at least 10 characters').max(256),
+});
 
 function countUsers(): number {
   const row = db.select({ n: count() }).from(users).get();
@@ -260,6 +265,36 @@ export const authRoutes = new Hono<AppEnv>()
   })
 
   .get('/me', requireAuth, (c) => c.json({ user: serializePrincipal(c.get('principal')) }))
+
+  // ---- Password ---------------------------------------------------------------------------
+  /** Changes the caller's password; every other session of the user is signed out. */
+  .post('/password', requireAuth, jsonBody(ChangePasswordSchema), async (c) => {
+    const principal = c.get('principal');
+    const body = c.req.valid('json');
+    const ip = clientIp(c);
+    const user = db.select().from(users).where(eq(users.id, principal.userId)).get();
+    if (!user) return c.json({ error: 'Not authenticated' }, 401);
+    if (loginLocked(user.email)) return c.json({ error: 'Too many failed attempts, try again later' }, 429);
+    if (!(await verifyPassword(body.currentPassword, user.passwordHash))) {
+      noteLoginFailure(user.email);
+      await recordAudit({
+        actorUserId: user.id, action: 'auth.password_change', targetScope: 'global',
+        summary: `Password change for ${user.email} rejected: wrong current password`, status: 'denied', ip,
+      });
+      return c.json({ error: 'Current password is incorrect' }, 400);
+    }
+    if (body.newPassword === body.currentPassword) {
+      return c.json({ error: 'The new password must differ from the current one' }, 400);
+    }
+    await db.update(users).set({ passwordHash: await hashPassword(body.newPassword), updatedAt: Date.now() }).where(eq(users.id, user.id));
+    await revokeUserSessions(user.id);
+    await createSession(c, user.id);
+    await recordAudit({
+      actorUserId: user.id, action: 'auth.password_change', targetScope: 'global',
+      summary: `User ${user.email} changed their password; other sessions signed out`, status: 'ok', ip,
+    });
+    return c.json({ ok: true });
+  })
 
   // ---- TOTP 2FA --------------------------------------------------------------------------
   .post('/totp/setup', requireAuth, async (c) => {

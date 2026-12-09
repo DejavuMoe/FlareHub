@@ -58,6 +58,10 @@ export interface Credential {
   authType: CfAuthType;
   status: string;
   lastVerifiedAt: number | null;
+  lastError?: string | null;
+  expiresAt?: number | null;
+  accountCount?: number;
+  zoneCount?: number;
   rateLimit?: { used: number; limit: number; warning: boolean };
 }
 
