@@ -1,6 +1,6 @@
 services:
   flarehub:
-    image: ghcr.io/dejavumoe/flarehub:v0.2.1
+    image: ghcr.io/dejavumoe/flarehub:v0.3.0
     # build: . # For a local build, comment out image and enable build.
     restart: unless-stopped
     ports:
