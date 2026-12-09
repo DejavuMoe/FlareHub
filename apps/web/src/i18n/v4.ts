@@ -7,6 +7,8 @@ export const enV4 = {
   nav_kv: "KV",
   nav_d1: "D1",
   nav_r2: "R2",
+  nav_tunnels: "Tunnels",
+  nav_emailRouting: "Email Routing",
   capPlatform: "Manage Workers, Pages, KV, D1 and R2",
   capZoneManage: "Add, pause and delete zones",
   zn_description: "Every domain across your connected Cloudflare accounts.",
@@ -67,6 +69,8 @@ export const enV4 = {
   kvPageDescription: "Create namespaces and read or edit key-value pairs.",
   d1PageDescription: "Create databases, browse tables and run SQL.",
   r2PageDescription: "Manage buckets, objects, domains, CORS and lifecycle rules.",
+  tunnelsPageDescription: "Create Cloudflare Tunnels, run connectors and publish hostnames.",
+  emailRoutingPageDescription: "Forward mail sent to your domain to verified addresses.",
 };
 
 export const zhCNV4 = {
@@ -77,6 +81,8 @@ export const zhCNV4 = {
   nav_kv: "KV",
   nav_d1: "D1",
   nav_r2: "R2",
+  nav_tunnels: "隧道",
+  nav_emailRouting: "电子邮件路由",
   capPlatform: "管理 Workers、Pages、KV、D1 与 R2",
   capZoneManage: "添加、暂停和删除域名",
   zn_description: "已连接的 Cloudflare 账号下的全部域名。",
@@ -137,4 +143,6 @@ export const zhCNV4 = {
   kvPageDescription: "创建命名空间，读取或编辑键值对。",
   d1PageDescription: "创建数据库、浏览数据表并执行 SQL。",
   r2PageDescription: "管理存储桶、对象、域名、CORS 与生命周期规则。",
+  tunnelsPageDescription: "创建 Cloudflare Tunnel、运行连接器并发布主机名。",
+  emailRoutingPageDescription: "将发往你域名的邮件转发到已验证的地址。",
 } satisfies Record<keyof typeof enV4, string>;
