@@ -31,7 +31,7 @@ const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
 const { cfRateLimiter, RateLimitExceededError } = await import('../cloudflare/rate-limiter');
 const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
-const { parseBind, diffImport, exportBind } = await import('../services/dns');
+const { parseBind, diffImport, exportBind, replaceContent } = await import('../services/dns');
 const { jsonDiff, captureSnapshot, getSnapshot, executeDnsChange, DnsChangeError } = await import('../services/snapshots');
 const { usesRegex, validateRuleset } = await import('../services/rulesets');
 const { POWER_TWEAKS, resolveTarget } = await import('../services/power-tweaks');
@@ -556,6 +556,52 @@ describe('DNS workbench', () => {
       dns.delete('zone-4');
       dns.delete('zone-5');
       await owner.post(`/api/credentials/${credentialId}/sync`);
+    }
+  });
+
+  test('replaceContent keeps IP addresses whole and inserts the replacement literally', () => {
+    const ip = '203.0.113.10';
+    const to = '198.51.100.1';
+    // Longer addresses that merely contain the IP are left alone.
+    expect(replaceContent('203.0.113.100', ip, to, 'contains')).toBeNull();
+    expect(replaceContent('1203.0.113.10', ip, to, 'contains')).toBeNull();
+    expect(replaceContent('10.203.0.113.10', ip, to, 'contains')).toBeNull();
+    expect(replaceContent('203.0.113.10.5', ip, to, 'contains')).toBeNull();
+    // Whole addresses are replaced wherever they stand.
+    expect(replaceContent(`v=spf1 ip4:${ip}/32 ip4:203.0.113.100 -all`, ip, to, 'contains')).toBe(`v=spf1 ip4:${to}/32 ip4:203.0.113.100 -all`);
+    expect(replaceContent(`${ip}.nip.io`, ip, to, 'contains')).toBe(`${to}.nip.io`);
+    expect(replaceContent(`"${ip}"`, ip, to, 'contains')).toBe(`"${to}"`);
+    // IPv6: case-insensitive, SPF's ip6: prefix allowed, longer addresses left alone.
+    expect(replaceContent('v=spf1 ip6:2001:DB8::1/64 -all', '2001:db8::1', '2001:db8::2', 'contains')).toBe('v=spf1 ip6:2001:db8::2/64 -all');
+    expect(replaceContent('2001:db8::10', '2001:db8::1', '2001:db8::2', 'contains')).toBeNull();
+    expect(replaceContent('2001:db8::1:5', '2001:db8::1', '2001:db8::2', 'contains')).toBeNull();
+    expect(replaceContent('fd00:2001:db8::1', '2001:db8::1', '2001:db8::2', 'contains')).toBeNull();
+    // Anything else is a plain case-insensitive substring; the replacement is never a pattern.
+    expect(replaceContent('a.cdn.example b.CDN.example', 'cdn.', 'edge.', 'contains')).toBe('a.edge.example b.edge.example');
+    expect(replaceContent('old-host', 'old', '$&-x', 'contains')).toBe('$&-x-host');
+    expect(replaceContent(ip, ip, to, 'exact')).toBe(to);
+    expect(replaceContent(`ip4:${ip}`, ip, to, 'exact')).toBeNull();
+  });
+
+  test('searching for an IP address skips longer addresses that contain it', async () => {
+    const zone3 = dns.get('zone-3')!;
+    zone3.set('g3', rec('g3', 'A', 'old.gamma.org', `${OLD_IP}0`));
+    zone3.set('g4', rec('g4', 'TXT', 'gamma.org', `v=spf1 ip4:${OLD_IP}/32 ip4:${OLD_IP}0 -all`));
+    try {
+      await owner.get('/api/zones/zone-3/dns?refresh=true');
+      const found = await owner.get(`/api/dns/reverse-search?q=${OLD_IP}`);
+      const inZone3 = found.body.results.filter((r: any) => r.cfZoneId === 'zone-3').map((r: any) => r.record.id);
+      expect(inZone3.sort()).toEqual(['g1', 'g4']);
+
+      const preview = await owner.post('/api/dns/bulk-replace/preview', { find: OLD_IP, replace: NEW_IP, mode: 'contains', zoneIds: ['zone-3'] });
+      expect(preview.body.changes.map((c: any) => [c.recordId, c.after]).sort()).toEqual([
+        ['g1', NEW_IP],
+        ['g4', `v=spf1 ip4:${NEW_IP}/32 ip4:${OLD_IP}0 -all`],
+      ]);
+    } finally {
+      zone3.delete('g3');
+      zone3.delete('g4');
+      await owner.get('/api/zones/zone-3/dns?refresh=true');
     }
   });
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import { sqlite } from '../db';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
 import type { ZoneContext } from './zone-context';
@@ -727,9 +728,52 @@ interface SearchRow {
   raw_json: string;
 }
 
+const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
+const isHex = (c: string | undefined) => c !== undefined && /^[0-9a-f]$/i.test(c);
+
+/**
+ * Whether the occurrence of the IP address `ip` at `index` of `text` is that whole address rather
+ * than part of a longer one: 203.0.113.10 inside 203.0.113.100 or 10.203.0.113.10, 2001:db8::1
+ * inside 2001:db8::10 or 2001:db8::1:5. Anything else may surround it (`ip4:…/32`, quotes, a
+ * hostname such as 203.0.113.10.nip.io).
+ */
+function wholeAddressAt(text: string, index: number, ip: string, family: 4 | 6): boolean {
+  const before = text[index - 1];
+  const after = text[index + ip.length];
+  if (family === 4) {
+    if (isDigit(before) || (before === '.' && isDigit(text[index - 2]))) return false;
+    return !(isDigit(after) || (after === '.' && isDigit(text[index + ip.length + 1])));
+  }
+  if (isHex(before) || isHex(after) || after === ':') return false;
+  // A colon before the address only belongs to SPF's `ip6:` prefix; otherwise it is a longer address.
+  return before !== ':' || /ip6:$/i.test(text.slice(0, index));
+}
+
+/**
+ * Start offsets of the occurrences of `find` in `content` (case-insensitive) that a "contains"
+ * search or replace acts on: every occurrence, or for an IP address only whole addresses.
+ */
+function containedAt(content: string, find: string): number[] {
+  const out: number[] = [];
+  if (!find) return out;
+  const family = isIP(find);
+  // Offsets come from the original text: lower-casing can change the length of some characters.
+  const re = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  for (let m = re.exec(content); m; m = re.exec(content)) {
+    if (family === 0 || wholeAddressAt(content, m.index, find, family as 4 | 6)) {
+      out.push(m.index);
+    } else {
+      // Not a whole address here: look again from the next character, not after this one.
+      re.lastIndex = m.index + 1;
+    }
+  }
+  return out;
+}
+
 /**
  * Finds cached records whose content matches `q` (exact, case-insensitive) or contains it,
- * restricted to `zoneIds` (the caller's authorized zones, resolved by RBAC beforehand).
+ * restricted to `zoneIds` (the caller's authorized zones, resolved by RBAC beforehand). An IP
+ * address only matches whole addresses: 203.0.113.10 does not find 203.0.113.100.
  */
 export function reverseSearch(
   q: string,
@@ -756,7 +800,8 @@ export function reverseSearch(
       const z = byId.get(r.cf_zone_id)!;
       return { cfZoneId: z.cfZoneId, cfAccountId: z.cfAccountId, zoneName: z.name, record: JSON.parse(r.raw_json) as DnsRecord };
     })
-    .filter((h) => !types?.length || types.includes(h.record.type.toUpperCase()));
+    .filter((h) => !types?.length || types.includes(h.record.type.toUpperCase()))
+    .filter((h) => mode === 'exact' || containedAt(h.record.content ?? '', needle).length > 0);
 }
 
 export interface ReplacementChange {
@@ -769,14 +814,23 @@ export interface ReplacementChange {
   after: string;
 }
 
-/** The new content of a record for a find/replace, or null when it does not match. */
+/**
+ * The new content of a record for a find/replace, or null when it does not match. In "contains"
+ * mode every occurrence is replaced, except that an IP address is only replaced where it stands
+ * as a whole address (see {@link reverseSearch}). `replace` is inserted literally.
+ */
 export function replaceContent(content: string, find: string, replace: string, mode: 'exact' | 'contains'): string | null {
   if (content.toLowerCase() === find.toLowerCase()) return replace;
   if (mode !== 'contains') return null;
-  const idx = content.toLowerCase().indexOf(find.toLowerCase());
-  if (idx < 0) return null;
-  const re = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-  return content.replace(re, replace);
+  const at = containedAt(content, find);
+  if (!at.length) return null;
+  let out = '';
+  let from = 0;
+  for (const i of at) {
+    out += content.slice(from, i) + replace;
+    from = i + find.length;
+  }
+  return out + content.slice(from);
 }
 
 export function planReplacement(
