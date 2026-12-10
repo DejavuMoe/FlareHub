@@ -401,7 +401,16 @@ export interface ReverseSearchResult {
     zoneName: string;
     record: { id: string; type: string; name: string; content: string; proxied: boolean; ttl: number };
   }>;
+  /** How much of the caller's DNS the search covered: zones in the local index, syncing, failed. */
+  coverage: DnsIndexCoverage;
   note: string;
+}
+export interface DnsIndexCoverage {
+  zones: number;
+  indexed: number;
+  syncing: number;
+  failed: Array<{ cfZoneId: string; zoneName: string; error: string }>;
+  oldestSyncAt: number | null;
 }
 export interface BulkReplaceInput {
   find: string;
@@ -467,9 +476,9 @@ export const dnsApi = {
     api<DnsImportPreview>(zonePath(zoneId, '/dns/import/preview'), { method: 'POST', body: input }),
   importApply: (zoneId: string, input: DnsImportInput) =>
     api<DnsImportResult>(zonePath(zoneId, '/dns/import/apply'), { method: 'POST', body: input }),
-  reverseSearch: (params: { q: string; mode?: MatchMode; types?: string[]; limit?: number }, signal?: AbortSignal) =>
+  reverseSearch: (params: { q: string; mode?: MatchMode; types?: string[]; limit?: number; refresh?: boolean }, signal?: AbortSignal) =>
     api<ReverseSearchResult>('/dns/reverse-search' + qs({
-      q: params.q, mode: params.mode, types: params.types?.join(','), limit: params.limit,
+      q: params.q, mode: params.mode, types: params.types?.join(','), limit: params.limit, refresh: params.refresh || undefined,
     }), { signal }),
   bulkReplacePreview: (input: BulkReplaceInput) =>
     api<BulkReplacePreview>('/dns/bulk-replace/preview', { method: 'POST', body: input }),

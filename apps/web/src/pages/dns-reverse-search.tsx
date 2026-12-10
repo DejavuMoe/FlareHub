@@ -4,17 +4,20 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
-import { ArrowRightIcon, CaretRightIcon, ListMagnifyingGlassIcon, MagnifyingGlassIcon, SwapIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, ArrowsClockwiseIcon, CaretRightIcon, ListMagnifyingGlassIcon, MagnifyingGlassIcon, SwapIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ClampedCode, EmptyState, PageHeader, PanelError, SkeletonRows, Stat } from '../components/layout';
-import { DataTable, ErrorNotice } from '../components/ui';
+import { DataTable, DateValue, ErrorNotice } from '../components/ui';
 import { JobStatusBadge, Panel, Segmented } from '../components/workbench-ui';
 import {
-  accountsQuery, dnsApi, hasCapability, queryClient, snapshotsApi, type BulkReplaceExecution, type BulkReplacePreview, type MatchMode,
+  accountsQuery, dnsApi, hasCapability, queryClient, snapshotsApi, type BulkReplaceExecution, type BulkReplacePreview, type DnsIndexCoverage,
+  type MatchMode, type ReverseSearchResult,
 } from '../lib/api';
+import { useCommands } from '../lib/commands';
+import { hotkey } from '../lib/hotkeys';
 import { describeError } from '../lib/optimistic';
 import { notify } from '../lib/toast';
 import { notifyWithUndo } from '../lib/undo';
@@ -53,11 +56,24 @@ export function DnsReverseSearchPage() {
     setInput(search.q ?? '');
     if (search.mode) setMode(search.mode);
   }, [search.q, search.mode]);
+  const searchParams = { q, mode: search.mode ?? 'contains', types: types.length ? types : undefined, limit: 1000 };
+  const resultsKey = ['dns', 'reverse', q, search.mode ?? 'contains', types.join(',')];
   const results = useQuery({
-    queryKey: ['dns', 'reverse', q, search.mode ?? 'contains', types.join(',')],
-    queryFn: ({ signal }) => dnsApi.reverseSearch({ q, mode: search.mode ?? 'contains', types: types.length ? types : undefined, limit: 1000 }, signal),
+    queryKey: resultsKey,
+    queryFn: ({ signal }) => dnsApi.reverseSearch(searchParams, signal),
     enabled: q.length > 0,
+    // Zones still syncing into the index: poll until they are in, so the results complete themselves.
+    refetchInterval: (query) => (query.state.data?.coverage.syncing ? 2_000 : false),
   });
+  const resync = useMutation({
+    mutationFn: () => dnsApi.reverseSearch({ ...searchParams, refresh: true }),
+    onSuccess: (data) => queryClient.setQueryData<ReverseSearchResult>(resultsKey, data),
+    onError: (error) => notify.error(t('ux_indexRefreshFailed'), describeError(error)),
+  });
+  useCommands([
+    q.length > 0 && { id: 'dns.reverse.resync', title: t('ux_indexRefresh'), icon: ArrowsClockwiseIcon, shortcut: 'r',
+      keywords: 'refresh reload sync resync 刷新 同步', run: () => resync.mutate() },
+  ]);
   const selection = [...selected].sort();
   const bulkInput = (): BulkInput => ({
     find: q, replace: replace.trim(), mode: search.mode ?? 'contains',
@@ -158,6 +174,7 @@ export function DnsReverseSearchPage() {
             onCheckedChange={(checked) => setTypes(checked ? [...types, type] : types.filter((item) => item !== type))} />)}
           {types.length > 0 && <button type="button" className="text-xs text-kumo-link hover:underline"
             onClick={() => { setTypes([]); setShowTypes(false); }}>{t('ux_clearFilters')}</button>}
+          {results.data && <IndexCoverage coverage={results.data.coverage} resyncing={resync.isPending} onResync={() => resync.mutate()} />}
         </div>
       </form>
     </Panel>
@@ -168,7 +185,7 @@ export function DnsReverseSearchPage() {
     {q && (results.isPending ? <section className="panel overflow-hidden"><SkeletonRows rows={6} columns={6} /></section>
       : results.isError ? <section className="panel"><PanelError error={results.error} retry={() => void results.refetch()} /></section>
         : !rows.length ? <section className="panel">
-          <EmptyState icon={MagnifyingGlassIcon} title={t('ux_reverseNoMatchTitle', { query: q })} description={t('ux_reverseNoMatchHint')}
+          <EmptyState icon={MagnifyingGlassIcon} title={t('ux_reverseNoMatchTitle', { query: q })} description={noMatchHint(t, results.data.coverage)}
             action={<>
               {(search.mode ?? 'contains') === 'exact' && <Button variant="primary" onClick={() => { setMode('contains'); run(q, 'contains'); }}>{t('ux_tryContains')}</Button>}
               {types.length > 0 && <Button onClick={() => { setTypes([]); setShowTypes(false); }}>{t('ux_clearFilters')}</Button>}
@@ -178,7 +195,7 @@ export function DnsReverseSearchPage() {
             {([['matches', results.data.total], ['zones', results.data.zones.length], ['accounts', results.data.accounts.length]] as const).map(([label, value]) =>
               <Stat key={label} label={t(label)} value={value.toLocaleString()} />)}
           </div>
-          <Panel title={t('searchResults')} description={t('reverseSearchCacheNote')}>
+          <Panel title={t('searchResults')}>
             {/*
               Constant-height bar: a hint until something is selected, then the replace controls. Selecting
               rows therefore reveals the next step without moving the table.
@@ -278,4 +295,44 @@ export function DnsReverseSearchPage() {
       </DataTable>
     </Panel>}
   </>;
+}
+
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+/** Why nothing matched, given how much of the DNS the search could actually see. */
+function noMatchHint(t: Translate, coverage: DnsIndexCoverage): string {
+  if (coverage.syncing) return t('ux_reverseNoMatchSyncing', { count: coverage.syncing });
+  if (coverage.failed.length) {
+    const names = coverage.failed.slice(0, 3).map((zone) => zone.zoneName).join(', ') + (coverage.failed.length > 3 ? ' …' : '');
+    return t('ux_reverseNoMatchFailed', { count: coverage.failed.length, zones: names });
+  }
+  return t('ux_reverseNoMatchHint', { count: coverage.zones });
+}
+
+/**
+ * What the search covered: how many zones are in the index and how fresh they are, zones still
+ * syncing or failing, and a re-sync of every zone. Sits in the search form so it stays put
+ * between the empty and the results state.
+ */
+function IndexCoverage({ coverage, resyncing, onResync }: { coverage: DnsIndexCoverage; resyncing: boolean; onResync: () => void }) {
+  const { t } = useTranslation();
+  const failedTip = coverage.failed.map((zone) => `${zone.zoneName}: ${zone.error}`).join(' · ');
+  // The text wraps inside its own box; the re-sync button stays beside it on every width.
+  return <div className="ml-auto flex min-w-0 items-center gap-2 text-xs text-kumo-subtle">
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <span className="tabular-nums">{coverage.indexed >= coverage.zones
+        ? t('ux_indexComplete', { count: coverage.zones })
+        : t('ux_indexPartial', { indexed: coverage.indexed, count: coverage.zones })}</span>
+      {coverage.oldestSyncAt !== null && <>
+        <span aria-hidden>·</span>
+        <span className="flex items-center gap-1">{t('ux_indexAsOf')} <DateValue value={coverage.oldestSyncAt} /></span>
+      </>}
+      {coverage.syncing > 0 && <Badge variant="info">{t('ux_indexSyncing', { count: coverage.syncing })}</Badge>}
+      {coverage.failed.length > 0 && <span tabIndex={0} data-tip={failedTip} className="rounded-sm">
+        <Badge variant="warning">{t('ux_indexFailed', { count: coverage.failed.length })}</Badge>
+      </span>}
+    </div>
+    <Button className="shrink-0" size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} loading={resyncing || coverage.syncing > 0}
+      aria-label={t('ux_indexRefresh')} {...hotkey('r')} onClick={onResync} />
+  </div>;
 }

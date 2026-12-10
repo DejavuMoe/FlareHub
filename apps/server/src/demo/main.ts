@@ -6,6 +6,7 @@ import { getMasterKey } from '../crypto/vault';
 import { initDatabase } from '../db';
 import { purgeExpiredSessions } from '../auth/session';
 import { createApp } from '../app';
+import { startDnsIndexer } from '../services/dns-index';
 import { startDriftScheduler } from '../services/drift';
 import { ACCOUNTS, OWNER } from './data';
 import { demoStats, installFakeCloudflare } from './fake-cloudflare';
@@ -48,6 +49,8 @@ sweep.unref?.();
 // Safe in demo mode: scheduled drift checks only reach the fake Cloudflare API and the
 // stubbed notification transport. The analytics archiver is intentionally not started.
 const stopDrift = startDriftScheduler();
+// Same reason: the DNS indexer only ever syncs zones from the fake API.
+const stopDnsIndexer = startDnsIndexer();
 
 let shuttingDown = false;
 function shutdown(signal: string) {
@@ -55,6 +58,7 @@ function shutdown(signal: string) {
   shuttingDown = true;
   console.log(`[demo] ${signal} received, shutting down`);
   stopDrift();
+  stopDnsIndexer();
   clearInterval(sweep);
   setTimeout(() => process.exit(0), 3_000).unref?.();
   void Promise.resolve(server.stop(true))
