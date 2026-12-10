@@ -12,3 +12,4 @@ docs
 README.md
 CHANGELOG.md
 apps/server/src/__tests__
+apps/server/src/demo

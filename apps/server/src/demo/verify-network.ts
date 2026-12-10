@@ -1,0 +1,173 @@
+import type { VerifyContext } from './verify-lib';
+
+/**
+ * Network area: Cloudflare Tunnel (tunnels, connectors, ingress, hostname DNS, private
+ * routes, virtual networks) and Email Routing (zone status, DNS, rules, catch-all, addresses).
+ * Every write is undone so the fixture stays as seeded.
+ */
+export async function verifyNetwork(ctx: VerifyContext): Promise<void> {
+  const expectedTunnels: Record<string, number> = { 'Northwind Trading': 3, 'Aurora Studio': 1, 'Kite Labs': 0 };
+
+  // ---- Reads: every account, every tunnel ----------------------------------------------------
+  for (const account of ctx.accounts) {
+    const base = `/api/accounts/${account.cfAccountId}`;
+    const tunnels: any[] = (await ctx.get(`${base}/tunnels`))?.tunnels ?? [];
+    ctx.check(tunnels.length === expectedTunnels[account.name], `${account.name}: tunnel count`, `got ${tunnels.length}`);
+    await ctx.get(`${base}/tunnels?deleted=true`);
+    const vnets = (await ctx.get(`${base}/virtual-networks`))?.virtualNetworks ?? [];
+    const addresses = (await ctx.get(`${base}/email-routing/addresses`))?.addresses ?? [];
+    if (account.name === 'Kite Labs') {
+      ctx.check(vnets.length === 0 && addresses.length === 0, 'Kite Labs has no virtual networks or destination addresses', `${vnets.length}/${addresses.length}`);
+    } else {
+      ctx.check(vnets.length > 0 && addresses.length > 0, `${account.name}: virtual networks and destination addresses`, `${vnets.length}/${addresses.length}`);
+    }
+    for (const tunnel of tunnels) {
+      const one = `${base}/tunnels/${tunnel.id}`;
+      await ctx.get(one);
+      const connectors = (await ctx.get(`${one}/connectors`))?.connectors ?? [];
+      const config = await ctx.get(`${one}/config`);
+      const dns = await ctx.get(`${one}/hostname-dns`);
+      await ctx.get(`${one}/routes`);
+      if (tunnel.status === 'healthy') ctx.check(connectors.length > 0, `${tunnel.name}: a healthy tunnel lists connectors`, `got ${connectors.length}`);
+      if (tunnel.status === 'inactive') ctx.check(connectors.length === 0, `${tunnel.name}: an inactive tunnel has no connectors`, `got ${connectors.length}`);
+      const hostnames = (config?.ingress ?? config?.config?.ingress ?? []).filter((r: any) => r.hostname).length;
+      ctx.check((dns?.routes ?? []).length === hostnames, `${tunnel.name}: one DNS status per published hostname`, `${(dns?.routes ?? []).length} of ${hostnames}`);
+    }
+    const statuses = tunnels.map((t) => t.status).sort().join(',');
+    if (account.name === 'Northwind Trading') ctx.check(statuses === 'degraded,healthy,inactive', 'Northwind tunnels cover healthy, degraded and inactive', statuses);
+  }
+
+  // ---- Reads: Email Routing for every zone -----------------------------------------------------
+  const enabledZones: string[] = [];
+  for (const zone of ctx.zones) {
+    const base = `/api/zones/${zone.cfZoneId}/email-routing`;
+    const routing = await ctx.get(base);
+    await ctx.get(`${base}/dns`);
+    await ctx.get(`${base}/catch-all`);
+    if (routing?.settings?.enabled) enabledZones.push(zone.name);
+  }
+  ctx.check(
+    enabledZones.sort().join(',') === 'aurora-studio.example,northwind.example',
+    'Email Routing is enabled on exactly two zones',
+    enabledZones.join(',')
+  );
+
+  // ---- Writes: tunnel lifecycle, hostname, private route ------------------------------------------
+  const northwind = ctx.account('Northwind Trading');
+  const labs = ctx.zone('northwind-labs.example');
+  const base = `/api/accounts/${northwind.cfAccountId}`;
+  const hostname = 'verify-tunnel.northwind-labs.example';
+
+  const created = await ctx.send('POST', `${base}/tunnels`, { name: 'verify-tunnel' }, { expect: 201 });
+  const tunnelId: string | undefined = created?.tunnel?.id;
+  ctx.check(tunnelId, 'tunnel create returns an id', JSON.stringify(created).slice(0, 200));
+  if (tunnelId) {
+    const one = `${base}/tunnels/${tunnelId}`;
+    const token = await ctx.send('POST', `${one}/token`);
+    ctx.check(typeof token?.token === 'string' && token.token.length > 20, 'connector token is returned');
+    await ctx.send('PATCH', one, { name: 'verify-tunnel-renamed' });
+
+    // Representative write: publish a hostname (ingress rule + proxied CNAME in the zone).
+    const added = await ctx.send('POST', `${one}/ingress`, {
+      rule: { hostname, service: 'http://localhost:8080', originRequest: { connectTimeout: 15 } },
+      dns: { zoneId: labs.cfZoneId },
+    });
+    ctx.check(added?.dns && !added.dns.error, 'hostname add routes DNS', JSON.stringify(added?.dns).slice(0, 200));
+    const status = await ctx.get(`${one}/hostname-dns`);
+    ctx.check((status?.routes ?? []).length === 1, 'hostname-dns lists the new hostname', JSON.stringify(status).slice(0, 200));
+    const records = (await ctx.get(`/api/zones/${labs.cfZoneId}/dns?refresh=true`))?.records ?? [];
+    ctx.check(
+      records.some((r: any) => r.name === hostname && r.type === 'CNAME' && String(r.content).endsWith('.cfargotunnel.com')),
+      'the zone shows the tunnel CNAME',
+      hostname
+    );
+
+    let version: number | undefined = added?.config?.version;
+    const updated = await ctx.send('PUT', `${one}/ingress/0`, { version, rule: { hostname, service: 'http://localhost:9090', path: '/app/*' } });
+    version = updated?.config?.version ?? version;
+    const catchAll = await ctx.send('PUT', `${one}/ingress/catch-all`, { version, service: 'http_status:503' });
+    version = catchAll?.config?.version ?? version;
+    await ctx.send('DELETE', `${one}/ingress/0?dnsZoneId=${labs.cfZoneId}${version !== undefined ? `&version=${version}` : ''}`);
+    const after = (await ctx.get(`/api/zones/${labs.cfZoneId}/dns?refresh=true`))?.records ?? [];
+    ctx.check(!after.some((r: any) => r.name === hostname), 'removing the hostname removes its CNAME', hostname);
+
+    const route = await ctx.send('POST', `${one}/routes`, { network: '10.99.0.0/24', comment: 'verify route' }, { expect: [200, 201] });
+    const routeId: string | undefined = route?.route?.id;
+    if (routeId) {
+      await ctx.send('PATCH', `${one}/routes/${routeId}`, { comment: 'verify route (edited)' });
+      await ctx.send('DELETE', `${one}/routes/${routeId}`);
+    }
+    await ctx.send('DELETE', `${one}/connections`);
+    await ctx.send('DELETE', one);
+    const remaining = (await ctx.get(`${base}/tunnels`))?.tunnels ?? [];
+    ctx.check(!remaining.some((t: any) => t.id === tunnelId), 'a deleted tunnel leaves the list');
+  }
+
+  // A tunnel with live connections refuses to be deleted without a cleanup.
+  const office = ((await ctx.get(`${base}/tunnels`))?.tunnels ?? []).find((t: any) => t.name === 'nw-office-gateway');
+  if (office) {
+    const refused = await ctx.request('DELETE', `${base}/tunnels/${office.id}`);
+    ctx.check(refused.status >= 400, 'deleting a connected tunnel is refused', `status ${refused.status}`);
+  }
+
+  // ---- Writes: Email Routing -------------------------------------------------------------------------
+  const apex = ctx.zone('northwind.example');
+  const mail = `/api/zones/${apex.cfZoneId}/email-routing`;
+
+  const address = await ctx.send('POST', `${base}/email-routing/addresses`, { email: 'verify@mailbox.example' }, { expect: [200, 201] });
+  const rule = await ctx.send(
+    'POST',
+    `${mail}/rules`,
+    {
+      name: 'verify rule',
+      enabled: true,
+      matchers: [{ type: 'literal', field: 'to', value: 'verify@northwind.example' }],
+      actions: [{ type: 'forward', value: ['ops-inbox@mailbox.example'] }],
+    },
+    { expect: [200, 201] }
+  );
+  const ruleId: string | undefined = rule?.rule?.id;
+  if (ruleId) {
+    await ctx.send('PATCH', `${mail}/rules/${ruleId}`, { enabled: false });
+    await ctx.send('PUT', `${mail}/rules/${ruleId}`, {
+      name: 'verify rule (drop)',
+      enabled: true,
+      matchers: [{ type: 'literal', field: 'to', value: 'verify@northwind.example' }],
+      actions: [{ type: 'drop' }],
+    });
+    await ctx.send('DELETE', `${mail}/rules/${ruleId}`);
+  }
+  // Forwarding to an address nobody verified is an upstream validation error, not a crash.
+  const unverified = await ctx.request('POST', `${mail}/rules`, {
+    matchers: [{ type: 'literal', field: 'to', value: 'verify-2@northwind.example' }],
+    actions: [{ type: 'forward', value: ['nobody@mailbox.example'] }],
+  });
+  ctx.check(unverified.status >= 400 && unverified.status < 500 || unverified.status === 502, 'forwarding to an unverified address is rejected', `status ${unverified.status}`);
+  if (address?.address?.id) await ctx.send('DELETE', `${base}/email-routing/addresses/${address.address.id}`);
+
+  const catchAll = (await ctx.get(`${mail}/catch-all`))?.rule;
+  if (catchAll) {
+    await ctx.send('PUT', `${mail}/catch-all`, { enabled: false, action: { type: 'drop' } });
+    await ctx.send('PUT', `${mail}/catch-all`, {
+      enabled: Boolean(catchAll.enabled),
+      ...(catchAll.name ? { name: catchAll.name } : {}),
+      action: catchAll.action ?? catchAll.actions?.[0] ?? { type: 'drop' },
+    });
+  }
+  const settings = (await ctx.get(mail))?.settings;
+  if (settings) {
+    await ctx.send('PATCH', `${mail}/settings`, { supportSubaddress: !settings.supportSubaddress });
+    await ctx.send('PATCH', `${mail}/settings`, { supportSubaddress: Boolean(settings.supportSubaddress) });
+  }
+
+  // Enable → repair → unlock → disable on a zone that starts without Email Routing.
+  const sandbox = `/api/zones/${labs.cfZoneId}/email-routing`;
+  const enabled = await ctx.send('POST', `${sandbox}/enable`);
+  ctx.check(enabled?.settings?.enabled === true, 'enable turns Email Routing on', JSON.stringify(enabled).slice(0, 200));
+  await ctx.get(`${sandbox}/dns`);
+  await ctx.send('POST', `${sandbox}/dns`);
+  await ctx.send('POST', `${sandbox}/dns/unlock`);
+  const disabled = await ctx.send('POST', `${sandbox}/disable`);
+  ctx.check(disabled?.settings?.enabled === false, 'disable turns Email Routing off', JSON.stringify(disabled).slice(0, 200));
+  await ctx.get(`/api/zones/${labs.cfZoneId}/dns?refresh=true`);
+}

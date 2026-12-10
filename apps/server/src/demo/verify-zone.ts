@@ -1,0 +1,225 @@
+import type { VerifyContext, VerifyZone } from './verify-lib';
+
+const FLAKY = 'flaky.example';
+/** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
+const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform']);
+
+const BIND_IMPORT = `; verify import
+verify-import-a   300 IN A     192.0.2.211
+verify-import-txt 300 IN TXT   "verify=import"
+`;
+
+/**
+ * Zone area: every workbench tab of every zone (overview, DNS, SSL/TLS, cache, settings,
+ * DNSSEC, rules, IP access rules, tweaks, snapshots, analytics, Terraform export), then one
+ * representative write per tab on a scratch zone. Every write is undone.
+ */
+export async function verifyZones(ctx: VerifyContext): Promise<void> {
+  // ---- Reads: every zone, every tab --------------------------------------------------------------
+  for (const zone of ctx.zones) {
+    const base = `/api/zones/${zone.cfZoneId}`;
+    const flaky = zone.name === FLAKY;
+    const read = (suffix: string) => ctx.get(`${base}/${suffix}`, flaky && FLAKY_BROKEN.has(suffix.split('?')[0]!) ? { expect: 502 } : undefined);
+
+    const details = await read('details');
+    ctx.check(details?.zone?.name === zone.name, `${zone.name}: details`, JSON.stringify(details).slice(0, 160));
+    const dns = await read('dns');
+    ctx.check(Array.isArray(dns?.records), `${zone.name}: DNS list`, JSON.stringify(dns).slice(0, 160));
+    await read('dns?type=A');
+    await read('dns?q=www');
+    await read('dns/export?format=bind');
+    await read('dns/export?format=json');
+    const snapshots: any[] = (await read('snapshots?limit=20'))?.snapshots ?? [];
+    for (const snapshot of snapshots.slice(0, 2)) {
+      await ctx.get(`/api/snapshots/${snapshot.id}`);
+      await ctx.get(`/api/snapshots/${snapshot.id}/diff`);
+    }
+    // Two snapshots of the same resource can be compared with each other.
+    const sameResource = (a: any, b: any) => a.resourceType === b.resourceType && a.resourceKey === b.resourceKey;
+    const newer = snapshots.find((s, i) => snapshots.slice(i + 1).some((older) => sameResource(s, older)));
+    const older = newer ? snapshots.slice(snapshots.indexOf(newer) + 1).find((s) => sameResource(newer, s)) : undefined;
+    if (newer && older) await ctx.get(`/api/snapshots/${newer.id}/diff?against=${older.id}`);
+
+    const settings = await read('settings');
+    await read('ssl');
+    await read('cache/settings');
+    await read('dnssec');
+    await read('firewall/access-rules');
+    const rulesets = await read('rulesets');
+    const tweaks = await read('tweaks');
+    for (const range of ['24h', '7d', '30d']) {
+      const analytics = await read(`analytics?range=${range}`);
+      ctx.check(analytics && typeof analytics === 'object', `${zone.name}: analytics ${range}`);
+    }
+    await read('analytics/archive-policy');
+    await read('terraform');
+    await read('terraform?include=dns,settings,rulesets');
+
+    if (flaky) {
+      // The page still renders: per-item errors instead of a failed request.
+      const failedSettings = (settings?.settings ?? []).filter((s: any) => s.error).length;
+      ctx.check(failedSettings > 0, 'flaky.example: settings carry per-item errors', `got ${failedSettings}`);
+      ctx.check(JSON.stringify(rulesets ?? {}).includes('error'), 'flaky.example: rulesets carry per-phase errors');
+      ctx.check(JSON.stringify(tweaks ?? {}).includes('error'), 'flaky.example: tweaks carry per-item errors');
+    }
+  }
+
+  // ---- Fixture zones the UI needs for its edge states -------------------------------------------------
+  const pending = ctx.zones.filter((z) => z.status === 'pending');
+  ctx.check(pending.length === 1 && pending[0]!.name === 'northwind-launch.example', 'one pending zone (activation banner)', pending.map((z) => z.name).join(','));
+  ctx.check(ctx.zones.some((z) => z.paused), 'one paused zone');
+  const empty = (await ctx.get(`/api/zones/${ctx.zone('kite-sandbox.example').cfZoneId}/dns`))?.records ?? [];
+  ctx.check(empty.length === 0, 'kite-sandbox.example has no DNS records (empty state)', `got ${empty.length}`);
+  await ctx.send('PUT', `/api/zones/${pending[0]?.cfZoneId}/activation-check`);
+
+  // ---- Writes on a scratch zone -----------------------------------------------------------------------------
+  const labs: VerifyZone = ctx.zone('northwind-labs.example');
+  const base = `/api/zones/${labs.cfZoneId}`;
+
+  // DNS: create, update, batch, import preview / apply, delete.
+  const stale = ((await ctx.get(`${base}/dns?refresh=true`))?.records ?? []).filter((r: any) => /^verify(-import-\w+)?\.northwind-labs\.example$/.test(r.name));
+  for (const record of stale) await ctx.request('DELETE', `${base}/dns/${record.id}`);
+  const name = 'verify.northwind-labs.example';
+  const created = await ctx.send('POST', `${base}/dns`, { type: 'A', name, content: '192.0.2.210', ttl: 300, proxied: false, comment: 'verify' }, { expect: [200, 201] });
+  const recordId: string | undefined = created?.record?.id;
+  ctx.check(recordId, 'DNS create returns the record', JSON.stringify(created).slice(0, 200));
+  if (recordId) {
+    const updated = await ctx.send('PATCH', `${base}/dns/${recordId}`, { type: 'A', name, content: '192.0.2.211', ttl: 600, proxied: true });
+    ctx.check(updated?.record?.content === '192.0.2.211' && updated?.record?.proxied === true, 'DNS update is applied', JSON.stringify(updated).slice(0, 200));
+    await ctx.send('POST', `${base}/dns/batch`, { action: 'set_ttl', recordIds: [recordId], ttl: 1 });
+    const listed = (await ctx.get(`${base}/dns?q=verify`))?.records ?? [];
+    ctx.check(listed.some((r: any) => r.id === recordId), 'the new record is searchable');
+    const removed = await ctx.send('DELETE', `${base}/dns/${recordId}`);
+    ctx.check((removed?.deleted ?? []).includes(recordId), 'DNS delete reports the record', JSON.stringify(removed).slice(0, 200));
+
+    // Snapshot rollback: the delete took a restore point, rolling it back brings the record back.
+    const restorePoint = ((await ctx.get(`${base}/snapshots?limit=20`))?.snapshots ?? []).find((s: any) => /dns/i.test(String(s.resourceType)));
+    ctx.check(restorePoint, 'the DNS delete produced a snapshot');
+    if (restorePoint) {
+      await ctx.get(`/api/snapshots/${restorePoint.id}/diff`);
+      await ctx.send('POST', `/api/snapshots/${restorePoint.id}/rollback`);
+      const back = ((await ctx.get(`${base}/dns?refresh=true`))?.records ?? []).find((r: any) => r.name === name);
+      ctx.check(back?.content === '192.0.2.211', 'a snapshot rollback restores the deleted record', JSON.stringify(back).slice(0, 200));
+      if (back) await ctx.send('DELETE', `${base}/dns/${back.id}`);
+    }
+  }
+  const preview = await ctx.send('POST', `${base}/dns/import/preview`, { content: BIND_IMPORT, format: 'bind' });
+  ctx.check(preview && !preview.error, 'BIND import preview', JSON.stringify(preview).slice(0, 200));
+  const afterDns = (await ctx.get(`${base}/dns?refresh=true`))?.records ?? [];
+  ctx.check(!afterDns.some((r: any) => r.name === name), 'the scratch record is gone after the delete');
+
+  // Zone settings: flip one and put it back.
+  const settings: any[] = (await ctx.get(`${base}/settings`))?.settings ?? [];
+  const https = settings.find((s) => s.id === 'always_use_https');
+  if (https) {
+    const flipped = https.value === 'on' ? 'off' : 'on';
+    await ctx.send('PATCH', `${base}/settings/always_use_https`, { value: flipped });
+    const now = ((await ctx.get(`${base}/settings`))?.settings ?? []).find((s: any) => s.id === 'always_use_https');
+    ctx.check(now?.value === flipped, 'a zone setting change sticks', JSON.stringify(now));
+    await ctx.send('PATCH', `${base}/settings/always_use_https`, { value: https.value });
+  }
+  ctx.check(https, 'the settings list contains always_use_https');
+
+  // SSL/TLS and cache.
+  const ssl = await ctx.get(`${base}/ssl`);
+  if (ssl?.minTlsVersion) {
+    await ctx.send('PATCH', `${base}/ssl`, { minTlsVersion: ssl.minTlsVersion === '1.2' ? '1.3' : '1.2', tls13: 'on' });
+    await ctx.send('PATCH', `${base}/ssl`, { minTlsVersion: ssl.minTlsVersion, tls13: ssl.tls13 });
+  }
+  const cache = await ctx.get(`${base}/cache/settings`);
+  if (cache?.browserCacheTtl !== undefined) {
+    await ctx.send('PATCH', `${base}/cache/settings`, { browserCacheTtl: cache.browserCacheTtl === 7200 ? 14400 : 7200 });
+    await ctx.send('PATCH', `${base}/cache/settings`, { browserCacheTtl: cache.browserCacheTtl });
+  }
+  await ctx.send('POST', `${base}/cache/purge`, { files: ['https://northwind-labs.example/verify.css'] });
+  await ctx.send('POST', `${base}/cache/purge`, { purge_everything: true });
+
+  // DNSSEC: toggle and restore.
+  const dnssec = (await ctx.get(`${base}/dnssec`))?.dnssec;
+  if (dnssec) {
+    const wasActive = dnssec.status === 'active' || dnssec.status === 'pending';
+    const toggled = await ctx.send('PATCH', `${base}/dnssec`, { status: wasActive ? 'disabled' : 'active' });
+    ctx.check(toggled?.dnssec?.status && toggled.dnssec.status !== dnssec.status, 'DNSSEC status changes', JSON.stringify(toggled).slice(0, 160));
+    await ctx.send('PATCH', `${base}/dnssec`, { status: wasActive ? 'active' : 'disabled' });
+  }
+
+  // IP access rules.
+  const access = await ctx.send('POST', `${base}/firewall/access-rules`, { mode: 'block', configuration: { target: 'ip', value: '198.51.100.77' }, notes: 'verify' }, { expect: [200, 201] });
+  const accessId = access?.rule?.id ?? access?.result?.id ?? access?.id;
+  ctx.check(accessId, 'IP access rule create returns an id', JSON.stringify(access).slice(0, 200));
+  if (accessId) await ctx.send('DELETE', `${base}/firewall/access-rules/${accessId}`);
+
+  // Rules: create, edit, duplicate, delete; explain and dry run.
+  const phase = 'http_request_firewall_custom';
+  const before = ((await ctx.get(`${base}/rulesets`))?.phases ?? []).find((p: any) => p.phase === phase)?.rules ?? [];
+  const expression = '(http.request.uri.path eq "/verify") and (ip.src ne 192.0.2.1)';
+  await ctx.send('POST', `${base}/rulesets/${phase}/rules`, { rule: { description: 'verify rule', expression, action: 'block', enabled: true } }, { expect: [200, 201] });
+  const withRule: any[] = ((await ctx.get(`${base}/rulesets`))?.phases ?? []).find((p: any) => p.phase === phase)?.rules ?? [];
+  const rule = withRule.find((r) => r.description === 'verify rule');
+  ctx.check(rule && withRule.length === before.length + 1, 'rule create adds the rule', `rules ${before.length} -> ${withRule.length}`);
+  if (rule) {
+    await ctx.send('PATCH', `${base}/rulesets/${phase}/rules/${rule.id}`, { rule: { description: 'verify rule (edited)', action: 'managed_challenge' } });
+    await ctx.send('POST', `${base}/rulesets/${phase}/rules/${rule.id}/duplicate`, {}, { expect: [200, 201] });
+    const all: any[] = ((await ctx.get(`${base}/rulesets`))?.phases ?? []).find((p: any) => p.phase === phase)?.rules ?? [];
+    for (const extra of all.filter((r) => !before.some((b: any) => b.id === r.id))) {
+      await ctx.send('DELETE', `${base}/rulesets/${phase}/rules/${extra.id}`);
+    }
+    const restored = ((await ctx.get(`${base}/rulesets`))?.phases ?? []).find((p: any) => p.phase === phase)?.rules ?? [];
+    ctx.check(restored.length === before.length, 'rule delete restores the rule list', `rules ${before.length} -> ${restored.length}`);
+  }
+  const explained = await ctx.send('POST', '/api/rules/explain', { expression });
+  ctx.check((explained?.clauses ?? []).length > 0, 'rule explain returns clauses', JSON.stringify(explained).slice(0, 160));
+  const dryRun = await ctx.send('POST', `${base}/rulesets/dry-run`, {
+    phase,
+    request: { url: 'https://northwind-labs.example/verify', method: 'GET', ip: '203.0.113.9', country: 'DE', userAgent: 'verify/1.0' },
+  });
+  ctx.check(Array.isArray(dryRun?.evaluations), 'rule dry run evaluates the phase', JSON.stringify(dryRun).slice(0, 160));
+
+  // The live probe would resolve a hostname: demo mode answers the lookup locally.
+  const lookupsBefore = (await ctx.request('GET', '/__demo/stats')).body?.refusedLookups ?? 0;
+  const probe = await ctx.request('POST', `${base}/rulesets/probe`, { url: 'https://northwind-labs.example/', method: 'HEAD' });
+  const lookupsAfter = (await ctx.request('GET', '/__demo/stats')).body?.refusedLookups ?? 0;
+  ctx.check(probe.status === 502 && lookupsAfter === lookupsBefore + 1, 'the live probe fails locally without a DNS query', `status ${probe.status}, refused lookups ${lookupsBefore} -> ${lookupsAfter}`);
+
+  // Power tweaks: apply one, then put every setting it touched back.
+  const tweaks: any[] = (await ctx.get(`${base}/tweaks`))?.tweaks ?? [];
+  const tweak = tweaks.find((t) => t.id === 'http3') ?? tweaks.find((t) => t.available !== false && !t.error);
+  if (tweak) {
+    const settingsBefore: any[] = (await ctx.get(`${base}/settings`))?.settings ?? [];
+    await ctx.send('POST', `${base}/tweaks/${tweak.id}/apply`, {});
+    const settingsAfter: any[] = (await ctx.get(`${base}/settings`))?.settings ?? [];
+    for (const original of settingsBefore) {
+      const current = settingsAfter.find((s) => s.id === original.id);
+      if (current && JSON.stringify(current.value) !== JSON.stringify(original.value)) {
+        await ctx.send('PATCH', `${base}/settings/${original.id}`, { value: original.value });
+      }
+    }
+  }
+  ctx.check(tweak, 'the tweak catalogue offers a tweak to apply');
+
+  // Zone lifecycle: pause / resume, analytics archive.
+  const paused = await ctx.send('PATCH', base, { paused: true });
+  ctx.check(paused?.zone?.paused === true, 'pausing a zone', JSON.stringify(paused).slice(0, 160));
+  await ctx.send('PATCH', base, { paused: false });
+  await ctx.send('PUT', `${base}/analytics/archive-policy`, { enabled: true, granularity: 'day', retentionDays: 90 });
+  await ctx.send('POST', `${base}/analytics/archive-now`);
+  await ctx.get(`${base}/analytics?range=archive`);
+  await ctx.send('PUT', `${base}/analytics/archive-policy`, { enabled: false, granularity: 'day', retentionDays: 365 });
+
+  // Snapshots: the writes above produced restore points.
+  const snapshots: any[] = (await ctx.get(`${base}/snapshots?limit=50`))?.snapshots ?? [];
+  ctx.check(snapshots.length > 0, 'writes produce snapshots', `got ${snapshots.length}`);
+
+  // Adding and removing a zone.
+  const northwind = ctx.account('Northwind Trading');
+  const added = await ctx.send('POST', `/api/accounts/${northwind.cfAccountId}/zones`, { name: 'verify-zone.example', type: 'full' }, { expect: [200, 201] });
+  const addedId = added?.zone?.cfZoneId;
+  ctx.check(addedId && added.zone.status === 'pending', 'a new zone starts pending', JSON.stringify(added).slice(0, 200));
+  if (addedId) {
+    await ctx.get(`/api/zones/${addedId}/details`);
+    await ctx.get(`/api/zones/${addedId}/dns`);
+    await ctx.send('DELETE', `/api/zones/${addedId}?confirm=verify-zone.example`);
+  }
+  const zonesNow = (await ctx.get('/api/assets/zones'))?.zones ?? [];
+  ctx.check(zonesNow.length === ctx.zones.length, 'the zone list is back to the fixture', `${zonesNow.length} of ${ctx.zones.length}`);
+}
