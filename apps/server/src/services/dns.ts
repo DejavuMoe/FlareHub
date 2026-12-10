@@ -100,7 +100,29 @@ const zoneSyncMarker = new Map<string, number>();
 
 /** When the zone's DNS cache was last fully synced (also covers zones with zero records). */
 export function lastDnsSync(cfZoneId: string): number | null {
-  return zoneSyncMarker.get(cfZoneId) ?? getCachedRecords(cfZoneId).syncedAt;
+  return dnsSyncTimes([cfZoneId]).get(cfZoneId) ?? null;
+}
+
+/**
+ * Last full DNS sync of each zone that has one, read in a single query. A zone missing from the
+ * result has never been synced (since start, for zones without any record).
+ */
+export function dnsSyncTimes(cfZoneIds: string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!cfZoneIds.length) return out;
+  const rows = sqlite
+    .query<{ cf_zone_id: string; synced_at: number }, [string]>(
+      `SELECT cf_zone_id, MIN(synced_at) AS synced_at FROM cf_dns_records_cache
+        WHERE cf_zone_id IN (SELECT value FROM json_each(?1))
+        GROUP BY cf_zone_id`
+    )
+    .all(JSON.stringify(cfZoneIds));
+  for (const r of rows) out.set(r.cf_zone_id, r.synced_at);
+  for (const id of cfZoneIds) {
+    const marker = zoneSyncMarker.get(id);
+    if (marker !== undefined) out.set(id, marker);
+  }
+  return out;
 }
 
 function upsertCacheRows(ctx: ZoneContext, records: DnsRecord[], syncedAt: number): void {

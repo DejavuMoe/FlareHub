@@ -22,6 +22,7 @@ import {
   type DnsRecord,
   type ParseResult,
 } from '../services/dns';
+import { dnsIndexCoverage, refreshDnsIndex, syncZoneIndex, waitForSyncs } from '../services/dns-index';
 import { DnsChangeError, executeDnsChange } from '../services/snapshots';
 import {
   createBulkJob,
@@ -91,6 +92,8 @@ const ImportSchema = z.object({
 
 const ReverseQuery = z.object({
   q: z.string().trim().min(1).max(255),
+  /** Re-sync every visible zone from Cloudflare before searching. */
+  refresh: z.enum(['true', 'false']).optional(),
   mode: z.enum(['exact', 'contains']).default('contains'),
   types: z.string().trim().optional(),
   limit: z.coerce.number().int().min(1).max(5000).default(500),
@@ -112,21 +115,17 @@ const BulkExecuteSchema = BulkReplaceSchema.extend({
 // Helpers
 // ---------------------------------------------------------------------------------------
 
-const revalidating = new Map<string, Promise<unknown>>();
-
-/** SWR background refresh, deduplicated per zone, at background priority. */
+/** SWR background refresh at background priority, shared with the search index's syncs of the zone. */
 function revalidateInBackground(ctx: ZoneContext): boolean {
-  if (revalidating.has(ctx.zone.cfZoneId)) return true;
-  const p = syncZoneDns({ ...ctx, priority: 'background' })
-    .catch((err) => {
-      if (!(err instanceof RateLimitExceededError)) {
-        console.warn(`[flarehub] DNS revalidation failed for ${ctx.zone.name}:`, sanitizeUpstreamMessage(err, [ctx.auth.secret]));
-      }
-    })
-    .finally(() => revalidating.delete(ctx.zone.cfZoneId));
-  revalidating.set(ctx.zone.cfZoneId, p);
+  void syncZoneIndex(ctx.zone, 'background');
   return true;
 }
+
+/**
+ * How long cross-account search waits for zones that have never been synced before it answers.
+ * Zones still syncing afterwards are reported in `coverage.syncing`, and the page polls.
+ */
+const INDEX_WAIT_MS = 8_000;
 
 async function liveOrCached(ctx: ZoneContext, forceLive = false): Promise<DnsRecord[]> {
   if (forceLive || lastDnsSync(ctx.zone.cfZoneId) === null) return syncZoneDns(ctx);
@@ -325,8 +324,9 @@ function zonesVisibleTo(principal: Parameters<typeof principalCan>[0], restrictT
   return listDistinctZones().filter((z) => (!only || only.has(z.cfZoneId)) && principalCan(principal, z, 'asset:read'));
 }
 
-function planBulkReplace(principal: Parameters<typeof principalCan>[0], body: z.infer<typeof BulkReplaceSchema>) {
+async function planBulkReplace(principal: Parameters<typeof principalCan>[0], body: z.infer<typeof BulkReplaceSchema>) {
   const zones = zonesVisibleTo(principal, body.zoneIds);
+  await waitForSyncs(refreshDnsIndex(zones, { maxAgeMs: DNS_CACHE_STALE_MS, priority: 'interactive' }), INDEX_WAIT_MS);
   const hits = reverseSearch(body.find, zones, { mode: body.mode, types: body.types, limit: 5000 });
   const changes = planReplacement(hits, body.find, body.replace, body.mode);
   const zoneById = new Map(zones.map((z) => [z.cfZoneId, z]));
@@ -340,10 +340,14 @@ function planBulkReplace(principal: Parameters<typeof principalCan>[0], body: z.
 export const dnsRoutes = new Hono<AppEnv>()
   .use(requireAuth, requireCapability('asset:read'))
 
-  .get('/reverse-search', queryParams(ReverseQuery), (c) => {
+  .get('/reverse-search', queryParams(ReverseQuery), async (c) => {
     const principal = c.get('principal');
-    const { q, mode, types, limit } = c.req.valid('query');
+    const { q, mode, types, limit, refresh } = c.req.valid('query');
     const zones = zonesVisibleTo(principal);
+    // Search reads the local cache: bring zones nobody has opened yet into it first (bounded wait),
+    // and refresh out-of-date zones in the background.
+    const syncs = refreshDnsIndex(zones, { maxAgeMs: DNS_CACHE_STALE_MS, force: refresh === 'true', priority: 'interactive' });
+    await waitForSyncs(syncs, INDEX_WAIT_MS);
     const hits = reverseSearch(q, zones, {
       mode,
       types: types ? types.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
@@ -374,13 +378,14 @@ export const dnsRoutes = new Hono<AppEnv>()
           ttl: h.record.ttl,
         },
       })),
-      note: 'Results come from the local DNS cache; refresh a zone (GET /api/zones/:zoneId/dns?refresh=true) for live data.',
+      coverage: dnsIndexCoverage(zones),
+      note: 'Results come from the local DNS cache of every visible zone; pass refresh=true to re-sync all of them first.',
     });
   })
 
-  .post('/bulk-replace/preview', jsonBody(BulkReplaceSchema), (c) => {
+  .post('/bulk-replace/preview', jsonBody(BulkReplaceSchema), async (c) => {
     const body = c.req.valid('json');
-    const changes = planBulkReplace(c.get('principal'), body);
+    const changes = await planBulkReplace(c.get('principal'), body);
     return c.json({
       dryRun: true,
       find: body.find,
@@ -397,7 +402,7 @@ export const dnsRoutes = new Hono<AppEnv>()
     const principal = c.get('principal');
     if (!hasCapability(principal, 'dns:write')) throw new ApiError(403, "Forbidden: missing capability 'dns:write'");
     const body = c.req.valid('json');
-    let changes = planBulkReplace(principal, body);
+    let changes = await planBulkReplace(principal, body);
     if (body.selection) {
       const picked = new Set(body.selection.map((s) => `${s.zoneId}|${s.recordId}`));
       changes = changes.filter((ch) => picked.has(`${ch.cfZoneId}|${ch.recordId}`));

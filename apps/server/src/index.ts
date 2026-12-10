@@ -4,6 +4,7 @@ import { initDatabase } from './db';
 import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
 import { startAnalyticsArchiver } from './services/analytics';
+import { startDnsIndexer } from './services/dns-index';
 import { startDriftScheduler } from './services/drift';
 
 initDatabase();
@@ -33,12 +34,16 @@ startAnalyticsArchiver();
 // Scheduled drift checks for enabled monitors (server entrypoint only, never in createApp()/tests).
 const stopDrift = startDriftScheduler();
 
+// Keep every zone's DNS records in the local search index, not only zones whose DNS tab was opened.
+const stopDnsIndexer = startDnsIndexer();
+
 let shuttingDown = false;
 function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[flarehub] ${signal} received, shutting down`);
   stopDrift();
+  stopDnsIndexer();
   clearInterval(sweep);
   // Let in-flight requests finish, but never hang on long-lived streams (MCP, keep-alive).
   setTimeout(() => process.exit(0), 10_000).unref?.();
