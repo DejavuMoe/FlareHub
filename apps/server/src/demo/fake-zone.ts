@@ -1,0 +1,662 @@
+import { ZONE_SETTINGS, findZoneSetting, planAllows, zoneSettingValueError, type ZoneSettingDef } from '@flarehub/shared';
+import { accountById, zoneById, type DemoAccount, type DemoPlan, type DemoZone } from './data';
+import { registerAnalyticsRoutes } from './fake-analytics';
+import { onZoneDeleted, registerCoreRoutes } from './fake-core';
+import { registerDnsRoutes } from './fake-dns';
+import { registerRulesetRoutes } from './fake-rulesets';
+import { fail, notFound, page, route, upstreamFailure } from './router';
+import { clone, daysAgo, hex, hoursAgo, minutesAgo, newId, nowIso, randInt } from './util';
+
+/**
+ * Zone-scoped configuration of the fake Cloudflare API: zone settings (one value for every
+ * entry of the shared catalogue, plan-aware and writable), the standalone toggles FlareHub
+ * manages (Bot Management, Universal SSL, Tiered Cache, leaked-credential checks), IP access
+ * rules, account rule lists and cache purge. DNS, rulesets and analytics live in their own
+ * modules and are registered from here.
+ */
+
+// ---------------------------------------------------------------------------------------
+// Zone settings
+// ---------------------------------------------------------------------------------------
+
+interface SettingState {
+  value: unknown;
+  modified_on: string | null;
+  /** development_mode only: epoch ms at which it turns itself off again. */
+  expiresAt?: number;
+}
+
+const DEVELOPMENT_MODE_MS = 3 * 60 * 60 * 1000;
+
+const hsts = (enabled: boolean, maxAge = 15552000, includeSubdomains = true, preload = false) => ({
+  strict_transport_security: { enabled, max_age: enabled ? maxAge : 0, include_subdomains: enabled && includeSubdomains, preload: enabled && preload, nosniff: enabled },
+});
+
+/** Cloudflare's defaults for a freshly added zone, where they differ from "first option / off". */
+const DEFAULTS: Record<string, unknown> = {
+  ssl: 'full',
+  ssl_automatic_mode: 'auto',
+  always_use_https: 'on',
+  automatic_https_rewrites: 'on',
+  min_tls_version: '1.2',
+  tls_1_3: 'on',
+  opportunistic_encryption: 'on',
+  security_header: hsts(false),
+  ciphers: [],
+  security_level: 'medium',
+  challenge_ttl: 1800,
+  browser_check: 'on',
+  privacy_pass: 'on',
+  brotli: 'on',
+  speed_brain: 'on',
+  polish: 'off',
+  h2_prioritization: 'off',
+  image_resizing: 'off',
+  transformations: 'off',
+  transformations_allowed_origins: '',
+  automatic_platform_optimization: { enabled: false, cf: false, wordpress: false, wp_plugin: false, hostnames: [], cache_by_device_type: false },
+  cache_level: 'aggressive',
+  browser_cache_ttl: 14400,
+  edge_cache_ttl: 7200,
+  http2: 'on',
+  http3: 'on',
+  ipv6: 'on',
+  websockets: 'on',
+  ip_geolocation: 'on',
+  pseudo_ipv4: 'off',
+  opportunistic_onion: 'on',
+  cname_flattening: 'flatten_at_root',
+  nel: { enabled: false },
+  max_upload: 100,
+  origin_max_http_version: '2',
+  origin_h2_max_streams: 100,
+  proxy_read_timeout: 100,
+  aegis: { enabled: false, pool_id: '' },
+  email_obfuscation: 'on',
+  server_side_exclude: 'on',
+  replace_insecure_js: 'on',
+  webmcp_mcp_url: '',
+  webmcp_packs: '',
+};
+
+const PLAN_DEFAULTS: Record<DemoPlan, Record<string, unknown>> = {
+  free: {},
+  pro: { waf: 'on', webp: 'on' },
+  business: { waf: 'on', webp: 'on', max_upload: 200, polish: 'lossless' },
+  enterprise: { waf: 'on', webp: 'on', max_upload: 500, polish: 'lossless', true_client_ip_header: 'on', prefetch_preload: 'on' },
+};
+
+/** Per-zone deviations so every zone looks configured by a different team. */
+const ZONE_OVERRIDES: Record<string, Record<string, unknown>> = {
+  'northwind.example': {
+    ssl: 'strict',
+    ssl_automatic_mode: 'custom',
+    security_header: hsts(true, 31536000, true, true),
+    tls_client_auth: 'on',
+    ciphers: ['ECDHE-ECDSA-AES128-GCM-SHA256', 'ECDHE-ECDSA-CHACHA20-POLY1305', 'ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-RSA-CHACHA20-POLY1305', 'ECDHE-ECDSA-AES256-GCM-SHA384', 'ECDHE-RSA-AES256-GCM-SHA384'],
+    security_level: 'high',
+    early_hints: 'on',
+    '0rtt': 'on',
+    image_resizing: 'on',
+    transformations: 'on',
+    transformations_allowed_origins: 'https://assets.northwind-cdn.example',
+    nel: { enabled: true },
+    edge_cache_ttl: 14400,
+    proxy_read_timeout: 300,
+    sort_query_string_for_cache: 'on',
+    origin_error_page_pass_thru: 'on',
+    always_online: 'on',
+  },
+  'northwind-shop.example': {
+    ssl: 'strict',
+    ssl_automatic_mode: 'custom',
+    security_header: hsts(true),
+    security_level: 'high',
+    challenge_ttl: 900,
+    polish: 'lossy',
+    mirage: 'on',
+    early_hints: 'on',
+    always_online: 'on',
+    hotlink_protection: 'on',
+    ciphers: ['ECDHE-ECDSA-AES128-GCM-SHA256', 'ECDHE-RSA-AES128-GCM-SHA256'],
+  },
+  'northwind-cdn.example': {
+    ssl: 'full',
+    browser_cache_ttl: 31536000,
+    polish: 'lossless',
+    avif: 'on',
+    hotlink_protection: 'on',
+    early_hints: 'on',
+    '0rtt': 'on',
+    email_obfuscation: 'off',
+    rocket_loader: 'off',
+  },
+  'northwind-docs.example': { ssl: 'strict', rocket_loader: 'on', early_hints: 'on', fonts: 'on', browser_cache_ttl: 86400, content_converter: 'on', search_for_agents: 'on' },
+  // The labs zone is deliberately sloppy: blueprints have something to fix here.
+  'northwind-labs.example': {
+    ssl: 'flexible',
+    always_use_https: 'off',
+    automatic_https_rewrites: 'off',
+    min_tls_version: '1.0',
+    tls_1_3: 'off',
+    security_level: 'low',
+    browser_check: 'off',
+    brotli: 'off',
+    http3: 'off',
+    development_mode: 'on',
+    cache_level: 'basic',
+    browser_cache_ttl: 0,
+    email_obfuscation: 'off',
+  },
+  'northwind-status.example': { ssl: 'full', always_online: 'on', browser_cache_ttl: 300 },
+  'northwind-launch.example': {},
+  'aurora-studio.example': { ssl: 'strict', security_header: hsts(true, 15552000, false), polish: 'lossy', mirage: 'on', rocket_loader: 'on', early_hints: 'on', redirects_for_ai_training: 'on' },
+  'aurora-press.example': { ssl: 'full', rocket_loader: 'on', browser_cache_ttl: 7200, security_level: 'low', min_tls_version: '1.1' },
+  'kitelabs.example': { ssl: 'strict', security_header: hsts(true, 31536000), websockets: 'on', '0rtt': 'on', security_level: 'high', pseudo_ipv4: 'add_header' },
+  'kite-sandbox.example': { ssl: 'flexible', always_use_https: 'off', min_tls_version: '1.0', development_mode: 'off', security_level: 'essentially_off' },
+};
+
+function defaultFor(def: ZoneSettingDef): unknown {
+  if (def.id in DEFAULTS) return clone(DEFAULTS[def.id]);
+  switch (def.value.kind) {
+    case 'toggle':
+      return 'off';
+    case 'enum':
+      return def.value.options.includes('off') ? 'off' : def.value.options[0];
+    case 'integer':
+      return def.value.min;
+    case 'string':
+      return '';
+    case 'json':
+      return clone(def.value.example);
+  }
+}
+
+/** Settings Cloudflare exposes that are not part of the shared catalogue but are read by FlareHub. */
+const EXTRA_SETTINGS: Record<string, { minPlan: DemoPlan; initial: (zone: DemoZone) => unknown }> = {
+  ech: { minPlan: 'free', initial: (zone) => (zone.plan === 'free' ? 'on' : 'off') },
+};
+
+const settingsStore = new Map<string, Map<string, SettingState>>();
+
+function settingsOf(zone: DemoZone): Map<string, SettingState> {
+  let settings = settingsStore.get(zone.id);
+  if (!settings) {
+    settings = new Map();
+    const overrides = { ...PLAN_DEFAULTS[zone.plan], ...(ZONE_OVERRIDES[zone.name] ?? {}) };
+    for (const def of ZONE_SETTINGS) {
+      const overridden = def.id in overrides && planAllows(zone.plan, def.minPlan);
+      settings.set(def.id, {
+        value: overridden ? clone(overrides[def.id]) : defaultFor(def),
+        modified_on: overridden ? daysAgo(randInt(`setting-mod:${zone.id}:${def.id}`, 1, 400)) : null,
+      });
+    }
+    for (const [id, extra] of Object.entries(EXTRA_SETTINGS)) {
+      settings.set(id, { value: extra.initial(zone), modified_on: null });
+    }
+    const dev = settings.get('development_mode');
+    if (dev?.value === 'on') dev.expiresAt = Date.now() + DEVELOPMENT_MODE_MS - 47 * 60 * 1000;
+    settingsStore.set(zone.id, settings);
+  }
+  return settings;
+}
+
+function minPlanOf(id: string): DemoPlan {
+  return findZoneSetting(id)?.minPlan ?? EXTRA_SETTINGS[id]?.minPlan ?? 'free';
+}
+
+function settingObject(zone: DemoZone, id: string, state: SettingState): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    id,
+    value: clone(state.value),
+    editable: planAllows(zone.plan, minPlanOf(id)),
+    modified_on: state.modified_on,
+  };
+  if (id === 'development_mode') {
+    // Development mode switches itself off after three hours.
+    if (state.value === 'on' && state.expiresAt !== undefined && state.expiresAt <= Date.now()) {
+      state.value = 'off';
+      out.value = 'off';
+    }
+    out.time_remaining = state.value === 'on' && state.expiresAt ? Math.max(0, Math.round((state.expiresAt - Date.now()) / 1000)) : 0;
+  }
+  return out;
+}
+
+function writeSetting(zone: DemoZone, id: string, value: unknown): SettingState {
+  const state = settingsOf(zone).get(id);
+  if (!state) fail(404, 1001, `Unknown zone setting '${id}'`);
+  state.value = clone(value);
+  state.modified_on = nowIso();
+  if (id === 'development_mode') state.expiresAt = value === 'on' ? Date.now() + DEVELOPMENT_MODE_MS : undefined;
+  return state;
+}
+
+/**
+ * Changes a zone setting directly in the fake (as if someone edited it in the Cloudflare
+ * dashboard), bypassing FlareHub. Used by the seed to produce configuration drift.
+ */
+export function setZoneSettingDirect(zoneId: string, settingId: string, value: unknown): void {
+  const zone = zoneById(zoneId);
+  if (!zone) throw new Error(`Unknown demo zone ${zoneId}`);
+  writeSetting(zone, settingId, value);
+}
+
+/** Current value of a zone setting inside the fake (undefined for unknown ids). */
+export function getZoneSettingDirect(zoneId: string, settingId: string): unknown {
+  const zone = zoneById(zoneId);
+  return zone ? clone(settingsOf(zone).get(settingId)?.value) : undefined;
+}
+
+function registerSettingRoutes(): void {
+  route('GET', '/zones/:zoneId/settings', (req) => {
+    if (req.zone.flaky) upstreamFailure();
+    return [...settingsOf(req.zone)].map(([id, state]) => settingObject(req.zone, id, state));
+  });
+
+  route('GET', '/zones/:zoneId/settings/:settingId', (req) => {
+    if (req.zone.flaky) upstreamFailure();
+    const id = req.params.settingId ?? '';
+    const state = settingsOf(req.zone).get(id);
+    if (!state) fail(404, 1001, `Unknown zone setting '${id}'`);
+    return settingObject(req.zone, id, state);
+  });
+
+  route('PATCH', '/zones/:zoneId/settings/:settingId', (req) => {
+    const zone = req.zone;
+    const id = req.params.settingId ?? '';
+    if (!settingsOf(zone).has(id)) fail(404, 1001, `Unknown zone setting '${id}'`);
+    if (!req.body || typeof req.body !== 'object' || !('value' in req.body)) fail(400, 1004, "Request body must contain a 'value'");
+    if (!planAllows(zone.plan, minPlanOf(id))) {
+      fail(403, 1015, `Not allowed to edit setting '${id}' on the ${zone.plan} plan; upgrade the zone to change it`);
+    }
+    const def = findZoneSetting(id);
+    const problem = def ? zoneSettingValueError(def, req.body.value) : null;
+    if (problem) fail(400, 1007, `Invalid value for zone setting ${id}: ${problem}`);
+    if (!def && !['on', 'off'].includes(req.body.value)) fail(400, 1007, `Invalid value for zone setting ${id}`);
+    return settingObject(zone, id, writeSetting(zone, id, req.body.value));
+  });
+
+  // The batch edit is retired upstream (FlareHub never calls it); answer like Cloudflare does.
+  route('PATCH', '/zones/:zoneId/settings', () => fail(410, 1000, 'This endpoint is retired; edit each setting through /settings/{setting_id}'));
+}
+
+// ---------------------------------------------------------------------------------------
+// Standalone toggles: Bot Management, Universal SSL, Tiered Cache, leaked credentials
+// ---------------------------------------------------------------------------------------
+
+interface ZoneExtras {
+  bot: Record<string, unknown>;
+  universalSsl: { enabled: boolean; certificate_authority: string };
+  tieredCache: { value: 'on' | 'off'; modified_on: string | null };
+  smartTieredCache: { value: 'on' | 'off'; modified_on: string | null };
+  leakedCredentialChecks: { enabled: boolean };
+  accessRules: Array<Record<string, unknown>>;
+}
+
+const extrasStore = new Map<string, ZoneExtras>();
+
+function accessRule(zone: DemoZone, seed: string, mode: string, target: string, value: string, notes: string, ageDays: number): Record<string, unknown> {
+  return {
+    id: hex(`access-rule:${zone.id}:${seed}`),
+    paused: false,
+    mode,
+    allowed_modes: ['whitelist', 'block', 'challenge', 'js_challenge', 'managed_challenge'],
+    notes,
+    configuration: { target, value },
+    scope: { id: zone.id, name: zone.name, type: 'zone' },
+    created_on: daysAgo(ageDays),
+    modified_on: daysAgo(Math.max(ageDays - 3, 0)),
+  };
+}
+
+const ACCESS_RULE_SEEDS: Record<string, Array<[mode: string, target: string, value: string, notes: string, ageDays: number]>> = {
+  'northwind.example': [
+    ['whitelist', 'ip', '203.0.113.7', 'FlareHub server egress address', 210],
+    ['whitelist', 'ip_range', '198.51.100.0/24', 'Office network (Rotterdam)', 400],
+    ['block', 'ip', '192.0.2.66', 'Credential stuffing source, ticket SEC-1042', 12],
+    ['block', 'ip6', '2001:db8:bad::1', 'Scraper', 31],
+    ['managed_challenge', 'asn', 'AS64496', 'Hosting provider with repeated abuse', 75],
+    ['challenge', 'country', 'T1', 'Challenge Tor exit nodes', 320],
+    ['js_challenge', 'ip_range', '192.0.2.0/24', 'Noisy monitoring vendor: challenge instead of blocking so that their dashboards keep working while we negotiate a lower probe frequency', 5],
+  ],
+  'northwind-shop.example': [
+    ['whitelist', 'ip', '203.0.113.7', 'FlareHub server egress address', 190],
+    ['block', 'asn', 'AS64511', 'Carding bots', 44],
+    ['managed_challenge', 'country', 'XX', 'Unknown country code traffic', 90],
+  ],
+  'aurora-studio.example': [
+    ['whitelist', 'ip', '198.51.100.90', 'Studio office', 300],
+    ['block', 'ip', '192.0.2.99', 'Image scraper', 20],
+  ],
+  'kitelabs.example': [['whitelist', 'ip_range', '203.0.113.0/24', 'Field gateways', 150]],
+};
+
+function extrasOf(zone: DemoZone): ZoneExtras {
+  let extras = extrasStore.get(zone.id);
+  if (!extras) {
+    const paid = zone.plan !== 'free';
+    const enterprise = zone.plan === 'enterprise';
+    const sloppy = zone.name === 'northwind-labs.example' || zone.name === 'kite-sandbox.example';
+    extras = {
+      bot: {
+        enable_js: !sloppy,
+        fight_mode: !paid && !sloppy,
+        ai_bots_protection: sloppy ? 'disabled' : 'block',
+        crawler_protection: paid ? 'enabled' : 'disabled',
+        is_robots_txt_managed: zone.name.startsWith('northwind-docs') || zone.name.startsWith('aurora-press'),
+        using_latest_model: true,
+        ...(paid
+          ? {
+              sbfm_definitely_automated: zone.name === 'northwind-shop.example' ? 'block' : 'managed_challenge',
+              sbfm_likely_automated: 'managed_challenge',
+              sbfm_verified_bots: 'allow',
+              sbfm_static_resource_protection: false,
+              optimize_wordpress: false,
+            }
+          : {}),
+        ...(enterprise ? { suppress_session_score: false, auto_update_model: true } : {}),
+      },
+      universalSsl: { enabled: true, certificate_authority: 'lets_encrypt' },
+      tieredCache: { value: paid && !sloppy ? 'on' : 'off', modified_on: paid ? daysAgo(randInt(`tiered:${zone.id}`, 20, 300)) : null },
+      smartTieredCache: { value: zone.plan === 'enterprise' || zone.plan === 'business' ? 'on' : 'off', modified_on: null },
+      leakedCredentialChecks: { enabled: ['northwind.example', 'northwind-shop.example', 'flaky.example'].includes(zone.name) },
+      accessRules: (ACCESS_RULE_SEEDS[zone.name] ?? []).map(([mode, target, value, notes, age], i) => accessRule(zone, String(i), mode, target, value, notes, age)),
+    };
+    extrasStore.set(zone.id, extras);
+  }
+  return extras;
+}
+
+function registerToggleRoutes(): void {
+  route('GET', '/zones/:zoneId/bot_management', (req) => clone(extrasOf(req.zone).bot));
+  route(['PUT', 'PATCH'], '/zones/:zoneId/bot_management', (req) => {
+    const bot = extrasOf(req.zone).bot;
+    for (const [key, value] of Object.entries((req.body ?? {}) as Record<string, unknown>)) {
+      // Super Bot Fight Mode knobs do not exist on Free zones.
+      if (key.startsWith('sbfm_') && req.zone.plan === 'free') fail(403, 10403, `'${key}' requires a paid plan`);
+      bot[key] = value;
+    }
+    return clone(bot);
+  });
+
+  route('GET', '/zones/:zoneId/ssl/universal/settings', (req) => clone(extrasOf(req.zone).universalSsl));
+  route('PATCH', '/zones/:zoneId/ssl/universal/settings', (req) => {
+    const state = extrasOf(req.zone).universalSsl;
+    if (typeof req.body?.enabled === 'boolean') state.enabled = req.body.enabled;
+    return clone(state);
+  });
+
+  const cacheToggle = (path: string, id: string, pick: (extras: ZoneExtras) => { value: 'on' | 'off'; modified_on: string | null }) => {
+    route('GET', path, (req) => ({ id, editable: true, ...pick(extrasOf(req.zone)) }));
+    route('PATCH', path, (req) => {
+      const state = pick(extrasOf(req.zone));
+      if (req.body?.value !== 'on' && req.body?.value !== 'off') fail(400, 1007, `Invalid value for ${id}`);
+      state.value = req.body.value;
+      state.modified_on = nowIso();
+      return { id, editable: true, ...state };
+    });
+    route('DELETE', path, (req) => {
+      const state = pick(extrasOf(req.zone));
+      state.value = 'off';
+      state.modified_on = nowIso();
+      return { id, editable: true, ...state };
+    });
+  };
+  cacheToggle('/zones/:zoneId/argo/tiered_caching', 'tiered_caching', (e) => e.tieredCache);
+  cacheToggle('/zones/:zoneId/cache/tiered_cache_smart_topology_enable', 'tiered_cache_smart_topology_enable', (e) => e.smartTieredCache);
+
+  route('GET', '/zones/:zoneId/leaked-credential-checks', (req) => clone(extrasOf(req.zone).leakedCredentialChecks));
+  route('POST', '/zones/:zoneId/leaked-credential-checks', (req) => {
+    const state = extrasOf(req.zone).leakedCredentialChecks;
+    if (typeof req.body?.enabled === 'boolean') state.enabled = req.body.enabled;
+    return clone(state);
+  });
+
+  route('POST', '/zones/:zoneId/purge_cache', (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const modes = ['purge_everything', 'files', 'tags', 'hosts', 'prefixes'].filter((k) => body[k] !== undefined);
+    if (modes.length !== 1) fail(400, 1012, 'Request must contain one of "purge_everything", "files", "tags", "hosts" or "prefixes"');
+    return { id: req.zone.id };
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+// IP access rules and account-level rule lists
+// ---------------------------------------------------------------------------------------
+
+function registerFirewallRoutes(): void {
+  const base = '/zones/:zoneId/firewall/access_rules/rules';
+  route('GET', base, (req) => page(clone(extrasOf(req.zone).accessRules), req.query));
+  route('POST', base, (req) => {
+    const zone = req.zone;
+    const rules = extrasOf(zone).accessRules;
+    const target = String(req.body?.configuration?.target ?? '');
+    const value = String(req.body?.configuration?.value ?? '');
+    const mode = String(req.body?.mode ?? '');
+    if (!target || !value || !mode) fail(400, 10009, 'firewallaccessrules.api.validation_error: mode and configuration are required');
+    if (rules.some((r) => (r.configuration as { target: string; value: string }).target === target && (r.configuration as { value: string }).value === value)) {
+      fail(400, 10009, 'firewallaccessrules.api.duplicate_of_existing');
+    }
+    const rule = {
+      ...accessRule(zone, newId('access-rule'), mode, target, value, typeof req.body?.notes === 'string' ? req.body.notes : '', 0),
+      created_on: nowIso(),
+      modified_on: nowIso(),
+    };
+    rules.unshift(rule);
+    return clone(rule);
+  });
+  route('PATCH', `${base}/:ruleId`, (req) => {
+    const rule = extrasOf(req.zone).accessRules.find((r) => r.id === req.params.ruleId);
+    if (!rule) notFound('Access rule');
+    if (typeof req.body?.mode === 'string') rule.mode = req.body.mode;
+    if (typeof req.body?.notes === 'string') rule.notes = req.body.notes;
+    rule.modified_on = nowIso();
+    return clone(rule);
+  });
+  route('DELETE', `${base}/:ruleId`, (req) => {
+    const rules = extrasOf(req.zone).accessRules;
+    const index = rules.findIndex((r) => r.id === req.params.ruleId);
+    if (index < 0) notFound('Access rule');
+    rules.splice(index, 1);
+    return { id: req.params.ruleId };
+  });
+
+  route('GET', '/accounts/:accountId/rules/lists', (req) => listsOf(req.account).map(({ items: _items, ...list }) => clone(list)));
+  route('GET', '/accounts/:accountId/rules/lists/:listId', (req) => {
+    const list = listsOf(req.account).find((l) => l.id === req.params.listId);
+    if (!list) notFound('List');
+    const { items: _items, ...rest } = list;
+    return clone(rest);
+  });
+  route('GET', '/accounts/:accountId/rules/lists/:listId/items', (req) => {
+    const list = listsOf(req.account).find((l) => l.id === req.params.listId);
+    if (!list) notFound('List');
+    return clone(list.items);
+  });
+}
+
+interface RuleList {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'ip' | 'redirect' | 'hostname' | 'asn';
+  num_items: number;
+  num_referencing_filters: number;
+  created_on: string;
+  modified_on: string;
+  items: Array<Record<string, unknown>>;
+}
+
+const listsStore = new Map<string, RuleList[]>();
+
+function ruleList(account: DemoAccount, name: string, kind: RuleList['kind'], description: string, items: Array<Record<string, unknown>>, references: number, ageDays: number): RuleList {
+  const id = hex(`list:${account.key}:${name}`);
+  return {
+    id,
+    name,
+    description,
+    kind,
+    num_items: items.length,
+    num_referencing_filters: references,
+    created_on: daysAgo(ageDays),
+    modified_on: daysAgo(Math.min(ageDays, 6)),
+    items: items.map((item, i) => ({ id: hex(`list-item:${id}:${i}`), created_on: daysAgo(ageDays), modified_on: daysAgo(Math.min(ageDays, 6)), ...item })),
+  };
+}
+
+function listsOf(account: DemoAccount): RuleList[] {
+  let lists = listsStore.get(account.id);
+  if (!lists) {
+    const redirect = (source: string, target: string, status = 301) => ({
+      redirect: { source_url: source, target_url: target, status_code: status, preserve_query_string: true, include_subdomains: false, subpath_matching: true, preserve_path_suffix: true },
+    });
+    if (account.key === 'northwind') {
+      lists = [
+        ruleList(account, 'legacy_product_redirects', 'redirect', 'Bulk redirects from the 2019 catalogue URLs to the new storefront', [
+          redirect('northwind.example/catalog/2019', 'https://northwind-shop.example/collections/archive'),
+          redirect('northwind.example/products/teas', 'https://northwind-shop.example/collections/tea'),
+          redirect('northwind.example/products/spices', 'https://northwind-shop.example/collections/spices'),
+          redirect('northwind.example/wholesale', 'https://northwind-shop.example/b2b', 302),
+          redirect('northwind-docs.example/v1', 'https://docs.northwind.example/legacy'),
+        ], 1, 380),
+        ruleList(account, 'campaign_vanity_urls', 'redirect', 'Short links printed on packaging', [
+          redirect('northwind.example/go/spring', 'https://northwind-shop.example/campaigns/spring-harvest?utm_source=packaging', 302),
+          redirect('northwind.example/go/recipes', 'https://docs.northwind.example/recipes', 302),
+        ], 1, 41),
+        ruleList(account, 'office_networks', 'ip', 'Offices and VPN egress ranges allowed to reach admin paths', [
+          { ip: '198.51.100.0/24', comment: 'Rotterdam office' },
+          { ip: '203.0.113.64/27', comment: 'Singapore office' },
+          { ip: '2001:db8:100::/48', comment: 'Corporate IPv6' },
+          { ip: '192.0.2.80', comment: 'VPN concentrator' },
+        ], 3, 500),
+        ruleList(account, 'blocked_scrapers', 'ip', 'Addresses collected by the abuse rotation', [
+          { ip: '192.0.2.66' },
+          { ip: '192.0.2.99' },
+          { ip: '203.0.113.201', comment: 'Price scraper' },
+        ], 2, 60),
+        ruleList(account, 'partner_asns', 'asn', 'Logistics partners allowed to call the tracking API', [{ asn: 64496, comment: 'Parcel carrier' }, { asn: 64511, comment: 'Freight forwarder' }], 1, 120),
+      ];
+    } else if (account.key === 'aurora') {
+      lists = [
+        ruleList(account, 'old_portfolio_urls', 'redirect', 'Redirects from the previous site structure', [
+          redirect('aurora-studio.example/projects', 'https://aurora-studio.example/work'),
+          redirect('aurora-studio.example/about-us', 'https://aurora-studio.example/studio'),
+        ], 1, 200),
+        ruleList(account, 'studio_ips', 'ip', 'Studio and render farm addresses', [{ ip: '198.51.100.90' }, { ip: '192.0.2.160/31' }], 1, 300),
+      ];
+    } else {
+      lists = [];
+    }
+    listsStore.set(account.id, lists);
+  }
+  return lists;
+}
+
+// ---------------------------------------------------------------------------------------
+// Read-only extras for the OpenAPI explorer / MCP raw calls
+// ---------------------------------------------------------------------------------------
+
+function registerExplorerRoutes(): void {
+  route('GET', '/zones/:zoneId/ssl/certificate_packs', (req) => {
+    const zone = req.zone;
+    const universal = extrasOf(zone).universalSsl.enabled;
+    const packs = universal
+      ? [
+          {
+            id: hex(`cert-pack:${zone.id}`),
+            type: 'universal',
+            hosts: [zone.name, `*.${zone.name}`],
+            status: zone.status === 'active' ? 'active' : 'pending_validation',
+            validation_method: 'txt',
+            validity_days: 90,
+            certificate_authority: 'lets_encrypt',
+            primary_certificate: hex(`cert:${zone.id}`),
+            certificates: [
+              {
+                id: hex(`cert:${zone.id}`),
+                hosts: [zone.name, `*.${zone.name}`],
+                issuer: 'Demo Issuing CA E5',
+                signature: 'ECDSAWithSHA384',
+                status: zone.status === 'active' ? 'active' : 'pending_validation',
+                bundle_method: 'ubiquitous',
+                zone_id: zone.id,
+                uploaded_on: daysAgo(34),
+                modified_on: daysAgo(34),
+                expires_on: new Date(Date.now() + 56 * 86_400_000).toISOString(),
+                priority: null,
+              },
+            ],
+            created_on: daysAgo(34),
+          },
+        ]
+      : [];
+    return page(packs, req.query);
+  });
+  route('GET', '/zones/:zoneId/ssl/verification', (req) => [
+    { hostname: req.zone.name, certificate_status: req.zone.status === 'active' ? 'active' : 'pending_validation', validation_method: 'txt', signature: 'ECDSAWithSHA256', brand_check: false },
+  ]);
+  // Products the demo zones do not use: valid, empty collections.
+  for (const path of ['custom_hostnames', 'pagerules', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'origin_tls_client_auth', 'custom_certificates', 'logpush/jobs', 'snippets']) {
+    route('GET', `/zones/:zoneId/${path}`, (req) => page([], req.query));
+  }
+  route('GET', '/zones/:zoneId/subscription', (req) => ({
+    id: hex(`subscription:${req.zone.id}`),
+    state: 'Paid',
+    price: { free: 0, pro: 25, business: 250, enterprise: 0 }[req.zone.plan],
+    currency: 'USD',
+    frequency: 'monthly',
+    rate_plan: { id: req.zone.plan, public_name: `${req.zone.plan[0]?.toUpperCase()}${req.zone.plan.slice(1)} Plan`, currency: 'USD', scope: 'zone', externally_managed: req.zone.plan === 'enterprise' },
+    current_period_start: daysAgo(12),
+    current_period_end: new Date(Date.now() + 18 * 86_400_000).toISOString(),
+  }));
+  route('GET', '/zones/:zoneId/hold', () => ({ hold: false, include_subdomains: false, hold_after: null }));
+  route('GET', '/zones/:zoneId/activation_check', (req) => ({ id: req.zone.id }));
+  route('GET', '/zones/:zoneId/available_plans', (req) =>
+    (['free', 'pro', 'business', 'enterprise'] as const).map((plan) => ({
+      id: hex(`plan:${plan}`),
+      name: `${plan[0]?.toUpperCase()}${plan.slice(1)} Website`,
+      legacy_id: plan,
+      price: { free: 0, pro: 25, business: 250, enterprise: 0 }[plan],
+      currency: 'USD',
+      frequency: 'monthly',
+      is_subscribed: plan === req.zone.plan,
+      can_subscribe: plan !== 'enterprise',
+    }))
+  );
+  route('GET', '/accounts/:accountId/members', (req) => {
+    const account = accountById(req.account.id);
+    const domain = account?.zones[0]?.name ?? 'demo.example';
+    const members = ['riley', 'morgan', 'sam'].map((name, i) => ({
+      id: hex(`member:${req.account.key}:${name}`),
+      status: 'accepted',
+      user: { id: hex(`member-user:${req.account.key}:${name}`), email: `${name}@${domain}`, first_name: null, last_name: null, two_factor_authentication_enabled: i !== 2 },
+      roles: [{ id: hex(`role:${i === 0 ? 'super' : 'admin'}`), name: i === 0 ? 'Super Administrator - All Privileges' : 'Administrator', description: '' }],
+    }));
+    return page(members, req.query);
+  });
+  route('GET', '/accounts/:accountId/audit_logs', (req) =>
+    page(
+      [
+        { id: hex(`cf-audit:${req.account.key}:1`), when: hoursAgo(5), action: { type: 'token_roll', result: true }, actor: { email: `riley@${req.account.zones[0]?.name ?? 'demo.example'}`, ip: '198.51.100.77', type: 'user' }, resource: { type: 'api_token' } },
+        { id: hex(`cf-audit:${req.account.key}:2`), when: minutesAgo(42), action: { type: 'login', result: true }, actor: { email: `riley@${req.account.zones[0]?.name ?? 'demo.example'}`, ip: '198.51.100.77', type: 'user' }, resource: { type: 'account' } },
+      ],
+      req.query
+    )
+  );
+}
+
+export function registerZoneRoutes(): void {
+  registerCoreRoutes();
+  registerDnsRoutes();
+  registerSettingRoutes();
+  registerToggleRoutes();
+  registerFirewallRoutes();
+  registerRulesetRoutes();
+  registerAnalyticsRoutes();
+  registerExplorerRoutes();
+  onZoneDeleted((zone) => {
+    settingsStore.delete(zone.id);
+    extrasStore.delete(zone.id);
+  });
+}

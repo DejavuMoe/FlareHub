@@ -100,4 +100,15 @@ mise install && pnpm install && pnpm dev
 
 前端默认 `http://localhost:5173`，Vite 将 `/api` 和 `/mcp` 代理到 Bun 服务的 `http://localhost:3456`。如需在 Vite 页面调试 Passkey，启动前将 `FLAREHUB_ORIGIN` 设为 `http://localhost:5173`。
 
+### 演示模式（不连接 Cloudflare）
+
+没有 Cloudflare 账号也能把整个面板跑起来。演示模式启动一个内存数据库，并用内置的假 Cloudflare API 接管全部上游请求（进程内禁止任何对外请求），所有写操作都真实生效，重启后恢复初始数据：
+
+```sh
+FLAREHUB_DEMO_ORIGIN=http://localhost:5173 pnpm --filter @flarehub/server demo   # 监听 127.0.0.1:3466
+FLAREHUB_API=http://127.0.0.1:3466 pnpm --filter @flarehub/web dev
+```
+
+用 `riley@northwind.example` / `flarehub-demo-2026` 登录（Owner）。数据包含 3 个账户、12 个域名，以及 Workers、Pages、KV、D1、R2、隧道和电子邮件路由的示例资源；`Kite Labs` 账户用于查看空状态，`flaky.example` 用于查看上游报错时的界面。`bun src/demo/verify.ts` 会对运行中的演示服务逐个接口做自检。
+
 [部署指南](docs/DEPLOYMENT.md) · [变更日志](CHANGELOG.md) · [架构规范](docs/SPEC.md) · [Apache-2.0 License](LICENSE)

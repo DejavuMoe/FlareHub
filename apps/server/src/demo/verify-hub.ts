@@ -1,0 +1,294 @@
+import { EGRESS_IP, OWNER, SHARED_IPS } from './data';
+import { createVerifyContext, type VerifyContext } from './verify-lib';
+
+/** One JSON-RPC call against the MCP endpoint, like an external agent would make it. */
+async function mcp(ctx: VerifyContext, token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: any }> {
+  const res = await ctx.request(
+    'POST',
+    '/mcp',
+    { jsonrpc: '2.0', id: 1, method, params },
+    { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream', 'User-Agent': 'demo-verify/1.0' } }
+  );
+  return { status: res.status, body: res.body };
+}
+
+/**
+ * FlareHub-side area: session, assets, credentials, cross-zone DNS tools, blueprints and bulk
+ * jobs, drift monitors, audit log, MCP tokens and approvals, notifications, RBAC, rule
+ * templates, account lists and the OpenAPI explorer. Throwaway objects are removed again.
+ */
+export async function verifyHub(ctx: VerifyContext): Promise<void> {
+  // ---- Session, assets, credentials ---------------------------------------------------------------
+  const status = await ctx.get('/api/auth/status');
+  ctx.check(status && status.needsBootstrap !== true, 'the instance is bootstrapped', JSON.stringify(status).slice(0, 160));
+  await ctx.get('/api/auth/passkeys');
+  for (const q of ['northwind', 'shop', SHARED_IPS.lb, 'zzz-no-match']) await ctx.get(`/api/assets/search?q=${encodeURIComponent(q)}`);
+
+  const credentials: any[] = (await ctx.get('/api/credentials'))?.credentials ?? [];
+  ctx.check(credentials.filter((c) => c.status === 'active').length === 3, 'three active credentials', credentials.map((c) => `${c.name}:${c.status}`).join(', '));
+  ctx.check(credentials.some((c) => c.authType === 'global_key'), 'one credential is a Global API Key', credentials.map((c) => c.authType).join(','));
+  const egress = await ctx.get('/api/credentials/egress-ip');
+  ctx.check(egress?.ipv4 === EGRESS_IP.ipv4, 'the egress address comes from the documentation range', JSON.stringify(egress).slice(0, 120));
+  for (const credential of credentials.filter((c) => c.status === 'active')) {
+    const verified = await ctx.send('POST', `/api/credentials/${credential.id}/verify`);
+    ctx.check(verified?.verification?.valid === true, `${credential.name}: verification`, JSON.stringify(verified).slice(0, 160));
+    await ctx.send('POST', `/api/credentials/${credential.id}/sync`);
+  }
+  const first = credentials.find((c) => c.status === 'active');
+  if (first) {
+    await ctx.send('PATCH', `/api/credentials/${first.id}`, { name: `${first.name} (verify)` });
+    await ctx.send('PATCH', `/api/credentials/${first.id}`, { name: first.name });
+  }
+  ctx.check(((await ctx.get('/api/assets/zones'))?.zones ?? []).length === ctx.zones.length, 'a credential sync keeps the zone list');
+
+  // ---- Cross-zone DNS: reverse search and bulk replace (there and back) -----------------------------------
+  const shared = await ctx.get(`/api/dns/reverse-search?q=${SHARED_IPS.lb}`);
+  ctx.check((shared?.zones ?? []).length >= 3, 'the shared load balancer address spans several zones', `zones ${(shared?.zones ?? []).length}`);
+  await ctx.get(`/api/dns/reverse-search?q=${encodeURIComponent('cfargotunnel.com')}&mode=contains`);
+  const moved = '198.51.100.25';
+  const preview = await ctx.send('POST', '/api/dns/bulk-replace/preview', { find: SHARED_IPS.legacy, replace: moved, mode: 'exact' });
+  ctx.check(JSON.stringify(preview ?? {}).includes(SHARED_IPS.legacy), 'bulk replace preview lists the records', JSON.stringify(preview).slice(0, 200));
+  await ctx.send('POST', '/api/dns/bulk-replace/execute', { find: SHARED_IPS.legacy, replace: moved, mode: 'exact' });
+  const during = await ctx.get(`/api/dns/reverse-search?q=${moved}`);
+  ctx.check((during?.total ?? 0) > 0, 'bulk replace rewrites the records', JSON.stringify(during).slice(0, 160));
+  await ctx.send('POST', '/api/dns/bulk-replace/execute', { find: moved, replace: SHARED_IPS.legacy, mode: 'exact' });
+  const restored = await ctx.get(`/api/dns/reverse-search?q=${moved}`);
+  ctx.check((restored?.total ?? 0) === 0, 'the second bulk replace restores the fixture', JSON.stringify(restored).slice(0, 160));
+
+  // ---- Blueprints and bulk jobs -----------------------------------------------------------------------------
+  const blueprints: any[] = (await ctx.get('/api/blueprints'))?.blueprints ?? [];
+  ctx.check(blueprints.length === 3, 'three blueprints', blueprints.map((b) => b.name).join(', '));
+  await ctx.get('/api/blueprints/targets');
+  for (const blueprint of blueprints) await ctx.get(`/api/blueprints/${blueprint.id}`);
+  const baseline = blueprints.find((b) => b.name === 'Baseline security');
+  const zoneIds = [ctx.zone('northwind-cdn.example').cfZoneId, ctx.zone('kitelabs.example').cfZoneId];
+  if (baseline) {
+    const dryRun = await ctx.send('POST', `/api/blueprints/${baseline.id}/dry-run`, { zoneIds });
+    ctx.check(dryRun?.summary, 'blueprint dry run summarises the plan', JSON.stringify(dryRun).slice(0, 200));
+    // Applying the baseline to a zone that already has it changes nothing but runs a real job.
+    const applied = await ctx.send('POST', `/api/blueprints/${baseline.id}/apply`, { zoneIds: [zoneIds[0]] }, { expect: [200, 202] });
+    ctx.check(applied?.jobId, 'blueprint apply queues a job', JSON.stringify(applied).slice(0, 160));
+    if (applied?.jobId) {
+      let job: any = null;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        job = await ctx.get(`/api/bulk-jobs/${applied.jobId}`);
+        const state = job?.job?.status ?? job?.status;
+        if (state && !['queued', 'running'].includes(state)) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      const state = job?.job?.status ?? job?.status;
+      ctx.check(state && !['queued', 'running'].includes(state), 'the bulk job finishes', `status ${state}`);
+    }
+    const copy = await ctx.send(
+      'POST',
+      '/api/blueprints',
+      { name: 'Verify blueprint', description: 'throwaway', items: baseline.items.slice(0, 2).map((i: any) => ({ target: i.target, value: i.value })) },
+      { expect: [200, 201] }
+    );
+    const copyId = copy?.blueprint?.id;
+    if (copyId) {
+      await ctx.send('PUT', `/api/blueprints/${copyId}`, { name: 'Verify blueprint (edited)', description: 'throwaway', items: [{ target: 'setting:always_use_https', value: 'on' }] });
+      await ctx.send('POST', `/api/blueprints/${copyId}/dry-run`, { zoneIds });
+      await ctx.send('DELETE', `/api/blueprints/${copyId}`);
+    }
+    ctx.check(copyId, 'blueprint create returns an id', JSON.stringify(copy).slice(0, 160));
+  }
+
+  // ---- Drift monitors -------------------------------------------------------------------------------------------
+  const monitors: any[] = (await ctx.get('/api/drift/monitors'))?.monitors ?? [];
+  const states = monitors.map((m) => m.lastStatus ?? 'never').sort().join(',');
+  ctx.check(monitors.some((m) => m.lastStatus === 'clean') && monitors.some((m) => m.lastStatus === 'drifted'), 'one clean and one drifted monitor', states);
+  for (const monitor of monitors) {
+    const runs = (await ctx.get(`/api/drift/monitors/${monitor.id}/runs?limit=20`))?.runs ?? [];
+    if (monitor.lastStatus === 'drifted') ctx.check(runs.length >= 2, `${monitor.name}: drift history`, `runs ${runs.length}`);
+  }
+  if (baseline) {
+    const created = await ctx.send(
+      'POST',
+      '/api/drift/monitors',
+      { name: 'Verify monitor', blueprintId: baseline.id, cfZoneId: ctx.zone('northwind-cdn.example').cfZoneId, intervalMinutes: 1440 },
+      { expect: [200, 201] }
+    );
+    const monitorId = created?.monitor?.id;
+    if (monitorId) {
+      const run = await ctx.send('POST', `/api/drift/monitors/${monitorId}/check`);
+      ctx.check(run?.run?.status, 'a manual drift check records a run', JSON.stringify(run).slice(0, 160));
+      await ctx.send('PATCH', `/api/drift/monitors/${monitorId}`, { enabled: false, alertOnDrift: false, intervalMinutes: 720 });
+      await ctx.get(`/api/drift/monitors/${monitorId}/runs`);
+      await ctx.send('DELETE', `/api/drift/monitors/${monitorId}`);
+    }
+    ctx.check(monitorId, 'drift monitor create returns an id', JSON.stringify(created).slice(0, 160));
+  }
+
+  // ---- Audit log ---------------------------------------------------------------------------------------------------
+  // Earlier verification runs add pages of owner activity on top: read the whole last week.
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  const entries: any[] = [];
+  for (let pageNo = 1; pageNo <= 40; pageNo++) {
+    const audit = await ctx.get(`/api/audit?page=${pageNo}&pageSize=200`);
+    const batch: any[] = audit?.entries ?? [];
+    entries.push(...batch);
+    if (batch.length < 200 || batch[batch.length - 1].createdAt < weekAgo) break;
+  }
+  const actors = new Set(entries.filter((e) => e.createdAt >= weekAgo).map((e) => e.actorEmail ?? 'anonymous'));
+  ctx.check(actors.size >= 4, 'the last 7 days of audit come from several users', [...actors].join(', '));
+  ctx.check(((await ctx.get('/api/audit?status=denied'))?.total ?? 0) > 0, 'the audit log has denied entries');
+  ctx.check(((await ctx.get('/api/audit?status=error'))?.total ?? 0) > 0, 'the audit log has error entries');
+  await ctx.get('/api/audit?page=2&pageSize=25');
+  await ctx.get('/api/audit?action=dns&pageSize=25');
+  await ctx.get('/api/audit?action=zzz-no-match');
+
+  // ---- MCP tokens and approvals ---------------------------------------------------------------------------------------
+  const tokens: any[] = (await ctx.get('/api/mcp/tokens'))?.tokens ?? [];
+  ctx.check(tokens.filter((t) => !t.revokedAt).length >= 2, 'two MCP tokens', tokens.map((t) => t.name).join(', '));
+  const approvals: any[] = (await ctx.get('/api/approvals'))?.approvals ?? [];
+  const byStatus = (wanted: string) => approvals.filter((a) => a.status === wanted).length;
+  ctx.check(byStatus('pending') >= 1, 'pending approvals exist', approvals.map((a) => a.status).join(','));
+  ctx.check(byStatus('executed') >= 1 && byStatus('rejected') >= 1, 'decided approvals exist', approvals.map((a) => a.status).join(','));
+  await ctx.get('/api/approvals?status=pending');
+  for (const approval of approvals) await ctx.get(`/api/approvals/${approval.id}`);
+
+  const token = await ctx.send('POST', '/api/mcp/tokens', { name: 'Verify token', maxRiskLevel: 'L0' }, { expect: [200, 201] });
+  ctx.check(typeof token?.token === 'string' && token.token.startsWith('fhmcp_'), 'MCP token create returns the secret once', JSON.stringify(token).slice(0, 80));
+  if (token?.token) {
+    const tools = await mcp(ctx, token.token, 'tools/list', {});
+    ctx.check(tools.status === 200 && (tools.body?.result?.tools ?? []).length > 5, 'MCP lists its tools', `status ${tools.status} ${JSON.stringify(tools.body).slice(0, 160)}`);
+    const zones = await mcp(ctx, token.token, 'tools/call', { name: 'list_zones', arguments: {} });
+    ctx.check(zones.status === 200 && zones.body?.result && !zones.body.result.isError, 'an MCP read tool answers', `status ${zones.status} ${JSON.stringify(zones.body).slice(0, 200)}`);
+    // A read-only token cannot queue a write.
+    const write = await mcp(ctx, token.token, 'tools/call', {
+      name: 'upsert_dns_record',
+      arguments: { zone_id: ctx.zone('northwind-labs.example').cfZoneId, record: { type: 'TXT', name: 'verify-mcp', content: 'nope', ttl: 300 } },
+    });
+    const queued = write.body?.result?.structuredContent?.status === 'pending_approval';
+    ctx.check(!queued, 'a read-only MCP token cannot request a write', JSON.stringify(write.body).slice(0, 200));
+    await ctx.send('DELETE', `/api/mcp/tokens/${token.id}`);
+    const revoked = await mcp(ctx, token.token, 'tools/list', {});
+    ctx.check(revoked.status === 401 || revoked.status === 403, 'a revoked MCP token is refused', `status ${revoked.status}`);
+  }
+
+  // ---- Notifications ---------------------------------------------------------------------------------------------------------
+  const channels: any[] = (await ctx.get('/api/notifications/channels'))?.channels ?? [];
+  ctx.check(channels.length === 3 && channels.some((c) => !c.enabled), 'three channels, one disabled', channels.map((c) => `${c.name}:${c.enabled}`).join(', '));
+  await ctx.get('/api/notifications/im-bindings');
+  const inbox: any[] = (await ctx.get('/api/notifications/inbox?limit=100'))?.notifications ?? [];
+  ctx.check(inbox.some((n) => !n.readAt) && inbox.some((n) => n.readAt), 'the inbox has read and unread items', `${inbox.length} items, ${inbox.filter((n) => !n.readAt).length} unread`);
+  await ctx.get('/api/notifications/inbox?limit=5&offset=5');
+  const channel = await ctx.send(
+    'POST',
+    '/api/notifications/channels',
+    { name: 'Verify webhook', type: 'webhook', events: ['drift.detected'], config: { webhookUrl: 'https://hooks.northwind.example/flarehub/verify' } },
+    { expect: [200, 201] }
+  );
+  if (channel?.id) {
+    const before = (await ctx.request('GET', '/__demo/stats')).body?.deliveredWebhooks ?? 0;
+    await ctx.send('POST', `/api/notifications/channels/${channel.id}/test`);
+    const after = (await ctx.request('GET', '/__demo/stats')).body?.deliveredWebhooks ?? 0;
+    ctx.check(after === before + 1, 'a channel test is delivered to the local stub, not the network', `deliveries ${before} -> ${after}`);
+    await ctx.send('PATCH', `/api/notifications/channels/${channel.id}`, { enabled: false });
+    await ctx.send('DELETE', `/api/notifications/channels/${channel.id}`);
+  }
+  ctx.check(channel?.id, 'notification channel create returns an id', JSON.stringify(channel).slice(0, 160));
+
+  // ---- RBAC ----------------------------------------------------------------------------------------------------------------------
+  const users: any[] = (await ctx.get('/api/rbac/users'))?.users ?? [];
+  const roles: any[] = (await ctx.get('/api/rbac/roles'))?.roles ?? [];
+  ctx.check(users.length === 6 && users.filter((u) => u.status === 'disabled').length === 1, 'six users, one disabled', users.map((u) => `${u.email}:${u.status}`).join(', '));
+  ctx.check(users.some((u) => u.email === OWNER.email && u.isOwner), 'the owner account is listed');
+  ctx.check(roles.filter((r) => !r.isBuiltin).length === 1, 'one custom role', roles.map((r) => r.name).join(', '));
+  const scopes = new Set(users.flatMap((u) => (u.bindings ?? []).map((b: any) => b.scopeType)));
+  ctx.check(['global', 'account', 'zone'].every((s) => scopes.has(s)), 'role bindings cover global, account and zone scopes', [...scopes].join(','));
+  // Representative write: edit a role (create, edit, delete a throwaway one).
+  for (const stale of roles.filter((r) => /^Verify role/.test(r.name))) await ctx.request('DELETE', `/api/rbac/roles/${stale.id}`);
+  const role = await ctx.send('POST', '/api/rbac/roles', { name: 'Verify role', description: 'throwaway', capabilities: ['asset:read'] }, { expect: [200, 201] });
+  const roleId = role?.role?.id;
+  if (roleId) {
+    await ctx.send('PUT', `/api/rbac/roles/${roleId}`, { name: 'Verify role (edited)', description: 'throwaway, edited', capabilities: ['asset:read', 'dns:write', 'cache:purge'] });
+    const edited = ((await ctx.get('/api/rbac/roles'))?.roles ?? []).find((r: any) => r.id === roleId);
+    ctx.check(edited?.name === 'Verify role (edited)' && edited.capabilities.length === 3, 'a role edit is stored', JSON.stringify(edited).slice(0, 200));
+    await ctx.send('DELETE', `/api/rbac/roles/${roleId}`);
+  }
+  ctx.check(roleId, 'role create returns an id', JSON.stringify(role).slice(0, 160));
+  // Re-saving a user's bindings as they are must be accepted.
+  const scoped = users.find((u) => (u.bindings ?? []).some((b: any) => b.scopeType === 'zone'));
+  if (scoped) {
+    await ctx.send('PUT', `/api/rbac/users/${scoped.id}/bindings`, {
+      bindings: scoped.bindings.map((b: any) => ({ roleId: b.roleId, scopeType: b.scopeType, ...(b.scopeId ? { scopeId: b.scopeId } : {}) })),
+    });
+  }
+
+  // Scoped users only see (and change) their part of the fixture.
+  const signIn = async (email: string) => {
+    const client = createVerifyContext(ctx.baseUrl);
+    const login = await client.request('POST', '/api/auth/login', { email, password: OWNER.password });
+    return { client, status: login.status };
+  };
+  const jordan = await signIn('jordan@northwind.example');
+  const jordanAccounts = (await jordan.client.request('GET', '/api/assets/accounts')).body?.accounts ?? [];
+  ctx.check(jordan.status === 200 && jordanAccounts.length === 1 && jordanAccounts[0].name === 'Northwind Trading', 'the account-scoped operator sees one account', `login ${jordan.status}, accounts ${jordanAccounts.length}`);
+  const casey = await signIn('casey@aurora-studio.example');
+  const caseyZones: any[] = (await casey.client.request('GET', '/api/assets/zones')).body?.zones ?? [];
+  ctx.check(casey.status === 200 && caseyZones.length === 2, 'the zone-scoped viewer sees two zones', `login ${casey.status}, zones ${caseyZones.map((z) => z.name).join(',')}`);
+  if (caseyZones[0]) {
+    const read = await casey.client.request('GET', `/api/zones/${caseyZones[0].cfZoneId}/dns`);
+    const write = await casey.client.request('POST', `/api/zones/${caseyZones[0].cfZoneId}/dns`, { type: 'TXT', name: `verify-denied.${caseyZones[0].name}`, content: 'nope', ttl: 300 });
+    const foreign = await casey.client.request('GET', `/api/zones/${ctx.zone('northwind.example').cfZoneId}/dns`);
+    ctx.check(read.status === 200 && write.status === 403 && foreign.status >= 400, 'a viewer can read its zones but not write or leave its scope', `read ${read.status}, write ${write.status}, foreign ${foreign.status}`);
+  }
+  const sam = await signIn('sam@northwind.example');
+  ctx.check(sam.status >= 400, 'a disabled user cannot sign in', `login ${sam.status}`);
+
+  // ---- Rule templates and account lists ------------------------------------------------------------------------------------------------
+  const templates: any[] = (await ctx.get('/api/rules/templates'))?.templates ?? [];
+  ctx.check(templates.length >= 4, 'rule templates are seeded', `got ${templates.length}`);
+  for (const template of templates.slice(0, 3)) await ctx.get(`/api/rules/templates/${template.id}`);
+  const exported = await ctx.get('/api/rules/templates/export');
+  ctx.check(JSON.stringify(exported ?? {}).length > 200, 'rule templates export');
+  if (templates[0]) await ctx.get(`/api/rules/templates/export?ids=${templates[0].id}`);
+  const template = await ctx.send(
+    'POST',
+    '/api/rules/templates',
+    {
+      name: 'Verify template',
+      description: 'throwaway',
+      phase: 'http_request_firewall_custom',
+      category: 'Security',
+      tags: ['verify'],
+      rule: { description: 'verify', expression: '(http.request.uri.path eq "/verify")', action: 'block' },
+    },
+    { expect: [200, 201] }
+  );
+  const templateId = template?.template?.id;
+  if (templateId) {
+    await ctx.send('PUT', `/api/rules/templates/${templateId}`, {
+      name: 'Verify template (edited)',
+      description: 'throwaway',
+      phase: 'http_request_firewall_custom',
+      category: 'Security',
+      tags: ['verify'],
+      rule: { description: 'verify', expression: '(http.request.uri.path eq "/verify-2")', action: 'managed_challenge' },
+    });
+    await ctx.send('DELETE', `/api/rules/templates/${templateId}`);
+  }
+  ctx.check(templateId, 'rule template create returns an id', JSON.stringify(template).slice(0, 160));
+  for (const account of ctx.accounts) {
+    const lists = (await ctx.get(`/api/accounts/${account.cfAccountId}/rules/lists`))?.lists ?? [];
+    if (account.name === 'Northwind Trading') ctx.check(lists.length > 0, 'Northwind has account lists', `got ${lists.length}`);
+  }
+
+  // ---- OpenAPI explorer (offline schema) --------------------------------------------------------------------------------------------------
+  const meta = await ctx.get('/api/openapi/meta');
+  ctx.check((meta?.operationCount ?? 0) > 50, 'the OpenAPI index is loaded', `operations ${meta?.operationCount}`);
+  const search = await ctx.get('/api/openapi/search?q=dns&limit=10');
+  ctx.check((search?.results ?? []).length > 0, 'OpenAPI search finds DNS operations');
+  await ctx.get('/api/openapi/search?method=GET&limit=5&offset=5');
+  await ctx.get('/api/openapi/search?q=zzz-no-match');
+  const operation = (search?.results ?? []).find((r: any) => r.operationId === 'dnssec-dnssec-details') ?? (search?.results ?? [])[0];
+  if (operation) {
+    await ctx.get(`/api/openapi/operations/${encodeURIComponent(operation.operationId)}`);
+    const executed = await ctx.send('POST', '/api/openapi/execute', { operationId: 'dnssec-dnssec-details', zoneId: ctx.zone('northwind.example').cfZoneId });
+    ctx.check(JSON.stringify(executed ?? {}).includes('status'), 'a read operation executes against the fake API', JSON.stringify(executed).slice(0, 200));
+  }
+  const synced = await ctx.send('POST', '/api/openapi/sync');
+  ctx.check((synced?.operationCount ?? 0) > 50, 'schema sync works offline', JSON.stringify(synced).slice(0, 160));
+}

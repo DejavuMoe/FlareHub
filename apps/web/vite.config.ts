@@ -11,6 +11,8 @@ const vendorChunks: Array<[string, RegExp]> = [
   ['kumo', /[\/]node_modules[\/](@cloudflare[\/]kumo|@base-ui|@floating-ui)[\/]/],
 ];
 
+const apiTarget = process.env.FLAREHUB_API || 'http://localhost:3456';
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
@@ -25,9 +27,10 @@ export default defineConfig({
     },
   },
   server: {
+    // FLAREHUB_API points the dev server at another backend, e.g. the mock-data demo (`pnpm --filter @flarehub/server demo`).
     proxy: {
-      '/api': 'http://localhost:3456',
-      '/mcp': 'http://localhost:3456',
+      '/api': apiTarget,
+      '/mcp': apiTarget,
     },
   },
 });
