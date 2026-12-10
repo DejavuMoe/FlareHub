@@ -108,7 +108,7 @@ You need Docker Compose v2 on a Linux host.
 
 ```sh
 mkdir -p flarehub && cd flarehub
-curl -fL -o compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.3.2/compose.yml
+curl -fL -o compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.3.3/compose.yml
 mkdir -p data && chmod 700 data
 docker compose pull && docker compose up -d
 ```
