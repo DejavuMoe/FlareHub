@@ -4,7 +4,7 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
 
 ## Compose 和首位 Owner
 
-1. 按 [README 快速开始](../README.zh-CN.md#快速开始) 下载 `compose.yml`，默认镜像为 `ghcr.io/dejavumoe/flarehub:v0.3.2`。在同一目录执行 `mkdir -p data && chmod 700 data`。若发布者将 GHCR 包设为私有，先以具有读取权限的账号登录 GHCR。
+1. 按 [README 快速开始](../README.zh-CN.md#快速开始) 下载 `compose.yml`，默认镜像为 `ghcr.io/dejavumoe/flarehub:v0.3.3`。在同一目录执行 `mkdir -p data && chmod 700 data`。若发布者将 GHCR 包设为私有，先以具有读取权限的账号登录 GHCR。
 
    `./data:/app/data` 挂载整个数据目录。使用 Linux 本地文件系统，容器会以 `0600` 创建 `flarehub.db`、`flarehub.db-wal`、`flarehub.db-shm` 和自动生成的 `master.key`。普通 Docker 默认以容器 UID `0` 运行。rootless Docker 默认将容器 UID `0` 映射为运行 Docker 的宿主机用户，此时用该用户创建目录。使用自定义 UID/GID 或 user namespace 时，先确认其在宿主机上的映射，再用 `chown` 将目录和已有文件的所有权交给映射后的 UID/GID。目录保持 `0700`，已有文件可在停机后收紧至 `0600`。
 2. 将 [`.env.example`](../.env.example) 复制为同目录下的 `.env`。下载单文件部署时，也可以按下面的示例创建 `.env`。限制文件权限，例如 `chmod 600 .env`。
