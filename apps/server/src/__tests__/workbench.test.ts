@@ -506,6 +506,59 @@ describe('DNS workbench', () => {
     expect(scoped.body.results.every((r: any) => r.cfZoneId === 'zone-1')).toBe(true);
   });
 
+  test('reverse search covers zones whose DNS tab was never opened and reports index coverage', async () => {
+    // Two zones that show up in Cloudflare later: the credential sync lists them, nobody opens them.
+    const SERVER_IP = '192.0.2.44';
+    ZONES.push(
+      { id: 'zone-4', name: 'delta.io', plan: 'free', account: { id: 'acc-B', name: 'Account B' } },
+      { id: 'zone-5', name: 'epsilon.dev', plan: 'free', account: { id: 'acc-B', name: 'Account B' } }
+    );
+    dns.set('zone-4', new Map([['d1', rec('d1', 'A', 'edge.delta.io', SERVER_IP)]]));
+    dns.set('zone-5', new Map([['e1', rec('e1', 'A', 'epsilon.dev', SERVER_IP)]]));
+    // zone-5's token cannot read DNS (yet).
+    let denyEpsilon = true;
+    cfIntercept = (path) =>
+      denyEpsilon && path === '/zones/zone-5/dns_records' ? fail(403, 10000, 'Authentication error') : null;
+    const credentialId = (await owner.get('/api/credentials')).body.credentials[0].id;
+    try {
+      expect((await owner.post(`/api/credentials/${credentialId}/sync`)).body.sync.zones).toBe(5);
+
+      const first = await owner.get(`/api/dns/reverse-search?q=${SERVER_IP}`);
+      expect(first.status).toBe(200);
+      expect(first.body.results.map((r: any) => r.record.id)).toEqual(['d1']);
+      expect(first.body.coverage).toMatchObject({ zones: 5, indexed: 4, syncing: 0 });
+      expect(first.body.coverage.failed).toEqual([
+        { cfZoneId: 'zone-5', zoneName: 'epsilon.dev', error: expect.stringContaining('Authentication error') },
+      ]);
+
+      // A failed zone is not retried on every search…
+      let mark = calls.length;
+      await owner.get(`/api/dns/reverse-search?q=${SERVER_IP}`);
+      expect(callsSince(mark).filter((call) => call.path === '/zones/zone-5/dns_records')).toHaveLength(0);
+
+      // …but a forced refresh retries it at once and re-syncs every visible zone.
+      denyEpsilon = false;
+      mark = calls.length;
+      const refreshed = await owner.get(`/api/dns/reverse-search?q=${SERVER_IP}&refresh=true`);
+      expect(refreshed.body.results.map((r: any) => r.record.id).sort()).toEqual(['d1', 'e1']);
+      expect(refreshed.body.coverage).toMatchObject({ zones: 5, indexed: 5, syncing: 0, failed: [] });
+      expect(new Set(callsSince(mark).map((call) => call.path))).toEqual(
+        new Set(['zone-1', 'zone-2', 'zone-3', 'zone-4', 'zone-5'].map((id) => `/zones/${id}/dns_records`))
+      );
+
+      // RBAC still scopes the search and its coverage to the caller's zones.
+      const scoped = await operator.get(`/api/dns/reverse-search?q=${SERVER_IP}`);
+      expect(scoped.body.total).toBe(0);
+      expect(scoped.body.coverage).toMatchObject({ zones: 1, indexed: 1, failed: [] });
+    } finally {
+      cfIntercept = null;
+      ZONES.splice(3);
+      dns.delete('zone-4');
+      dns.delete('zone-5');
+      await owner.post(`/api/credentials/${credentialId}/sync`);
+    }
+  });
+
   test('bulk replace preview is a dry run with a per-record diff', async () => {
     const mark = calls.length;
     const res = await owner.post('/api/dns/bulk-replace/preview', { find: OLD_IP, replace: NEW_IP });
