@@ -19,8 +19,12 @@ interface Asset {
 const LIMITS: Record<DemoPlan, number> = { free: 0, pro: 25, business: 50, enterprise: 300 };
 const NAME = /^[A-Za-z0-9_]+$/;
 const state = new Map<string, Asset[]>();
+const pages = new Map<string, ErrorPage[]>();
 
-onZoneDeleted((zone) => state.delete(zone.id));
+onZoneDeleted((zone) => {
+  state.delete(zone.id);
+  pages.delete(zone.id);
+});
 
 /** What storing the page would weigh, stable per URL and fetch. */
 const sizeOf = (url: string, salt = '') => 4096 + (Number.parseInt(hex(url + salt, 6), 16) % 28_000);
@@ -64,7 +68,81 @@ function fetchPage(url: unknown): string {
   return url;
 }
 
+// ---------------------------------------------------------------------------------------
+// Error Pages: Cloudflare's own error, challenge and block pages, each its default or a page fetched from a URL.
+// ---------------------------------------------------------------------------------------
+
+interface ErrorPage {
+  id: string;
+  description: string;
+  state: 'default' | 'customized';
+  url: string;
+  required_tokens: string[];
+  preview_target: string;
+  created_on: string;
+  modified_on: string;
+}
+
+const PAGE_TYPES: Array<[id: string, description: string, token: string, preview: string]> = [
+  ['1000_errors', '1000 Class Errors', '::CLOUDFLARE_ERROR_1000S_BOX::', 'cdn:error:1000s'],
+  ['500_errors', '500 Class Errors', '::CLOUDFLARE_ERROR_500S_BOX::', 'cdn:error:500s'],
+  ['basic_challenge', 'Basic Challenge', '::CAPTCHA_BOX::', 'block:basic-sec-captcha'],
+  ['country_challenge', 'Country Challenge', '::CAPTCHA_BOX::', 'block:country-captcha'],
+  ['ip_block', 'IP Block', '::CLOUDFLARE_ERROR_1000S_BOX::', 'block:ip'],
+  ['managed_challenge', 'Managed Challenge', '::CAPTCHA_BOX::', 'block:managed-challenge'],
+  ['ratelimit_block', 'Rate Limit Block', '::CLOUDFLARE_ERROR_1000S_BOX::', 'block:ratelimit'],
+  ['under_attack', "I'm Under Attack Mode", '::IM_UNDER_ATTACK_BOX::', 'block:under-attack'],
+  ['waf_block', 'WAF Block', '::CLOUDFLARE_ERROR_1000S_BOX::', 'block:waf'],
+  ['waf_challenge', 'WAF Challenge', '::CAPTCHA_BOX::', 'block:waf-captcha'],
+];
+
+const CUSTOMIZED: Record<string, Record<string, [url: string, ageDays: number]>> = {
+  'northwind.example': {
+    '500_errors': ['https://northwind.example/errors/cloudflare-5xx.html', 210],
+    waf_block: ['https://northwind.example/errors/blocked.html', 64],
+  },
+  'aurora-studio.example': { under_attack: ['https://aurora-studio.example/pages/checking.html', 30] },
+};
+
+function pagesOf(zone: DemoZone): ErrorPage[] {
+  if (LIMITS[zone.plan] === 0) fail(403, 1004, 'Error Pages are not available on the Free plan; upgrade the zone to use them');
+  let entry = pages.get(zone.id);
+  if (!entry) {
+    const custom = CUSTOMIZED[zone.name] ?? {};
+    entry = PAGE_TYPES.map(([id, description, token, preview]) => {
+      const set = custom[id];
+      return {
+        id, description, state: set ? 'customized' : 'default', url: set?.[0] ?? '', required_tokens: [token], preview_target: preview,
+        created_on: daysAgo(900), modified_on: daysAgo(set?.[1] ?? 900),
+      };
+    });
+    pages.set(zone.id, entry);
+  }
+  return entry;
+}
+
 export function registerCustomErrorRoutes(): void {
+  route('GET', '/zones/:zoneId/custom_pages', (req) => pagesOf(req.zone));
+
+  route('GET', '/zones/:zoneId/custom_pages/:identifier', (req) => {
+    const found = pagesOf(req.zone).find((item) => item.id === req.params.identifier);
+    if (!found) notFound('Custom page');
+    return found;
+  });
+
+  route('PUT', '/zones/:zoneId/custom_pages/:identifier', (req) => {
+    const found = pagesOf(req.zone).find((item) => item.id === req.params.identifier);
+    if (!found) notFound('Custom page');
+    const body = (req.body ?? {}) as { state?: unknown; url?: unknown };
+    if (body.state !== 'default' && body.state !== 'customized') fail(400, 1100, 'state must be default or customized.');
+    if (typeof body.url !== 'string') fail(400, 1100, 'url is required.');
+    if (body.state === 'customized') found.url = fetchPage(body.url);
+    else if (body.url) found.url = body.url;
+    found.state = body.state;
+    found.modified_on = nowIso();
+    return found;
+  });
+
   const base = '/zones/:zoneId/custom_pages/assets';
 
   route('GET', base, (req) => page(assetsOf(req.zone), req.query, 20));
