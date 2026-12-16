@@ -69,4 +69,6 @@ export const zhCNForm = {
   fv_taken: "此名称已被占用",
   fv_duplicate: "此值重复出现",
   fv_duplicateLine: "与第 {{line}} 行的值相同",
+  fv_noSuchList: "没有此名称的列表",
+  fv_notRedirectList: "请选择重定向列表",
 } satisfies Record<keyof typeof enForm, string>;

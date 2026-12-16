@@ -287,6 +287,17 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(items.length === 1 && items[0]?.ip === '192.0.2.10', 'an added list item is listed', JSON.stringify(items).slice(0, 160));
     if (items[0]) await ctx.send('DELETE', `${base}/${listId}/items`, { ids: [items[0].id] });
     await ctx.send('DELETE', `${base}/${listId}`);
+
+    const redirects = `/api/accounts/${account.cfAccountId}/rules/redirects`;
+    const before = await ctx.get(redirects);
+    ctx.check(before?.limit === 50 && before?.rules?.length > 0, 'Northwind has bulk redirect rules with the Enterprise limit', JSON.stringify(before).slice(0, 160));
+    const rule = (await ctx.send('POST', redirects, { list: 'campaign_vanity_urls', description: 'verify', enabled: false }, { expect: [201] }))?.rule;
+    ctx.check(rule?.id && rule.enabled === false, 'bulk redirect rule create returns the rule', JSON.stringify(rule).slice(0, 160));
+    if (rule?.id) {
+      const toggled = (await ctx.send('PATCH', `${redirects}/${rule.id}`, { enabled: true }))?.rule;
+      ctx.check(toggled?.id === rule.id && toggled.enabled, 'a toggled bulk redirect rule keeps its id', JSON.stringify(toggled).slice(0, 160));
+      await ctx.send('DELETE', `${redirects}/${rule.id}`);
+    }
   }
 
   // ---- OpenAPI explorer (offline schema) --------------------------------------------------------------------------------------------------

@@ -12,7 +12,7 @@ import {
   type ListItemInput, type ListKind, type RedirectStatusCode,
 } from '@flarehub/shared';
 import { useInfiniteQuery, useMutation, useQuery, type InfiniteData } from '@tanstack/react-query';
-import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCan } from '../components/access';
@@ -461,8 +461,13 @@ function ListDetail({ accountId, list, canWrite, onEdit, onDelete }: {
         <DetailList items={[
           reference !== null && [t('ls_reference'), <span className="flex min-w-0 items-center gap-2"><code className="truncate">{reference}</code><CopyButton size="xs" text={reference} /></span>],
           [t('ls_itemCount'), <span className="tabular-nums">{list.num_items}</span>],
-          [t('ls_usedBy'), used ? <span>{t('ls_usedByCount', { count: used })}{canWrite && <span className="text-kumo-subtle"> · {t('ls_usedByNote')}</span>}</span>
-            : <span className="text-kumo-subtle">{t('ls_unused')}</span>],
+          [t('ls_usedBy'), <span>
+            {!used ? <span className="text-kumo-subtle">{t('ls_unused')}</span>
+              : list.kind === 'redirect' ? <Link to="/bulk-redirects" search={{ account: accountId }} className="font-medium hover:underline">{t('ls_usedByCount', { count: used })}</Link>
+                : t('ls_usedByCount', { count: used })}
+            {used > 0 && canWrite && <span className="text-kumo-subtle"> · {t('ls_usedByNote')}</span>}
+            {!used && list.kind === 'redirect' && canWrite && <> · <Link to="/bulk-redirects" search={{ account: accountId, view: 'new', item: list.name }} className="hover:underline">{t('ls_useInBulkRedirect')}</Link></>}
+          </span>],
           [t('ls_modified'), <IsoDate value={list.modified_on} />],
         ]} />
       </div>
