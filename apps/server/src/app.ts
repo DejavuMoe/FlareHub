@@ -14,6 +14,7 @@ import { dnsRoutes, zoneDnsRoutes } from './routes/dns';
 import { analyticsRoutes, cacheRoutes, sslRoutes } from './routes/zone-ops';
 import { certificateRoutes } from './routes/certificates';
 import { originCaRoutes } from './routes/origin-ca';
+import { customCertificateRoutes } from './routes/custom-certificates';
 import { rulesetRoutes } from './routes/rulesets';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
@@ -149,6 +150,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/ssl', sslRoutes)
     .route('/api/zones/:zoneId/certificates', certificateRoutes)
     .route('/api/zones/:zoneId/origin-certificates', originCaRoutes)
+    .route('/api/zones/:zoneId/custom-certificates', customCertificateRoutes)
     .route('/api/zones/:zoneId/cache', cacheRoutes)
     .route('/api/zones/:zoneId/rulesets', rulesetRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)

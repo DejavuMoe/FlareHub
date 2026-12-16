@@ -612,6 +612,66 @@ export const certificatesApi = {
     api<{ ok: true }>(zonePath(zoneId, `/certificates/packs/${encodeURIComponent(packId)}`) + '?confirm=true', { method: 'DELETE' }),
 };
 
+// Custom certificates and Keyless SSL — /api/zones/:zoneId/custom-certificates
+export type BundleMethod = 'ubiquitous' | 'optimal' | 'force';
+export type GeoRestriction = 'us' | 'eu' | 'highest_security';
+export interface CustomCertificate {
+  id: string;
+  hosts: string[];
+  issuer: string | null;
+  signature: string | null;
+  /** `active`, `pending`, `initializing`, `expired` or `deleted`. */
+  status: string;
+  bundleMethod: BundleMethod | null;
+  geoRestriction: GeoRestriction | null;
+  priority: number | null;
+  expiresOn: string | null;
+  uploadedOn: string | null;
+  keylessServer: string | null;
+}
+export interface KeylessServer {
+  id: string;
+  name: string;
+  host: string | null;
+  port: number | null;
+  status: string | null;
+  enabled: boolean;
+  tunnel: { privateIp: string; vnetId: string | null } | null;
+}
+export interface CustomCertificateList {
+  zone: { name: string; plan: PlanId };
+  /** Whether the zone's plan has custom certificates at all (Business and Enterprise). */
+  available: boolean;
+  /** How many the zone may hold; null when Cloudflare did not say. */
+  quota: number | null;
+  /** In the order Cloudflare uses them: priority 1 first. */
+  certificates: CustomCertificate[];
+  keyless: KeylessServer[];
+}
+export interface CustomCertificateUpload {
+  certificate: string;
+  privateKey: string;
+  bundleMethod: BundleMethod;
+  type: 'sni_custom' | 'legacy_custom';
+  geoRestriction?: GeoRestriction;
+}
+/** A new pair, or only a new bundle method. */
+export type CustomCertificateReplace = { certificate: string; privateKey: string; bundleMethod?: BundleMethod } | { bundleMethod: BundleMethod };
+
+export const customCertificatesApi = {
+  list: (zoneId: string, signal?: AbortSignal) => api<CustomCertificateList>(zonePath(zoneId, '/custom-certificates'), { signal }),
+  upload: (zoneId: string, input: CustomCertificateUpload) =>
+    api<{ certificate: CustomCertificate }>(zonePath(zoneId, '/custom-certificates'), { method: 'POST', body: input }),
+  replace: (zoneId: string, certificateId: string, input: CustomCertificateReplace) =>
+    api<{ certificate: CustomCertificate }>(zonePath(zoneId, `/custom-certificates/${encodeURIComponent(certificateId)}`), { method: 'PATCH', body: input }),
+  /** `order` lists every certificate id, the one to use first at the start. */
+  prioritize: (zoneId: string, order: string[]) =>
+    api<{ certificates: CustomCertificate[] }>(zonePath(zoneId, '/custom-certificates/priority'), { method: 'PUT', body: { order } }),
+  /** The caller has already asked the user; the server refuses a delete that does not say so. */
+  remove: (zoneId: string, certificateId: string) =>
+    api<{ ok: true }>(zonePath(zoneId, `/custom-certificates/${encodeURIComponent(certificateId)}`) + '?confirm=true', { method: 'DELETE' }),
+};
+
 // Origin CA certificates — /api/zones/:zoneId/origin-certificates
 export interface OriginCertificate {
   id: string;
