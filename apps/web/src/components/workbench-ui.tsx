@@ -125,11 +125,12 @@ export function AvailabilityBadge({ value }: { value: Availability }) {
   return <Badge variant={availabilityVariants[value]}>{t('avail_' + value)}</Badge>;
 }
 
-const planVariants: Record<string, BadgeVariant> = { free: 'neutral', pro: 'blue', business: 'purple', enterprise: 'orange' };
+/** Badge colour of each plan, shared by the plan a zone is on and the plan a feature needs. */
+export const PLAN_BADGE_VARIANTS: Record<PlanId, BadgeVariant> = { free: 'neutral', pro: 'blue', business: 'purple', enterprise: 'orange' };
 export function PlanBadge({ id, name }: { id: string; name?: string }) {
   const { t } = useTranslation();
   const plan = /\b(free|pro|business|enterprise)\b/i.exec(id + ' ' + (name ?? ''))?.[1]?.toLowerCase() as PlanId | undefined;
-  return <Badge variant={plan ? planVariants[plan] : 'neutral'}>{plan ? t(plan) : name || id}</Badge>;
+  return <Badge variant={plan ? PLAN_BADGE_VARIANTS[plan] : 'neutral'}>{plan ? t(plan) : name || id}</Badge>;
 }
 
 const jobVariants: Record<string, BadgeVariant> = {

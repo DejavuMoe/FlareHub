@@ -7,7 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, approvalsQuery, clearSession, findZoneByCfId, hasCapability, inboxQuery, zonesQuery, type Principal } from '../lib/api';
+import { api, approvalsQuery, clearSession, findZoneByCfId, inboxQuery, zonesQuery, type Principal } from '../lib/api';
 import { goKeyFor } from '../lib/hotkeys';
 import { NAV_GROUPS, NAV_ICONS, findNav, type NavItem } from '../lib/navigation';
 import { themes, useDensity, useTheme } from '../lib/preferences';
@@ -17,10 +17,11 @@ import { BrandWordmark, PoweredByFooter } from './brand-logo';
 import { CommandCenter } from './command-palette';
 import { GoHud, Hints, ShortcutSheet, useGlobalKeys } from './keyboard';
 import { ErrorNotice } from './ui';
+import { can } from '../lib/permissions';
 
 function visibleNav(user: Principal) {
   return NAV_GROUPS
-    .map((group) => ({ ...group, items: group.items.filter((item) => !item.capability || hasCapability(user, item.capability)) }))
+    .map((group) => ({ ...group, items: group.items.filter((item) => !item.capability || can(user, item.capability)) }))
     .filter((group) => group.items.length > 0);
 }
 

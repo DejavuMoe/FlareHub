@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { ClampedCode, EmptyState, SkeletonBlock, SkeletonRows } from '../../components/layout';
 import { ErrorNotice } from '../../components/ui';
 import { Panel, PlanBadge, Segmented } from '../../components/workbench-ui';
-import { hasCapability, queryClient } from '../../lib/api';
+import { queryClient, type PlanId } from '../../lib/api';
 import {
   botsKey, ddosKey, wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
 } from '../../lib/api-security';
@@ -20,7 +20,6 @@ import { hotkey, rowAction } from '../../lib/hotkeys';
 import { describeError, optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
-import { usePrincipal } from '../auth';
 import { BotsPanel } from './security/bots-panel';
 import { notifyChange, zoneSnapshotsKey as snapshotsKey } from './security/change-toast';
 import { DdosPanel } from './security/ddos-panel';
@@ -29,6 +28,7 @@ import { SecurityEventsView } from './security/events-view';
 import { ExceptionEditor } from './security/exception-editor';
 import { SecurityToolsView } from './security/tools-view';
 import { emptyOverrides, orderedRulesets, overridesSummary, skipSummary } from './security/managed-model';
+import { useCan, PlanNeedBadge, planNeedText } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const EXCEPTION = 'exception-';
@@ -70,8 +70,8 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
  */
 function SecuritySettingsView({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'rulesets:write');
+  const canWrite = useCan('rulesets:write');
+  const canTweak = useCan('tweaks:write');
   const { item } = route.useSearch();
   const navigate = useNavigate();
   const overview = useQuery({ queryKey: wafKey(zoneId), queryFn: ({ signal }) => wafApi.overview(zoneId, signal) });
@@ -157,7 +157,7 @@ function SecuritySettingsView({ zoneId }: { zoneId: string }) {
       <div className="panel"><SkeletonRows rows={2} columns={3} /></div>
     </> : overview.isError ? <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
       : data ? wafPanels(data) : null}
-    <BotsPanel zoneId={zoneId} canWrite={hasCapability(user, 'tweaks:write')} />
+    <BotsPanel zoneId={zoneId} canWrite={canTweak} />
     <DdosPanel zoneId={zoneId} item={item} setItem={setItem} canWrite={canWrite} />
   </div>;
 
@@ -227,7 +227,7 @@ function RulesetRow({ ruleset, deployment, canWrite, plan, toggling, deploying, 
   ruleset: ManagedRulesetInfo;
   deployment: ManagedDeployment | null;
   canWrite: boolean;
-  plan: string;
+  plan: PlanId;
   toggling: boolean;
   deploying: boolean;
   onOpen: () => void;
@@ -248,14 +248,14 @@ function RulesetRow({ ruleset, deployment, canWrite, plan, toggling, deploying, 
           ? <Badge variant={deployment.enabled ? 'success' : 'neutral'}>{t(deployment.enabled ? 'waf_active' : 'waf_paused')}</Badge>
           : <Badge variant="outline">{t('waf_notDeployed')}</Badge>}
         {ruleset.deprecated && <Badge variant="warning">{t('waf_deprecated')}</Badge>}
-        {locked && required && <PlanBadge id={required} />}
+        {locked && required && <PlanNeedBadge need={required} />}
       </div>
       {description && <p className="m-0 text-xs text-kumo-subtle">{description}</p>}
       {deployment && <p className="m-0 text-xs">
         <span className="text-kumo-subtle">{t(deployment.expression.trim() === 'true' ? 'waf_scopeAllShort' : 'waf_scopeCustomShort')} · </span>
         {overridesSummary(t, deployment)}
       </p>}
-      {locked && <p className="m-0 text-xs text-kumo-subtle">{t('waf_needsPlan', { plan: t(required ?? 'pro'), current: t(plan) })}</p>}
+      {locked && <p className="m-0 text-xs text-kumo-subtle">{planNeedText(t, required ?? 'pro', plan)}</p>}
       {!deployment && ruleset.deprecated && !locked && <p className="m-0 text-xs text-kumo-subtle">{t('waf_deprecatedHint')}</p>}
     </div>
     <div className="flex items-center gap-2">

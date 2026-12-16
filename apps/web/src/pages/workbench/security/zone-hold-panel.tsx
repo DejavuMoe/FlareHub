@@ -1,24 +1,24 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Switch } from '@cloudflare/kumo/components/switch';
-import { ArrowsClockwiseIcon, ClockCountdownIcon, HandPalmIcon, LockSimpleIcon, PlayIcon, ShieldCheckIcon, TrashIcon } from '@phosphor-icons/react';
+import { ArrowsClockwiseIcon, ClockCountdownIcon, HandPalmIcon, PlayIcon, ShieldCheckIcon, TrashIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EmptyState, PanelError, SkeletonRows } from '../../../components/layout';
+import { PanelError, SkeletonRows } from '../../../components/layout';
 import { DialogActions } from '../../../components/network-ui';
 import { Modal } from '../../../components/ui';
 import { Panel, Segmented } from '../../../components/workbench-ui';
-import { hasCapability, queryClient } from '../../../lib/api';
+import { queryClient } from '../../../lib/api';
 import { zoneHoldApi, zoneHoldKey, type ZoneHold, type ZoneHoldView } from '../../../lib/api-security';
 import { useCommands } from '../../../lib/commands';
 import { hotkey } from '../../../lib/hotkeys';
 import { optimistic } from '../../../lib/optimistic';
 import { notify } from '../../../lib/toast';
 import { notifyWithUndo } from '../../../lib/undo';
-import { usePrincipal } from '../../auth';
 import { RELEASE_HOURS, holdBadge, predictHold, releaseEnd, undoSteps, type HoldStep } from './protection-model';
+import { useCan, ReadOnlyNote, PlanLocked } from '../../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const RELEASE_ITEM = 'hold-release';
@@ -47,7 +47,7 @@ function relative(iso: string, language: string | undefined, now = Date.now()) {
  */
 export function ZoneHoldPanel({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
-  const canManage = hasCapability(usePrincipal(), 'zone:manage');
+  const canManage = useCan('zone:manage');
   const { item } = route.useSearch();
   const navigate = useNavigate();
   const key = zoneHoldKey(zoneId);
@@ -103,8 +103,8 @@ export function ZoneHoldPanel({ zoneId }: { zoneId: string }) {
     {query.isPending ? <SkeletonRows rows={2} columns={2} />
       : query.isError ? <PanelError error={query.error} retry={() => void query.refetch()} />
         : data && hold && (locked
-          ? <EmptyState compact icon={LockSimpleIcon} title={t('hold_enterpriseTitle')}
-            description={t('hold_enterpriseDescription', { zone: zoneName, plan: t(data.zone.plan) })} />
+          ? <PlanLocked need="enterprise" current={data.zone.plan} title={t('hold_enterpriseTitle')}
+            description={t('hold_enterpriseDescription')} />
           : <div className="grid gap-4 p-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <Badge appearance="dot" variant={holdBadge[hold.state]}>{t('hold_state_' + hold.state)}</Badge>
@@ -131,7 +131,7 @@ export function ZoneHoldPanel({ zoneId }: { zoneId: string }) {
                 {t(hold.state === 'released' ? 'hold_changeRelease' : 'hold_release')}
               </Button>}
               {hold.state !== 'off' && <Button variant="ghost" icon={TrashIcon} className="text-kumo-danger" onClick={remove}>{t('hold_remove')}</Button>}
-            </div> : <p className="text-xs text-kumo-subtle">{t('hold_readOnly', { cap: t('capZoneManage') })}</p>}
+            </div> : <ReadOnlyNote needs="zone:manage" />}
           </div>)}
     {item === RELEASE_ITEM && canManage && hold && hold.state !== 'off' && <ReleaseDialog zone={zoneName} hold={hold}
       onClose={() => setItem(undefined)}

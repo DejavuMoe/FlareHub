@@ -6,6 +6,8 @@ import type { Zone } from '../../lib/api';
 import {
   netApi, netKeys, type EmailAddress, type EmailRule, type EmailRuleAction, type EmailSettings,
 } from '../../lib/api-network';
+import { can } from '../../lib/permissions';
+import { usePrincipal } from '../auth';
 
 export type EmailView = 'overview' | 'rules' | 'addresses';
 export const EMAIL_VIEWS: EmailView[] = ['overview', 'rules', 'addresses'];
@@ -14,12 +16,20 @@ export function useEmailRouting(zone: Zone) {
   return useQuery({ queryKey: netKeys.email(zone.cfZoneId), queryFn: ({ signal }) => netApi.emailRouting(zone.cfZoneId, signal) });
 }
 
+/** Destination addresses of the account; not asked for when the user's roles reach only some of its zones. */
 export function useEmailAddresses(accountId: string) {
+  const readable = can(usePrincipal(), 'asset:read', { accountId });
   return useQuery({
     queryKey: netKeys.addresses(accountId),
     queryFn: ({ signal }) => netApi.emailAddresses(accountId, signal),
     retry: 1,
+    enabled: readable,
   });
+}
+
+/** The address list cannot be shown: it failed, or it was not asked for (no role on the account). */
+export function addressesUnavailable(query: ReturnType<typeof useEmailAddresses>) {
+  return query.isError || (query.isPending && query.fetchStatus === 'idle');
 }
 
 export function useCatchAll(zone: Zone) {

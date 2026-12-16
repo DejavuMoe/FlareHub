@@ -155,14 +155,13 @@ export function PagesPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const search = route.useSearch();
-  const canWrite = useCanWriteCompute();
   const [creating, setCreating] = useState(false);
   const go = (next: { account?: string; item?: string; view?: string; q?: string }, replace = false) =>
     void navigate({ to: '/pages', search: next, replace });
   const view: PagesView = VIEWS.includes(search.view as PagesView) ? (search.view as PagesView) : 'deployments';
-  return <AccountPage title={t('nav_pages')} description={t('pagesPageDescription')} account={search.account}
+  return <AccountPage title={t('nav_pages')} description={t('pagesPageDescription')} account={search.account} needs={['platform:write']}
     onAccount={(account) => go({ account }, true)}
-    actions={() => canWrite && !search.item
+    actions={(_, canWrite) => canWrite && !search.item
       ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('cmp_createProject')}</Button> : null}>
     {(accountId) => search.item
       ? <PagesDetail key={accountId + ':' + search.item} accountId={accountId} name={search.item} view={view}

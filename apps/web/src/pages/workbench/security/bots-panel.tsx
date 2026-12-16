@@ -137,7 +137,7 @@ export function BotsPanel({ zoneId, canWrite }: { zoneId: string; canWrite: bool
             </section>;
           })}
           <p className="m-0 border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
-            {t('bot_planHint_' + data.variant)}{!canWrite && ' ' + t('bot_readOnly')}
+            {t('bot_planHint_' + data.variant)}
           </p>
         </>}
   </Panel>;

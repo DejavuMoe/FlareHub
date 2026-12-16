@@ -9,13 +9,11 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState, PanelError, SearchField, SkeletonRows } from '../../components/layout';
 import { UnsavedChangesGuard } from '../../components/unsaved';
 import { Panel, PlanBadge } from '../../components/workbench-ui';
-import {
-  ApiError, hasCapability, queryClient, zoneSettingsApi, type BlueprintValue, type PlanId, type ZoneSettingState,
-} from '../../lib/api';
+import { ApiError, queryClient, zoneSettingsApi, type BlueprintValue, type PlanId, type ZoneSettingState } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
 import { entryDescription, entryLabel, optionLabel, settingEntry, valueSummary, type CatalogEntry } from '../blueprint/catalog';
 import { PlanTag, ValueControl, type Draft } from '../blueprint/editor';
+import { useCanCheck, planNeedText } from '../../components/access';
 
 const settingsKey = (zoneId: string) => ['zone', zoneId, 'settings'] as const;
 
@@ -66,7 +64,7 @@ function SettingItem({ zoneId, entry, state, plan, canWrite }: {
     </div>
     <div className="grid gap-2">
       {unavailable ? <span className="text-xs text-kumo-subtle" title={state.error}>{t('zs_unavailable')}</span>
-        : !allowed ? <span className="text-xs text-kumo-subtle">{t('zs_needsPlan', { plan: t('bp_plan_' + entry.minPlan) })} · {optionLabel(entry.id, live, t, exists)}</span>
+        : !allowed ? <span className="text-xs text-kumo-subtle">{planNeedText(t, entry.minPlan)} · {optionLabel(entry.id, live, t, exists)}</span>
           : <fieldset disabled={disabled} className="contents">
             <ValueControl entry={entry} draft={current} label={label} onChange={(patch) => {
               if (disabled) return;
@@ -91,7 +89,6 @@ function SettingItem({ zoneId, entry, state, plan, canWrite }: {
 /** Every zone setting from the shared catalogue, grouped like the dashboard (SSL, security, speed, caching …). */
 export function SettingsTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
   const [category, setCategory] = useState<ZoneSettingCategory>('ssl');
   const [query, setQuery] = useState('');
   const settings = useQuery({ queryKey: settingsKey(zoneId), queryFn: ({ signal }) => zoneSettingsApi.list(zoneId, signal) });
@@ -101,7 +98,8 @@ export function SettingsTab({ zoneId }: { zoneId: string }) {
   const matches = (entry: CatalogEntry) => !needle || entry.id.includes(needle) || entryLabel(entry, entry.target, t).toLowerCase().includes(needle);
   const visible = entries.filter((entry) => (needle ? true : entry.group === category) && matches(entry));
   const plan = settings.data?.plan ?? 'free';
-  const canWrite = (entry: CatalogEntry) => hasCapability(user, entry.group === 'ssl' ? 'ssl:write' : 'tweaks:write');
+  const check = useCanCheck();
+  const canWrite = (entry: CatalogEntry) => check(entry.group === 'ssl' ? 'ssl:write' : 'tweaks:write');
 
   return <div className="grid gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start">
     <nav aria-label={t('zs_categories')} className="panel grid gap-0.5 p-1.5 lg:sticky lg:top-4">

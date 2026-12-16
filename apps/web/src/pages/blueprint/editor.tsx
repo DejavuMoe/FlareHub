@@ -16,6 +16,7 @@ import {
   CATALOG_GROUPS, buildCatalog, entryDescription, entryLabel, entryValueError, formatDuration, optionLabel, resolveEntry,
   type CatalogEntry, type CatalogGroup,
 } from './catalog';
+import { PlanNeedBadge } from '../../components/access';
 
 export const blueprintsKey = ['blueprints', 'list'] as const;
 export const targetsQuery = {
@@ -34,7 +35,7 @@ export function useCatalog() {
 export function PlanTag({ entry }: { entry: CatalogEntry | undefined }) {
   const { t } = useTranslation();
   if (!entry) return null;
-  if (entry.minPlan !== 'free') return <Badge variant="secondary">{t('bp_plan_' + entry.minPlan)}</Badge>;
+  if (entry.minPlan !== 'free') return <PlanNeedBadge need={entry.minPlan} />;
   if (entry.apiOnly) return <Badge variant="outline">{t('bp_apiOnly')}</Badge>;
   return null;
 }

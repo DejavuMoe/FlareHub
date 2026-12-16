@@ -16,7 +16,7 @@ import { queryClient, type Zone } from '../../lib/api';
 import { netApi, netKeys, type EmailDnsState, type EmailSettings } from '../../lib/api-network';
 import { notify } from '../../lib/toast';
 import {
-  ActionBadge, EmailStatusBadge, isCatchAllRule, useCatchAll, useEmailAddresses, useEmailRouting, type EmailView,
+  ActionBadge, addressesUnavailable, EmailStatusBadge, isCatchAllRule, useCatchAll, useEmailAddresses, useEmailRouting, type EmailView,
 } from './email-shared';
 import { DataTable } from '../../components/data-table';
 
@@ -90,7 +90,7 @@ export function EmailOverviewTab({ zone, canWrite, onView }: { zone: Zone; canWr
       <Stat label={t('net_customAddresses')} icon={AtIcon} value={<StatValue loading={routing.isPending}>{rules.length}</StatValue>}
         hint={<button type="button" className="cursor-pointer text-kumo-link hover:underline" onClick={() => onView('rules')}>{t('net_manage')}</button>} />
       <Stat label={t('net_destinationAddresses')} icon={EnvelopeSimpleIcon}
-        value={addresses.isError ? '—' : <StatValue loading={addresses.isPending}>{verified}<span className="text-base font-normal text-kumo-subtle"> / {addressList.length} {t('net_verifiedSuffix')}</span></StatValue>}
+        value={addressesUnavailable(addresses) ? '—' : <StatValue loading={addresses.isPending}>{verified}<span className="text-base font-normal text-kumo-subtle"> / {addressList.length} {t('net_verifiedSuffix')}</span></StatValue>}
         hint={<button type="button" className="cursor-pointer text-kumo-link hover:underline" onClick={() => onView('addresses')}>{t('net_manage')}</button>} />
       <Stat label={t('net_catchAllAddress')} icon={TrayIcon}
         value={<StatValue loading={catchAll.isPending}>{catchAll.data?.rule.enabled

@@ -19,7 +19,7 @@ import { ErrorNotice, FormActions, Modal, Select, StatusBadge, formText } from '
 import {
   accountsQuery, api, ApiError, authQuery, endpoint, queryClient, zonesQuery, type Binding, type Role, type User,
 } from '../lib/api';
-import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
+import { CAPABILITY_LABEL_KEYS, ROLE_LABEL_KEYS } from '../lib/capabilities';
 import { notify } from '../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
@@ -27,12 +27,7 @@ import { DataTable, tableColumns } from '../components/data-table';
 import { useSearchState, useSearchText } from '../lib/search-state';
 import { sortRows, useUrlSort } from '../lib/table-sort';
 
-const roleKeys: Record<string, string> = {
-  [BUILTIN_ROLE_IDS.OWNER]: 'owner',
-  [BUILTIN_ROLE_IDS.ADMIN]: 'administrator',
-  [BUILTIN_ROLE_IDS.OPERATOR]: 'operator',
-  [BUILTIN_ROLE_IDS.VIEWER]: 'viewer',
-};
+const roleKeys = ROLE_LABEL_KEYS;
 const capabilityKeys = CAPABILITY_LABEL_KEYS;
 const CAPABILITY_GROUPS: Array<{ key: string; items: Capability[] }> = [
   { key: 'read', items: ['asset:read', 'openapi:read'] },

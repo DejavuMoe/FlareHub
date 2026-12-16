@@ -6,7 +6,8 @@ import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, laz
 import { useTranslation } from 'react-i18next';
 import { ErrorNotice, Loading } from './components/ui';
 import { AuthPage, useAuth, usePrincipal } from './pages/auth';
-import { hasCapability } from './lib/api';
+import { can } from './lib/permissions';
+import { NoAccess } from './components/access';
 import { DEV_TABS, parseResourceSearch, parseWorkbenchTab, type ResourceSearch, type WorkbenchTab } from './lib/navigation';
 import type { Capability } from '@flarehub/shared';
 import { Suspense, lazy, type ReactNode } from 'react';
@@ -53,10 +54,9 @@ function ProtectedShell() {
   </Suspense>;
 }
 
+/** A page that needs a permission: without it the user is told which one and who has it. */
 function Require({ capability, children }: { capability: Capability; children: ReactNode }) {
-  const { t } = useTranslation();
-  const user = usePrincipal();
-  if (!hasCapability(user, capability)) return <Banner variant="error" description={t('forbidden')} />;
+  if (!can(usePrincipal(), capability)) return <NoAccess needs={capability} />;
   return children;
 }
 

@@ -13,14 +13,11 @@ import { DataTable, type TableColumn } from '../../components/data-table';
 import { EmptyState, PanelError, RowActions } from '../../components/layout';
 import { Confirm, ErrorNotice, FormActions, Loading, Modal, Select } from '../../components/ui';
 import { Panel, SettingRow } from '../../components/workbench-ui';
-import {
-  hasCapability, originPullsApi, queryClient,
-  type CertificatePair, type ClientAuthCertificate, type OriginPullHostname, type OriginPullHostnameChange, type OriginPullsState,
-} from '../../lib/api';
+import { originPullsApi, queryClient, type CertificatePair, type ClientAuthCertificate, type OriginPullHostname, type OriginPullHostnameChange, type OriginPullsState } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
 import { Expiry, HOSTNAME } from './certificates-panel';
 import { PemField, usePemChecks, useServerFieldErrors, type PemErrors } from './custom-certificates-panel';
+import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 export const originPullsKey = (zoneId: string) => ['zone', zoneId, 'origin-pulls'] as const;
@@ -157,8 +154,7 @@ type Pending =
  */
 export function OriginPullsPanel({ zoneId, onOpenSettings }: { zoneId: string; onOpenSettings: () => void }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'ssl:write');
+  const canWrite = useCan('ssl:write');
   const { item } = route.useSearch();
   const navigate = useNavigate();
   const [pending, setPending] = useState<Pending | null>(null);

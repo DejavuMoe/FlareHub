@@ -8,11 +8,9 @@ import { useTranslation } from 'react-i18next';
 import { DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
 import { SkeletonBlock, Stat } from '../../components/layout';
 import { Panel, Segmented, SettingRow, compactNumber, formatBytes, niceCeil } from '../../components/workbench-ui';
-import {
-  analyticsApi, hasCapability, queryClient, type AnalyticsRange, type ArchivePolicy, type Granularity,
-} from '../../lib/api';
+import { analyticsApi, queryClient, type AnalyticsRange, type ArchivePolicy, type Granularity } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
+import { useCan } from '../../components/access';
 
 const RANGES: AnalyticsRange[] = ['24h', '7d', '30d', 'archive'];
 
@@ -131,8 +129,7 @@ function ArchivePanel({ zoneId, canWrite }: { zoneId: string; canWrite: boolean 
 
 export function AnalyticsTab({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'tweaks:write');
+  const canWrite = useCan('tweaks:write');
   const [range, setRange] = useState<AnalyticsRange>('24h');
   const analytics = useQuery({
     queryKey: ['zone', zoneId, 'analytics', range],

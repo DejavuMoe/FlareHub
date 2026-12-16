@@ -14,7 +14,7 @@ import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '..
 import { DateValue, ErrorNotice, FormActions, Modal, Select, formText } from '../components/ui';
 import { CopyButton, Panel, Segmented } from '../components/workbench-ui';
 import {
-  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, CREDENTIAL_EVENT, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
+  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, CREDENTIAL_EVENT, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, inboxQuery, notificationsApi, queryClient,
   type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type NotificationEvent, type User,
 } from '../lib/api';
 import { optimistic } from '../lib/optimistic';
@@ -24,6 +24,7 @@ import { useSearchState } from '../lib/search-state';
 import { sortRows, useUrlSort } from '../lib/table-sort';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
+import { can } from '../lib/permissions';
 
 const channelsKey = ['notifications', 'channels'] as const;
 const EVENT_LABELS: Record<NotificationEvent, string> = {
@@ -332,7 +333,7 @@ function Bindings() {
 export function NotificationsPage() {
   const { t } = useTranslation();
   const user = usePrincipal();
-  const admin = hasCapability(user, 'system:admin');
+  const admin = can(user, 'system:admin');
   const [search, update] = useSearchState({ view: 'inbox' });
   const tab = (VIEWS as readonly string[]).includes(search.view) ? search.view : 'inbox';
   // Each tab has its own filter and order: a switch starts the next one clean.

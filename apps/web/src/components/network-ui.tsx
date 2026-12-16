@@ -7,15 +7,15 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { CheckIcon, CopyIcon, type Icon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, hasCapability } from '../lib/api';
+import { ApiError } from '../lib/api';
 import type { DnsRouteOutcome } from '../lib/api-network';
 import { notify } from '../lib/toast';
-import { usePrincipal } from '../pages/auth';
 import { useCopy } from './workbench-ui';
+import { useCan } from './access';
 
-/** Tunnels, routes and Email Routing are all written with `dns:write`. */
+/** Tunnels, routes and Email Routing are all written with `dns:write` (checked on the page's account or zone). */
 export function useNetworkWrite() {
-  return hasCapability(usePrincipal(), 'dns:write');
+  return useCan('dns:write');
 }
 
 /** One line of text that truncates; the full value is in the tooltip. */

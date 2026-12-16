@@ -19,7 +19,7 @@ import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows, Stat } fr
 import { Confirm, DateValue, ErrorNotice, FormActions, Loading, Modal, Select, formText } from '../components/ui';
 import { Panel, formatValue } from '../components/workbench-ui';
 import {
-  blueprintsApi, driftApi, findZoneByCfId, hasCapability, queryClient, zonesQuery,
+  blueprintsApi, driftApi, findZoneByCfId, queryClient, zonesQuery,
   type DriftMonitor, type DriftReconcileResult, type DriftRun,
 } from '../lib/api';
 import { hotkey } from '../lib/hotkeys';
@@ -28,6 +28,8 @@ import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
 import { sortRows, useUrlSort } from '../lib/table-sort';
+import { can } from '../lib/permissions';
+import { ReadOnlyHint } from '../components/access';
 
 const monitorsKey = ['drift', 'monitors'] as const;
 const runsKey = (id: string) => ['drift', 'monitors', id, 'runs'] as const;
@@ -171,7 +173,7 @@ export function DriftPage() {
   const { t, i18n } = useTranslation();
   const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
-  const canWrite = hasCapability(user, 'tweaks:write');
+  const canWrite = can(user, 'tweaks:write');
   const monitors = useQuery({ queryKey: monitorsKey, queryFn: ({ signal }) => driftApi.monitors(signal), refetchInterval: 60_000 });
   const zones = useQuery(zonesQuery);
   const blueprints = useQuery({ queryKey: ['blueprints', 'list'], queryFn: ({ signal }) => blueprintsApi.list(signal), retry: false });
@@ -231,7 +233,7 @@ export function DriftPage() {
   });
 
   return <>
-    <PageHeader title={t('driftDetection')} description={t('driftDescription')}
+    <PageHeader title={t('driftDetection')} description={t('driftDescription')} meta={<ReadOnlyHint needs={['tweaks:write']} />}
       actions={<Button variant="ghost" shape="square" icon={ArrowsClockwiseIcon} loading={monitors.isFetching}
         aria-label={t('refresh')} {...hotkey('r')} onClick={() => void monitors.refetch()} />}
       primaryAction={canWrite && <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button>} />

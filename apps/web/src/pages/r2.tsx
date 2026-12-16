@@ -286,11 +286,10 @@ export function R2Page() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const search = route.useSearch();
-  const canWrite = useCanWriteStorage();
   const [creating, setCreating] = useState(false);
-  return <AccountPage title={t('nav_r2')} description={t('r2PageDescription')} account={search.account}
+  return <AccountPage title={t('nav_r2')} description={t('r2PageDescription')} account={search.account} needs={['platform:write']}
     onAccount={(account) => void navigate({ to: '/r2', search: { account } })}
-    actions={() => canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('sto_r2CreateBucket')}</Button>}>
+    actions={(_, canWrite) => canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('sto_r2CreateBucket')}</Button>}>
     {(accountId) => <R2Console accountId={accountId} creating={creating} onCreating={setCreating} />}
   </AccountPage>;
 }
