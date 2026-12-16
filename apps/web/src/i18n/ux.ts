@@ -109,6 +109,11 @@ export const enUx = {
   ux_replaceUndone: "Replace undone — the records are back to their previous values",
   ux_kvNoKeysHint: "Add a key above, or write to this namespace from a Worker binding.",
   ux_channelsEmptyHint: "Add a channel above to get approvals, drift and job results in Feishu, Telegram, Slack or a webhook.",
+  ux_discardTitle: "Discard unsaved changes?",
+  ux_discardClose: "What you entered in this dialog has not been saved. Closing it discards it.",
+  ux_discardLeave: "Changes here have not been saved. Leaving discards them.",
+  ux_keepEditing: "Keep editing",
+  ux_discard: "Discard",
 };
 
 export const zhCNUx: typeof enUx = {
@@ -221,4 +226,9 @@ export const zhCNUx: typeof enUx = {
   ux_replaceUndone: "已撤销替换，记录已恢复为原值",
   ux_kvNoKeysHint: "在上方添加键，或通过 Worker 绑定写入此命名空间。",
   ux_channelsEmptyHint: "在上方添加渠道，即可在飞书、Telegram、Slack 或 Webhook 中接收审批、漂移和任务结果。",
+  ux_discardTitle: "放弃未保存的更改？",
+  ux_discardClose: "此对话框中填写的内容尚未保存，关闭后将丢失。",
+  ux_discardLeave: "这里的更改尚未保存，离开后将丢失。",
+  ux_keepEditing: "继续编辑",
+  ux_discard: "放弃",
 };

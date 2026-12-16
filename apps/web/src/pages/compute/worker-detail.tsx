@@ -228,7 +228,7 @@ function EditCodeDialog({ accountId, name, content, initialModule, onClose }: {
       onClose();
     },
   });
-  return <Modal title={t('cmp_editCodeTitle', { name })} description={t('cmp_editCodeDescription')} size="full" busy={save.isPending} onClose={onClose}>
+  return <Modal title={t('cmp_editCodeTitle', { name })} description={t('cmp_editCodeDescription')} size="full" busy={save.isPending} onClose={onClose} dirty={dirty}>
     <form className="grid gap-4" onSubmit={(event: FormEvent) => { event.preventDefault(); if (dirty) save.mutate(); }}>
       {content.modules.length > 1 && <div className="w-72 max-w-full">
         <Select label={t('cmp_module')} value={current} onChange={setCurrent}

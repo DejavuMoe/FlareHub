@@ -250,7 +250,7 @@ function OrderDialog({ zoneId, certificates, onClose }: { zoneId: string; certif
     else onClose();
   }
 
-  return <Modal title={t('cc_orderTitle')} description={t('cc_orderDescription')} busy={save.isPending} onClose={onClose}>
+  return <Modal title={t('cc_orderTitle')} description={t('cc_orderDescription')} busy={save.isPending} onClose={onClose} dirty={changed}>
     <form className="grid gap-4" onSubmit={submit}>
       <ol className="m-0 grid list-none gap-2 p-0" aria-label={t('cc_orderTitle')}>
         {order.map((certificate, index) => <li key={certificate.id}
