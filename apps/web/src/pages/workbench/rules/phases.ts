@@ -1,3 +1,4 @@
+import { ERROR_CONTENT_TEMPLATES } from '@flarehub/shared';
 import type { TFunction } from 'i18next';
 import { RULE_PHASES, type RulesetRule } from '../../../lib/api-rules';
 
@@ -17,6 +18,7 @@ export const PHASE_ACTIONS: Record<string, string[]> = {
   http_request_cache_settings: ['set_cache_settings'],
   http_config_settings: ['set_config'],
   http_response_compression: ['compress_response'],
+  http_custom_errors: ['serve_error'],
 };
 
 export const CHALLENGE_ACTIONS = new Set(['managed_challenge', 'js_challenge', 'challenge']);
@@ -62,6 +64,8 @@ export function defaultParams(phase: string, action: string): Record<string, unk
       return { cache: true };
     case 'compress_response':
       return { algorithms: [{ name: 'default' }] };
+    case 'serve_error':
+      return { content_type: 'text/html', content: ERROR_CONTENT_TEMPLATES['text/html'] };
     default:
       return {};
   }

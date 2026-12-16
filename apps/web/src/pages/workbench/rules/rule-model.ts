@@ -1,3 +1,4 @@
+import { ERROR_CONTENT_MAX_BYTES, ERROR_CONTENT_TYPES, errorContentBytes } from '@flarehub/shared';
 import type { RuleInput, RulesetRule } from '../../../lib/api-rules';
 import { CHALLENGE_ACTIONS, defaultParams, defaultRatelimit } from './phases';
 
@@ -210,6 +211,18 @@ export function validateDraft(draft: RuleDraft, phase: string): DraftErrors {
     case 'compress_response':
       if (!Array.isArray(p.algorithms) || !p.algorithms.length) errors.algorithms = 'rul_errAlgorithms';
       break;
+    case 'serve_error': {
+      if (typeof p.asset_name === 'string') {
+        if (!p.asset_name) errors.asset = 'rul_errAssetRequired';
+      } else if (typeof p.content !== 'string' || !p.content.trim()) errors.content = 'rul_errResponseContent';
+      else if (errorContentBytes(p.content) > ERROR_CONTENT_MAX_BYTES) errors.content = 'rul_errContentTooBig';
+      if (!(ERROR_CONTENT_TYPES as readonly unknown[]).includes(p.content_type)) errors.contentType = 'rul_errContentType';
+      if (p.status_code !== undefined) {
+        const status = num(p.status_code);
+        if (status === null || !Number.isInteger(status) || status < 400 || status > 999) errors.status = 'rul_errErrorStatus';
+      }
+      break;
+    }
   }
 
   if (phase === 'http_ratelimit' && draft.ratelimit) {
