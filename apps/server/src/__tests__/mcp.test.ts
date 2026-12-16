@@ -112,6 +112,9 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         : path.endsWith('/firewall/lockdowns') ? [
             { id: 'lock-1', description: 'Admin', paused: true, priority: 2, urls: ['a.example.test/admin/*'],
               configurations: [{ target: 'ip', value: '192.0.2.7' }, { target: 'ip_range', value: '198.51.100.0/24' }], created_on: '2026-12-01T00:00:00Z' }]
+        : path.endsWith('/hold') ? { hold: false, hold_after: '2099-01-01T00:00:00Z', include_subdomains: true }
+        : path.endsWith('/security-center/securitytxt') ? { enabled: true, contact: ['mailto:security@a.example.test'], expires: '2020-01-01T00:00:00Z',
+            policy: ['https://a.example.test/policy'], preferred_languages: 'en' }
         : { id: 'record', name: 'www.a.example.test', type: 'A', content: '192.0.2.1' };
       return Response.json({ success: true, result });
     });
@@ -206,7 +209,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(25);
+      expect((await discovered.json() as any).result.tools).toHaveLength(27);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -308,6 +311,16 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       });
       expect(sqlite.query("SELECT COUNT(*) AS n FROM audit_logs WHERE action IN ('mcp.list_user_agent_rules', 'mcp.list_zone_lockdowns') AND status = 'ok'").get()).toEqual({ n: 2 });
       expect((await call(row.token, 'list_zone_lockdowns', { zone_id: 'zone-b' })).isError).toBe(true);
+      // A hold released until a future time reads as released, whatever `hold` says.
+      expect((await call(row.token, 'get_zone_hold', { zone_id: 'zone-a' })).structuredContent).toEqual({
+        zone: 'a.example.test', plan: 'free', available: false, state: 'released', includeSubdomains: true, releasedUntil: '2099-01-01T00:00:00.000Z',
+      });
+      expect((await call(row.token, 'get_security_txt', { zone_id: 'zone-a' })).structuredContent).toEqual({
+        zone: 'a.example.test', url: 'https://a.example.test/.well-known/security.txt',
+        securityTxt: { enabled: true, contact: ['mailto:security@a.example.test'], expires: '2020-01-01T00:00:00Z', encryption: [], acknowledgments: [],
+          canonical: [], policy: ['https://a.example.test/policy'], hiring: [], preferredLanguages: 'en', expired: true },
+      });
+      expect((await call(row.token, 'get_security_txt', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

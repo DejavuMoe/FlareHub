@@ -875,7 +875,6 @@ function registerExplorerRoutes(): void {
     current_period_start: daysAgo(12),
     current_period_end: new Date(Date.now() + 18 * 86_400_000).toISOString(),
   }));
-  route('GET', '/zones/:zoneId/hold', () => ({ hold: false, include_subdomains: false, hold_after: null }));
   route('GET', '/zones/:zoneId/available_plans', (req) =>
     (['free', 'pro', 'business', 'enterprise'] as const).map((plan) => ({
       id: hex(`plan:${plan}`),

@@ -4,7 +4,7 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
 const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events', 'firewall/access-rules', 'firewall/ua-rules',
-  'firewall/lockdowns']);
+  'firewall/lockdowns', 'hold', 'security-txt']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -70,6 +70,12 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       `${zone.name}: user agent rules`, JSON.stringify(uaRules).slice(0, 160));
     const lockdowns = await read('firewall/lockdowns');
     if (!flaky) ctx.check(Array.isArray(lockdowns?.rules) && lockdowns.rules.length <= lockdowns.limit, `${zone.name}: Zone Lockdown rules`, JSON.stringify(lockdowns).slice(0, 160));
+    const zoneHold = await read('hold');
+    if (!flaky) ctx.check(['on', 'off', 'released'].includes(zoneHold?.hold?.state) && zoneHold.available === (zoneHold.zone?.plan === 'enterprise'),
+      `${zone.name}: zone hold`, JSON.stringify(zoneHold).slice(0, 160));
+    const securityTxt = await read('security-txt');
+    if (!flaky) ctx.check(securityTxt?.url === `https://${zone.name}/.well-known/security.txt` && (securityTxt.securityTxt === null || securityTxt.securityTxt.contact.length > 0),
+      `${zone.name}: security.txt`, JSON.stringify(securityTxt).slice(0, 160));
     const waf = await read('waf/managed');
     if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
     const bots = await read('bots');
@@ -679,6 +685,33 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   }
   const lockAfter = await ctx.get(lockPath);
   ctx.check(lockAfter?.limit === 3 && !lockAfter.rules.some((rule: any) => rule.id === lockId), 'Zone Lockdown delete; the Pro limit is 3', JSON.stringify(lockAfter).slice(0, 200));
+
+  // security.txt: rejected without a proper contact, then saved, turned off and deleted on the Free scratch zone.
+  const txtPath = `${base}/security-txt`;
+  const txt = { contact: ['mailto:security@northwind.example'], expires: new Date(Date.now() + 180 * 86_400_000).toISOString(), policy: ['https://northwind.example/security/policy'] };
+  await ctx.send('PUT', txtPath, { ...txt, contact: ['security@northwind.example'] }, { expect: 400 });
+  const savedTxt = await ctx.send('PUT', txtPath, txt);
+  ctx.check(savedTxt?.securityTxt?.enabled === true && savedTxt.securityTxt.policy[0] === txt.policy[0], 'security.txt save', JSON.stringify(savedTxt).slice(0, 200));
+  await ctx.send('PUT', txtPath, { ...txt, enabled: false });
+  ctx.check((await ctx.get(txtPath))?.securityTxt?.enabled === false, 'security.txt turned off', '');
+  await ctx.send('DELETE', txtPath);
+  ctx.check((await ctx.get(txtPath))?.securityTxt === null, 'security.txt delete', '');
+
+  // Zone hold: refused on the Free zone; released, narrowed, resumed, removed and restored on the Enterprise zone.
+  await ctx.send('POST', `${base}/hold`, { includeSubdomains: false }, { expect: 400 });
+  const holdPath = `/api/zones/${ctx.zone('northwind.example').cfZoneId}/hold`;
+  const until = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const released = await ctx.send('DELETE', `${holdPath}?until=${encodeURIComponent(until)}`);
+  ctx.check(released?.hold?.state === 'released' && released.hold.releasedUntil, 'zone hold release', JSON.stringify(released).slice(0, 200));
+  const narrowed = await ctx.send('PATCH', holdPath, { includeSubdomains: false });
+  ctx.check(narrowed?.hold?.state === 'released' && narrowed.hold.includeSubdomains === false, 'zone hold change keeps the release', JSON.stringify(narrowed).slice(0, 200));
+  const resumed = await ctx.send('POST', holdPath, { includeSubdomains: false });
+  ctx.check(resumed?.hold?.state === 'on', 'zone hold resume', JSON.stringify(resumed).slice(0, 200));
+  const removed = await ctx.send('DELETE', holdPath);
+  ctx.check(removed?.hold?.state === 'off', 'zone hold remove', JSON.stringify(removed).slice(0, 200));
+  await ctx.send('PATCH', holdPath, { includeSubdomains: true }, { expect: 409 });
+  const restored = await ctx.send('POST', holdPath, { includeSubdomains: true });
+  ctx.check(restored?.hold?.state === 'on' && restored.hold.includeSubdomains === true, 'zone hold enable', JSON.stringify(restored).slice(0, 200));
 
   // Rules: create, edit, duplicate, delete; explain and dry run.
   const phase = 'http_request_firewall_custom';
