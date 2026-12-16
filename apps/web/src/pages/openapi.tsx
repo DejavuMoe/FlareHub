@@ -15,10 +15,12 @@ import { Confirm, DateValue, ErrorNotice, Select } from '../components/ui';
 import { CopyButton, JsonView, MethodBadge, Panel, RiskBadge } from '../components/workbench-ui';
 import { notify } from '../lib/toast';
 import {
-  accountsQuery, credentialsQuery, hasCapability, openapiApi, queryClient, zonesQuery,
+  accountsQuery, credentialsQuery, openapiApi, queryClient, zonesQuery,
   type OpenApiParameter, type OperationDetail,
 } from '../lib/api';
 import { usePrincipal } from './auth';
+import { can } from '../lib/permissions';
+import { ReadOnlyHint } from '../components/access';
 
 const route = getRouteApi('/_app/openapi');
 
@@ -87,7 +89,7 @@ function Inspector({ operationId }: { operationId: string }) {
   const detail = useQuery({ queryKey: ['openapi', 'operation', operationId], queryFn: ({ signal }) => openapiApi.operation(operationId, signal) });
   const zones = useQuery(zonesQuery);
   const accounts = useQuery(accountsQuery);
-  const credentials = useQuery({ ...credentialsQuery, enabled: hasCapability(user, 'credential:manage') });
+  const credentials = useQuery({ ...credentialsQuery, enabled: can(user, 'credential:manage') });
   const [pathValues, setPathValues] = useState<Record<string, string>>({});
   const [queryValues, setQueryValues] = useState<Record<string, string>>({});
   const [zoneId, setZoneId] = useState('');
@@ -137,7 +139,7 @@ function Inspector({ operationId }: { operationId: string }) {
   const upperMethod = op.method.toUpperCase();
   const risky = ['DELETE', 'PUT', 'PATCH'].includes(upperMethod);
   const mutating = risky || upperMethod === 'POST';
-  const canExecute = hasCapability(user, op.requiredCapability);
+  const canExecute = can(user, op.requiredCapability);
   const distinctZones = [...new Map((zones.data?.zones ?? []).map((zone) => [zone.cfZoneId, zone])).values()];
 
   return <Panel
@@ -270,7 +272,7 @@ export function OpenApiPage() {
   const total = results.data?.total ?? 0;
 
   return <>
-    <PageHeader title={t('nav_openapi')} description={<>
+    <PageHeader title={t('nav_openapi')} meta={<ReadOnlyHint needs={['openapi:execute_write']} />} description={<>
       {t('openapiDescription')}
       <span className="mt-1.5 flex min-h-5 flex-wrap gap-x-4 gap-y-1 text-xs">
         {meta.data && <>
@@ -279,7 +281,7 @@ export function OpenApiPage() {
           <span>{t('lastSynced')} <DateValue value={meta.data.syncedAt} /></span>
         </>}
       </span>
-    </>} actions={hasCapability(user, 'system:admin') &&
+    </>} actions={can(user, 'system:admin') &&
       <Button icon={GithubLogoIcon} loading={sync.isPending} onClick={() => sync.mutate()}>{t('syncOpenapi')}</Button>} />
     <ErrorNotice error={meta.error ?? sync.error} />
     {categories.length > 0 && <nav aria-label={t('opCategories')} className="flex flex-wrap gap-2">

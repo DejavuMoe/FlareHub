@@ -17,7 +17,7 @@ import {
 import { Confirm, DateValue, ErrorNotice, Modal } from '../components/ui';
 import { AvailabilityBadge, JobStatusBadge, PlanBadge, downloadText } from '../components/workbench-ui';
 import {
-  blueprintsApi, hasCapability, zonesQuery,
+  blueprintsApi, zonesQuery,
   type Blueprint, type BlueprintDryRun, type BlueprintInput, type BlueprintValue, type ZoneDryRun,
 } from '../lib/api';
 import { hotkey } from '../lib/hotkeys';
@@ -27,6 +27,8 @@ import { usePrincipal } from './auth';
 import { entryLabel, resolveEntry, valueSummary, type CatalogEntry } from './blueprint/catalog';
 import { BlueprintEditor, PlanTag, blueprintsKey, useCatalog } from './blueprint/editor';
 import { DataTable, tableColumns } from '../components/data-table';
+import { can } from '../lib/permissions';
+import { ReadOnlyHint } from '../components/access';
 
 const route = getRouteApi('/_app/blueprints');
 
@@ -311,9 +313,9 @@ function BlueprintDetail({ blueprint, canModify, canCreate, labels, onEdit, onDu
 export function BlueprintsPage() {
   const { t } = useTranslation();
   const user = usePrincipal();
-  const canCreate = hasCapability(user, 'tweaks:write');
-  const canApply = hasCapability(user, 'bulk:execute');
-  const isAdmin = hasCapability(user, 'system:admin');
+  const canCreate = can(user, 'tweaks:write');
+  const canApply = can(user, 'bulk:execute');
+  const isAdmin = can(user, 'system:admin');
   const navigate = useNavigate();
   const { id: selectedId, job: jobId } = route.useSearch();
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -346,7 +348,8 @@ export function BlueprintsPage() {
   </>;
 
   return <>
-    <PageHeader title={t('nav_blueprints')} description={t('bp_description')} primaryAction={createActions} />
+    <PageHeader title={t('nav_blueprints')} description={t('bp_description')} primaryAction={createActions}
+      meta={<ReadOnlyHint needs={['tweaks:write', 'bulk:execute']} />} />
     {list.isPending ? <SplitView list={<SkeletonBlock className="h-64" />}><SkeletonBlock className="h-80" /></SplitView>
       : list.isError ? <ErrorNotice error={list.error} retry={() => void list.refetch()} />
         : !blueprints.length ? <div className="panel">

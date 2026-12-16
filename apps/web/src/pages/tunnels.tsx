@@ -31,16 +31,15 @@ export function TunnelsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const search = route.useSearch();
-  const canWrite = useNetworkWrite();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const go = (next: { account?: string; item?: string; view?: string; q?: string; sort?: string }, replace = false) =>
     void navigate({ to: '/tunnels', search: next, replace });
   const view: TunnelView = TUNNEL_VIEWS.includes(search.view as TunnelView) ? (search.view as TunnelView) : 'overview';
   const close = () => setDialog(null);
 
-  return <AccountPage title={t('nav_tunnels')} description={t('tunnelsPageDescription')} account={search.account}
+  return <AccountPage title={t('nav_tunnels')} description={t('tunnelsPageDescription')} account={search.account} needs={['dns:write']}
     onAccount={(account) => go({ account }, true)}
-    actions={() => canWrite && !search.item
+    actions={(_, canWrite) => canWrite && !search.item
       ? <Button variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'create' })}>{t('net_createTunnel')}</Button> : null}>
     {(accountId) => <>
       {search.item
@@ -49,7 +48,7 @@ export function TunnelsPage() {
           onInstall={(tunnel) => setDialog({ kind: 'install', tunnel })}
           onRename={(tunnel) => setDialog({ kind: 'rename', tunnel })}
           onDelete={(tunnel) => setDialog({ kind: 'delete', tunnel })} />
-        : <TunnelList key={accountId} accountId={accountId} query={search.q ?? ''} canWrite={canWrite}
+        : <TunnelList key={accountId} accountId={accountId} query={search.q ?? ''}
           onQuery={(q) => go({ account: search.account, q: q || undefined, sort: search.sort }, true)}
           onCreate={() => setDialog({ kind: 'create' })}
           onDialog={setDialog} />}
@@ -66,14 +65,14 @@ export function TunnelsPage() {
   </AccountPage>;
 }
 
-function TunnelList({ accountId, query, canWrite, onQuery, onCreate, onDialog }: {
+function TunnelList({ accountId, query, onQuery, onCreate, onDialog }: {
   accountId: string;
   query: string;
-  canWrite: boolean;
   onQuery: (q: string) => void;
   onCreate: () => void;
   onDialog: (dialog: Dialog) => void;
 }) {
+  const canWrite = useNetworkWrite();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [sort, toggleSort] = useUrlSort();

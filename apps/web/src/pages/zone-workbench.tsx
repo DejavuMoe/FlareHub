@@ -6,11 +6,14 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { Suspense, lazy, useEffect, type ComponentType, type LazyExoticComponent } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Capability } from '@flarehub/shared';
+import { PermissionScope, ReadOnlyHint } from '../components/access';
 import { PageHeader, SkeletonBlock } from '../components/layout';
 import { ErrorNotice, StatusBadge } from '../components/ui';
 import { CopyButton, PlanBadge } from '../components/workbench-ui';
 import { PendingZoneBanner, dashboardUrl, useZoneActions } from '../components/zone-actions';
-import { findZoneByCfId, hasCapability, zonesQuery } from '../lib/api';
+import { findZoneByCfId, zonesQuery } from '../lib/api';
+import { can } from '../lib/permissions';
 import { trackRecentZone, useCommands } from '../lib/commands';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
@@ -18,6 +21,23 @@ import { WORKBENCH_TABS, WORKBENCH_TAB_ICONS, zoneTransitionName, type Workbench
 import { preloadTab, tabLoaders } from './workbench/tabs';
 
 const route = getRouteApi('/_app/zones/$zoneId');
+
+/**
+ * Permissions each tab changes things with; the header marks the tab read-only (or partly) when the user lacks
+ * them on this zone. Panels that need something else say so themselves (`ReadOnlyNote`).
+ */
+const TAB_WRITES: Record<WorkbenchTab, readonly Capability[]> = {
+  dns: ['dns:write'],
+  ssl: ['ssl:write', 'cache:purge'],
+  settings: ['tweaks:write', 'ssl:write'],
+  rulesets: ['rulesets:write'],
+  security: ['rulesets:write', 'tweaks:write'],
+  tweaks: ['tweaks:write', 'cache:purge'],
+  analytics: ['tweaks:write'],
+  // Rollback needs what changes the snapshot's resource; rows the user cannot roll back offer no rollback.
+  snapshots: ['dns:write', 'ssl:write', 'cache:purge', 'rulesets:write', 'tweaks:write'],
+  terraform: [],
+};
 
 const panels = Object.fromEntries(WORKBENCH_TABS.map((tab) => [tab, lazy(tabLoaders[tab])])) as
   Record<WorkbenchTab, LazyExoticComponent<ComponentType<{ zoneId: string }>>>;
@@ -30,8 +50,9 @@ export function ZoneWorkbenchPage() {
   const navigate = useNavigate();
   const zones = useQuery(zonesQuery);
   const zone = findZoneByCfId(zones.data?.zones, zoneId);
-  const canManage = hasCapability(user, 'zone:manage');
-  const { menu, dialogs } = useZoneActions({ canManage, onDeleted: () => void navigate({ to: '/', search: {} }) });
+  const scope = { accountId: zone?.cfAccountId, zoneId };
+  const canManage = can(user, 'zone:manage', scope);
+  const { menu, dialogs } = useZoneActions({ onDeleted: () => void navigate({ to: '/', search: {} }) });
   const Panel = panels[tab];
   const zoneName = zone?.name;
 
@@ -64,13 +85,14 @@ export function ZoneWorkbenchPage() {
       run: () => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer') },
   ]);
 
-  return <>
+  return <PermissionScope {...scope}>
     <PageHeader
       back={{ label: t('backToZones'), to: '/', search: {} }}
       title={<span className="inline-block" style={{ viewTransitionName: zoneTransitionName(zoneId) }}>{zone?.name ?? zoneId}</span>}
       meta={zone && <>
         <PlanBadge id={zone.planId} name={zone.planName} />
         <StatusBadge kind="zone" value={zone.paused ? 'paused' : zone.status} />
+        <ReadOnlyHint needs={TAB_WRITES[tab]} />
       </>}
       description={<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
         {zone && <span>{zone.accountName ?? zone.cfAccountId}</span>}
@@ -105,5 +127,5 @@ export function ZoneWorkbenchPage() {
       </Suspense>
     </div>
     {dialogs}
-  </>;
+  </PermissionScope>;
 }

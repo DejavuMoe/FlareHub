@@ -13,7 +13,7 @@ import { ClampedCode, EmptyState, PageHeader, PanelError, SkeletonRows, Stat } f
 import { DateValue, ErrorNotice } from '../components/ui';
 import { JobStatusBadge, Panel, Segmented } from '../components/workbench-ui';
 import {
-  accountsQuery, dnsApi, hasCapability, queryClient, snapshotsApi, type BulkReplaceExecution, type BulkReplacePreview, type DnsIndexCoverage,
+  accountsQuery, dnsApi, queryClient, snapshotsApi, type BulkReplaceExecution, type BulkReplacePreview, type DnsIndexCoverage,
   type MatchMode, type ReverseSearchResult,
 } from '../lib/api';
 import { useCommands } from '../lib/commands';
@@ -24,6 +24,8 @@ import { notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, VirtualRows, tableColumns } from '../components/data-table';
 import { sortRows, useUrlSort } from '../lib/table-sort';
+import { can } from '../lib/permissions';
+import { ReadOnlyHint } from '../components/access';
 
 const route = getRouteApi('/_app/dns/reverse-search');
 const SEARCH_TYPES = ['A', 'AAAA', 'CNAME', 'TXT', 'MX', 'NS', 'SRV', 'CAA'];
@@ -39,7 +41,7 @@ export function DnsReverseSearchPage() {
   const { t, i18n } = useTranslation();
   const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
-  const canExecute = hasCapability(user, 'bulk:execute') && hasCapability(user, 'dns:write');
+  const canExecute = can(user, 'bulk:execute') && can(user, 'dns:write');
   const navigate = useNavigate();
   const search = route.useSearch();
   const [input, setInput] = useState(search.q ?? '');
@@ -163,7 +165,7 @@ export function DnsReverseSearchPage() {
   const selecting = selected.size > 0;
 
   return <>
-    <PageHeader title={t('reverseSearch')} description={t('reverseSearchDescription')} />
+    <PageHeader title={t('reverseSearch')} description={t('reverseSearchDescription')} meta={<ReadOnlyHint needs={['bulk:execute', 'dns:write']} />} />
     <Panel>
       <form className="grid gap-2 p-3 sm:p-4" onSubmit={submit}>
         {/* One row, one height: field, match mode and submit are all default-size controls. */}

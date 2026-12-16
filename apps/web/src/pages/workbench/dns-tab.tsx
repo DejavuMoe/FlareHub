@@ -18,20 +18,18 @@ import { DateValue, Select } from '../../components/ui';
 import { UnsavedChangesGuard } from '../../components/unsaved';
 import { DnsSettingsView } from './dns-settings-panel';
 import { Panel, Segmented, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
-import {
-  ApiError, dnsApi, hasCapability, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput,
-} from '../../lib/api';
+import { ApiError, dnsApi, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput } from '../../lib/api';
 import { useCommands } from '../../lib/commands';
 import { hotkey, rowAction } from '../../lib/hotkeys';
 import { decodeQuickRecord, inferRecordType, isHostname, isIp, parseQuickRecord, type QuickRecord } from '../../lib/intents';
 import { describeError, optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
-import { usePrincipal } from '../auth';
 import { ImportDialog } from './dns-import';
 import { ScanDialog, usePendingScan } from './dns-scan';
 import { DataTable, VirtualRows, type TableColumn } from '../../components/data-table';
 import { sortRows, useUrlSort } from '../../lib/table-sort';
+import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
@@ -165,8 +163,7 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }:
 function DnsRecordsView({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
   const [sort, toggleSort] = useUrlSort();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'dns:write');
+  const canWrite = useCan('dns:write');
   const navigate = useNavigate();
   const urlSearch = route.useSearch();
   const [search, setSearch] = useState(urlSearch.q ?? '');

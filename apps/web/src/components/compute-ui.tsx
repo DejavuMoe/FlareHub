@@ -10,14 +10,14 @@ import { DownloadSimpleIcon, LockKeyIcon, PlusIcon } from '@phosphor-icons/react
 import { useMemo, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { hasCapability } from '../lib/api';
-import type { PagesSource } from '../lib/api-compute';
-import { usePrincipal } from '../pages/auth';
-import { CopyButton, downloadText, formatBytes } from './workbench-ui';
 
-/** Whether the signed-in user may change Workers / Pages (`platform:write`). */
+import type { PagesSource } from '../lib/api-compute';
+import { CopyButton, downloadText, formatBytes } from './workbench-ui';
+import { useCan } from './access';
+
+/** Whether the signed-in user may change Workers / Pages (`platform:write`) on the page's account. */
 export function useCanWriteCompute() {
-  return hasCapability(usePrincipal(), 'platform:write');
+  return useCan('platform:write');
 }
 
 /** Source of a Pages project: "GitHub · owner/repo" or "Direct upload". */

@@ -15,7 +15,7 @@ import { DetailList, EmptyState, PanelError, RowActions, SearchField } from '../
 import { DialogActions } from '../../../components/network-ui';
 import { DateValue, ErrorNotice, Modal, Select } from '../../../components/ui';
 import { CopyButton, Panel, Segmented } from '../../../components/workbench-ui';
-import { hasCapability, queryClient, type PlanId } from '../../../lib/api';
+import { queryClient, type PlanId } from '../../../lib/api';
 import {
   ACCESS_RULE_MODES, ACCESS_RULE_TARGETS, accessRulesApi, accessRulesKey,
   type AccessRule, type AccessRuleInput, type AccessRuleList, type AccessRuleMode, type AccessRulePatch, type AccessRuleScope, type AccessRuleTarget,
@@ -26,8 +26,8 @@ import { optimistic } from '../../../lib/optimistic';
 import { sortRows, useUrlSort } from '../../../lib/table-sort';
 import { notify } from '../../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../../lib/undo';
-import { usePrincipal } from '../../auth';
 import { countryBlockRefused, editable, guessTarget, matchesQuery, normalizeValue, sortRules, validValue } from './access-model';
+import { useCan } from '../../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 export const ACCESS_ITEM = 'access-';
@@ -69,8 +69,7 @@ function useRegionLabel() {
  */
 export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
-  const user = usePrincipal();
-  const canWriteZone = hasCapability(user, 'rulesets:write');
+  const canWriteZone = useCan('rulesets:write');
   const { item, q = '' } = route.useSearch();
   const navigate = useNavigate();
   const [sort, toggleSort] = useUrlSort();

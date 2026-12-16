@@ -11,13 +11,10 @@ import { EmptyState, PanelError, RowActions } from '../../components/layout';
 import { CodeArea } from '../../components/rules-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { CopyButton, Panel, Segmented, downloadText } from '../../components/workbench-ui';
-import {
-  hasCapability, originCaApi, queryClient,
-  type IssuedOriginCertificate, type OriginCertificate, type OriginCertificateInput,
-} from '../../lib/api';
+import { originCaApi, queryClient, type IssuedOriginCertificate, type OriginCertificate, type OriginCertificateInput } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
 import { Expiry, HOSTNAME, Hosts } from './certificates-panel';
+import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const originKey = (zoneId: string) => ['zone', zoneId, 'origin-certificates'] as const;
@@ -113,8 +110,7 @@ function IssuedDialog({ issued, onClose }: { issued: IssuedOriginCertificate; on
  */
 export function OriginCaPanel({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'ssl:write');
+  const canWrite = useCan('ssl:write');
   const { item } = route.useSearch();
   const navigate = useNavigate();
   const [issued, setIssued] = useState<IssuedOriginCertificate | null>(null);

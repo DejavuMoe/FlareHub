@@ -15,15 +15,12 @@ import { EmptyState, PanelError, RowActions } from '../../components/layout';
 import { CodeArea } from '../../components/rules-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { CopyButton, Panel, Segmented, downloadText } from '../../components/workbench-ui';
-import {
-  clientCertificatesApi, hasCapability, queryClient,
-  type ClientCertificate, type ClientCertificateInput, type ClientCertificateList, type IssuedClientCertificate,
-} from '../../lib/api';
+import { clientCertificatesApi, queryClient, type ClientCertificate, type ClientCertificateInput, type ClientCertificateList, type IssuedClientCertificate } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
 import { Expiry, HOSTNAME } from './certificates-panel';
 import { PemField } from './custom-certificates-panel';
 import { PemBlock } from './origin-ca-panel';
+import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const clientKey = (zoneId: string) => ['zone', zoneId, 'client-certificates'] as const;
@@ -206,8 +203,7 @@ function HostnamesPanel({ zoneId, data, canWrite, onEdit }: { zoneId: string; da
  */
 export function ClientCertificatesPanel({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'ssl:write');
+  const canWrite = useCan('ssl:write');
   const search = route.useSearch();
   const navigate = useNavigate();
   const filter: Filter = FILTERS.includes(search.status as Filter) ? search.status as Filter : 'active';

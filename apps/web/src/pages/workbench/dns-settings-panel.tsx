@@ -12,13 +12,10 @@ import { PanelError, SkeletonRows } from '../../components/layout';
 import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
 import { UnsavedChangesGuard } from '../../components/unsaved';
 import { CopyButton, Panel, SettingRow, SuccessNote } from '../../components/workbench-ui';
-import {
-  ApiError, dnsSettingsApi, dnssecApi, hasCapability, queryClient,
-  type DnsSettings, type DnsSettingsPatch, type DnsSettingsView as DnsSettingsData, type DnssecPatch, type NameserverType, type SoaRecord,
-} from '../../lib/api';
+import { ApiError, dnsSettingsApi, dnssecApi, queryClient, type DnsSettings, type DnsSettingsPatch, type DnsSettingsView as DnsSettingsData, type DnssecPatch, type NameserverType, type SoaRecord } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
 import { CustomNameserversDialog, TransfersPanel, settingsKey } from './dns-servers';
+import { useCan, PlanNeedBadge } from '../../components/access';
 
 const dnssecKey = (zoneId: string) => ['zone', zoneId, 'dnssec'] as const;
 
@@ -57,7 +54,7 @@ function ResolutionPanel({ zoneId, data, canWrite }: { zoneId: string; data: Dns
 
   return <Panel title={t('dset_resolution')} description={t('dset_resolutionDescription')}>
     <SettingRow label={t('dset_flatten')} description={!paid && !flatten ? t('dset_flattenPlan') : t(flatten ? 'dset_flattenOn' : 'dset_flattenOff')}>
-      {!paid && <Badge variant="neutral">{t('pro')}+</Badge>}
+      {!paid && <PlanNeedBadge need="pro" />}
       <Switch aria-label={t('dset_flatten')} checked={flatten} disabled={!canWrite || save.isPending || (!paid && !flatten)}
         onCheckedChange={toggle('flattenAllCnames')} />
     </SettingRow>
@@ -147,7 +144,7 @@ function NameserversPanel({ zoneId, data, canWrite }: { zoneId: string; data: Dn
     }}>
       <SettingRow label={t('dset_nsTtl')} description={enterprise ? t('dset_nsTtlHelp') : t('dset_nsTtlPlan')}
         warning={ttlDraft !== null && ttlInvalid ? t('dset_range', { min: 30, max: '86,400' }) : undefined}>
-        {!enterprise && <Badge variant="neutral">{t('enterprise')}</Badge>}
+        {!enterprise && <PlanNeedBadge need="enterprise" />}
         <div className="w-32">
           <Input aria-label={t('dset_nsTtl')} type="number" inputMode="numeric" size="sm" min={30} max={86400} value={ttlText}
             disabled={!canWrite || !enterprise || ttl.isPending} onChange={(event) => setTtlDraft(event.target.value)} />
@@ -264,8 +261,7 @@ const dnssecVariants: Record<string, BadgeVariant> = {
 
 export function DnssecPanel({ zoneId, secondary }: { zoneId: string; secondary: boolean }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'dns:write');
+  const canWrite = useCan('dns:write');
   const [confirming, setConfirming] = useState<'active' | 'disabled' | null>(null);
   const [notice, setNotice] = useState('');
   const dnssec = useQuery({ queryKey: dnssecKey(zoneId), queryFn: ({ signal }) => dnssecApi.get(zoneId, signal), retry: false });
@@ -354,8 +350,7 @@ export function DnssecPanel({ zoneId, secondary }: { zoneId: string; secondary: 
 
 /** DNS tab, Settings view: resolution options, nameservers, SOA and DNSSEC. */
 export function DnsSettingsView({ zoneId }: { zoneId: string }) {
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'dns:write');
+  const canWrite = useCan('dns:write');
   const query = useQuery({ queryKey: settingsKey(zoneId), queryFn: ({ signal }) => dnsSettingsApi.get(zoneId, signal) });
 
   if (query.isPending) return <div className="panel"><SkeletonRows rows={6} columns={2} /></div>;

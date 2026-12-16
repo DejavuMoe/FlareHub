@@ -14,7 +14,7 @@ import { DateValue, ErrorNotice, Select, StatusBadge } from '../components/ui';
 import { PlanBadge, Segmented } from '../components/workbench-ui';
 import { AddZoneDialog, useZoneActions } from '../components/zone-actions';
 import {
-  accountsQuery, api, ApiError, credentialsQuery, endpoint, hasCapability, queryClient, refreshAssets, zonesQuery,
+  accountsQuery, api, ApiError, credentialsQuery, endpoint, queryClient, refreshAssets, zonesQuery,
 } from '../lib/api';
 import { useCommands, useRecentZones } from '../lib/commands';
 import { hotkey } from '../lib/hotkeys';
@@ -23,6 +23,8 @@ import { zoneTransitionName } from '../lib/navigation';
 import { sortRows, useUrlSort } from '../lib/table-sort';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
+import { can } from '../lib/permissions';
+import { ReadOnlyHint } from '../components/access';
 
 const overview = getRouteApi('/_app/');
 
@@ -45,9 +47,9 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
   const [adding, setAdding] = useState(false);
   const zones = useQuery(zonesQuery);
   const accounts = useQuery(accountsQuery);
-  const canSync = hasCapability(user, 'credential:manage');
-  const canManage = hasCapability(user, 'zone:manage');
-  const { menu, dialogs } = useZoneActions({ canManage });
+  const canSync = can(user, 'credential:manage');
+  const canManage = can(user, 'zone:manage');
+  const { menu, dialogs } = useZoneActions();
   const sync = useMutation({
     mutationFn: async () => {
       const { credentials } = await queryClient.fetchQuery(credentialsQuery);
@@ -113,7 +115,7 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
   ]);
 
   return <>
-    <PageHeader title={t('nav_zones')} description={t('zn_description')} actions={<>
+    <PageHeader title={t('nav_zones')} description={t('zn_description')} meta={<ReadOnlyHint needs={['zone:manage', 'credential:manage']} />} actions={<>
       <Button variant="ghost" shape="square" icon={ArrowsClockwiseIcon} loading={zones.isFetching || accounts.isFetching}
         aria-label={t('refresh')} {...hotkey('r')} onClick={() => void refreshAssets()} />
       {canSync && <Button icon={CloudArrowDownIcon} loading={sync.isPending} data-tip={t('ux_syncHint')}

@@ -16,16 +16,16 @@ import { DetailList, EmptyState, PanelError, RowActions, SearchField } from '../
 import { DialogActions } from '../../../components/network-ui';
 import { DateValue, ErrorNotice, Modal } from '../../../components/ui';
 import { Panel } from '../../../components/workbench-ui';
-import { hasCapability, queryClient } from '../../../lib/api';
+import { queryClient } from '../../../lib/api';
 import { lockdownInput, lockdownsApi, lockdownsKey, type Lockdown, type LockdownInput, type LockdownList } from '../../../lib/api-security';
 import { useCommands } from '../../../lib/commands';
 import { hotkey, rowAction } from '../../../lib/hotkeys';
 import { optimistic } from '../../../lib/optimistic';
 import { sortRows, useUrlSort } from '../../../lib/table-sort';
 import { deleteWithUndo, notifyWithUndo } from '../../../lib/undo';
-import { usePrincipal } from '../../auth';
 import { lockdownMatches, readLockdownDraft, sortLockdowns } from './firewall-tools-model';
 import { CustomRulesTip, shorten, ToolQuota } from './tools-ui';
+import { useCan } from '../../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 export const LOCKDOWN_ITEM = 'lockdown-';
@@ -45,7 +45,7 @@ function Few({ items, max, more }: { items: string[]; max: number; more: (n: num
  */
 export function LockdownPanel({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
-  const canWrite = hasCapability(usePrincipal(), 'rulesets:write');
+  const canWrite = useCan('rulesets:write');
   const { item, q = '' } = route.useSearch();
   const navigate = useNavigate();
   const [sort, toggleSort] = useUrlSort();

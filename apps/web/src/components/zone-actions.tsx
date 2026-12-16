@@ -15,6 +15,8 @@ import { changeWithUndo, notifyWithUndo } from '../lib/undo';
 import { RowActions, TypedConfirm, type RowAction } from './layout';
 import { ErrorNotice, Modal, Select } from './ui';
 import { CopyButton } from './workbench-ui';
+import { can } from '../lib/permissions';
+import { usePrincipal } from '../pages/auth';
 
 export function dashboardUrl(zone: Pick<Zone, 'cfAccountId' | 'name'>) {
   return `https://dash.cloudflare.com/${encodeURIComponent(zone.cfAccountId)}/${encodeURIComponent(zone.name)}`;
@@ -100,8 +102,9 @@ export function AddZoneDialog({ onClose, defaultAccount }: { onClose: () => void
  * direction and is sent immediately, with Undo running the inverse. Deleting a zone cannot be taken back, so
  * it keeps the typed confirmation.
  */
-export function useZoneActions({ canManage, onDeleted }: { canManage: boolean; onDeleted?: () => void }) {
+export function useZoneActions({ onDeleted }: { onDeleted?: () => void } = {}) {
   const { t } = useTranslation();
+  const user = usePrincipal();
   const [deleting, setDeleting] = useState<Zone | null>(null);
   type ZoneList = { zones: Zone[] };
   const withPaused = (zoneId: string, paused: boolean) => (data: ZoneList): ZoneList => ({
@@ -136,14 +139,18 @@ export function useZoneActions({ canManage, onDeleted }: { canManage: boolean; o
     },
   });
 
-  const actionsFor = (zone: Zone): Array<RowAction | false> => [
-    { label: t('openInCloudflare'), icon: ArrowSquareOutIcon, onSelect: () => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer') },
-    canManage && zone.status === 'pending' && { label: t('zn_recheck'), icon: CheckCircleIcon, onSelect: () => check.mutate(zone) },
-    canManage && (zone.paused
-      ? { label: t('zn_resume'), icon: PlayIcon, onSelect: () => resume.mutate({ zone, paused: false }) }
-      : { label: t('zn_pause'), icon: PauseIcon, onSelect: () => pauseZone(zone) }),
-    canManage && { label: t('zn_delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(zone); } },
-  ];
+  const actionsFor = (zone: Zone): Array<RowAction | false> => {
+    // Each zone on its own: a binding on one zone or account does not reach the others.
+    const canManage = can(user, 'zone:manage', { accountId: zone.cfAccountId, zoneId: zone.cfZoneId });
+    return [
+      { label: t('openInCloudflare'), icon: ArrowSquareOutIcon, onSelect: () => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer') },
+      canManage && zone.status === 'pending' && { label: t('zn_recheck'), icon: CheckCircleIcon, onSelect: () => check.mutate(zone) },
+      canManage && (zone.paused
+        ? { label: t('zn_resume'), icon: PlayIcon, onSelect: () => resume.mutate({ zone, paused: false }) }
+        : { label: t('zn_pause'), icon: PauseIcon, onSelect: () => pauseZone(zone) }),
+      canManage && { label: t('zn_delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(zone); } },
+    ];
+  };
 
   /** `size="base"` for the page header, where the menu sits next to 36px buttons. */
   const menu = (zone: Zone, size: 'sm' | 'base' = 'sm') => <RowActions size={size} actions={actionsFor(zone)} />;

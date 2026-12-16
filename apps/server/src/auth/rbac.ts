@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { Capability, ScopeType } from '@flarehub/shared';
+import { GLOBAL_ONLY_CAPABILITIES, type Capability, type ScopeType } from '@flarehub/shared';
 import { db } from '../db';
 import { roles, userRoleBindings, users } from '../db/schema';
 
@@ -54,15 +54,6 @@ export async function loadPrincipal(userId: string): Promise<AuthPrincipal | nul
     bindings,
   };
 }
-
-/**
- * System-wide capabilities that only make sense globally: a binding scoped to an account or
- * zone never grants them (otherwise a zone-scoped Admin could manage users or credentials).
- */
-export const GLOBAL_ONLY_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
-  'system:admin',
-  'credential:manage',
-]);
 
 /**
  * Evaluates whether a principal holds a capability within an optional account/zone scope.
