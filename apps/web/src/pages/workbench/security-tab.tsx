@@ -1,0 +1,286 @@
+import { Badge } from '@cloudflare/kumo/components/badge';
+import { Banner } from '@cloudflare/kumo/components/banner';
+import { Button } from '@cloudflare/kumo/components/button';
+import { Switch } from '@cloudflare/kumo/components/switch';
+import {
+  ArrowLineUpIcon, ArrowsClockwiseIcon, GearSixIcon, PencilSimpleIcon, PlusIcon, RocketLaunchIcon, ShieldCheckeredIcon, ShieldSlashIcon, TrashIcon,
+} from '@phosphor-icons/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
+import { ClampedCode, EmptyState, SkeletonBlock, SkeletonRows } from '../../components/layout';
+import { ErrorNotice } from '../../components/ui';
+import { Panel, PlanBadge } from '../../components/workbench-ui';
+import { hasCapability, queryClient, snapshotsApi } from '../../lib/api';
+import {
+  wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
+} from '../../lib/api-security';
+import { useCommands } from '../../lib/commands';
+import { hotkey, rowAction } from '../../lib/hotkeys';
+import { describeError } from '../../lib/optimistic';
+import { notify } from '../../lib/toast';
+import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
+import { usePrincipal } from '../auth';
+import { DeploymentEditor } from './security/deployment-editor';
+import { ExceptionEditor } from './security/exception-editor';
+import { emptyOverrides, orderedRulesets, overridesSummary, skipSummary } from './security/managed-model';
+
+const route = getRouteApi('/_app/zones/$zoneId');
+const EXCEPTION = 'exception-';
+const NEW_EXCEPTION = EXCEPTION + 'new';
+const RULESET_ID = /^[0-9a-f]{32}$/;
+const snapshotsKey = (zoneId: string) => ['zone', zoneId, 'snapshots'] as const;
+
+/**
+ * Zone "Security" tab. WAF managed rules: the managed rulesets the zone's plan includes, deployed or not, and the
+ * exceptions that skip them, in the order Cloudflare runs them. `item` = a ruleset id (its settings) or
+ * `exception-<rule id>` / `exception-new`.
+ */
+export function SecurityTab({ zoneId }: { zoneId: string }) {
+  const { t } = useTranslation();
+  const user = usePrincipal();
+  const canWrite = hasCapability(user, 'rulesets:write');
+  const { item } = route.useSearch();
+  const navigate = useNavigate();
+  const overview = useQuery({ queryKey: wafKey(zoneId), queryFn: ({ signal }) => wafApi.overview(zoneId, signal) });
+  const data = overview.data;
+
+  const setItem = (next: string | undefined) => void navigate({
+    to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'security' as const, item: next }), replace: !next,
+  });
+
+  function apply(result: WafWriteResult) {
+    queryClient.setQueryData<ManagedOverview>(wafKey(zoneId), (cached) => cached && { ...cached, ...result.overview });
+    void queryClient.invalidateQueries({ queryKey: snapshotsKey(zoneId) });
+  }
+
+  /** A change made at once: its snapshot takes it back while the toast is up. */
+  function done(message: string, result: WafWriteResult) {
+    const snapshotId = result.snapshotId;
+    if (!result.changed || !snapshotId) { notify.success(result.changed ? message : t('rul_noChanges')); return; }
+    notifyWithUndo(message, () => void snapshotsApi.rollback(snapshotId)
+      .then(() => notify.info(t('ux_undone')))
+      .catch((error: unknown) => notify.error(t('waf_undoFailed'), describeError(error)))
+      .finally(() => {
+        void queryClient.invalidateQueries({ queryKey: wafKey(zoneId) });
+        void queryClient.invalidateQueries({ queryKey: snapshotsKey(zoneId) });
+      }));
+  }
+
+  const failed = (title: string) => (error: unknown) => notify.error(title, describeError(error));
+
+  const deploy = useMutation({
+    mutationFn: (ruleset: ManagedRulesetInfo) => wafApi.deploy(zoneId, ruleset.id, { enabled: true, expression: 'true', overrides: emptyOverrides() }),
+    onSuccess: (result, ruleset) => { apply(result); done(t('waf_deployed', { name: ruleset.name }), result); },
+    onError: failed(t('waf_deployFailed')),
+  });
+
+  /** Optimistic on/off switch for a deployment or an exception; the toast's Undo flips it back. */
+  const toggle = useMutation({
+    mutationFn: ({ kind, id, enabled }: { kind: 'deployment' | 'exception'; id: string; name: string; enabled: boolean }) =>
+      kind === 'deployment' ? wafApi.setEnabled(zoneId, id, enabled) : wafApi.updateException(zoneId, id, { enabled }),
+    onMutate: ({ kind, id, enabled }) => {
+      const previous = queryClient.getQueryData<ManagedOverview>(wafKey(zoneId));
+      queryClient.setQueryData<ManagedOverview>(wafKey(zoneId), (cached) => cached && (kind === 'deployment'
+        ? { ...cached, deployments: cached.deployments.map((entry) => entry.rulesetId === id ? { ...entry, enabled } : entry) }
+        : { ...cached, exceptions: cached.exceptions.map((entry) => entry.ruleId === id ? { ...entry, enabled } : entry) }));
+      return { previous };
+    },
+    onError: (error, _vars, context) => {
+      if (context?.previous) queryClient.setQueryData(wafKey(zoneId), context.previous);
+      failed(t('waf_toggleFailed'))(error);
+    },
+    onSuccess: (result, vars) => {
+      apply(result);
+      const key = vars.kind === 'deployment' ? (vars.enabled ? 'waf_turnedOn' : 'waf_turnedOff') : (vars.enabled ? 'waf_exceptionOn' : 'waf_exceptionOff');
+      notifyWithUndo(t(key, { name: vars.name }), () => toggle.mutate({ ...vars, enabled: !vars.enabled }));
+    },
+  });
+
+  const moveFirst = useMutation({
+    mutationFn: (exception: WafException) => wafApi.updateException(zoneId, exception.ruleId, { first: true }),
+    onSuccess: (result, exception) => { apply(result); done(t('waf_moved', { name: exception.description || t('waf_exceptionUntitled') }), result); },
+    onError: failed(t('waf_moveFailed')),
+  });
+
+  function removeDeployment(deployment: ManagedDeployment) {
+    deleteWithUndo<ManagedOverview>({
+      queryKey: wafKey(zoneId),
+      hide: (cached) => ({ ...cached, deployments: cached.deployments.filter((entry) => entry.rulesetId !== deployment.rulesetId) }),
+      commit: () => wafApi.remove(zoneId, deployment.rulesetId),
+      message: t('waf_removed', { name: deployment.name }),
+      invalidate: [snapshotsKey(zoneId)],
+    });
+  }
+
+  function removeException(exception: WafException) {
+    deleteWithUndo<ManagedOverview>({
+      queryKey: wafKey(zoneId),
+      hide: (cached) => ({ ...cached, exceptions: cached.exceptions.filter((entry) => entry.ruleId !== exception.ruleId) }),
+      commit: () => wafApi.deleteException(zoneId, exception.ruleId),
+      message: t('waf_exceptionDeleted', { name: exception.description || t('waf_exceptionUntitled') }),
+      invalidate: [snapshotsKey(zoneId)],
+    });
+  }
+
+  useCommands([
+    canWrite && data && { id: 'waf.exception', title: t('waf_addException'), icon: PlusIcon, shortcut: 'c',
+      keywords: 'waf exception skip allow bypass 例外 跳过', run: () => setItem(NEW_EXCEPTION) },
+    { id: 'waf.refresh', title: t('waf_refresh'), icon: ArrowsClockwiseIcon, shortcut: 'r', keywords: 'refresh reload waf managed 刷新',
+      run: () => void overview.refetch() },
+  ]);
+
+  if (overview.isPending) {
+    return <div className="grid gap-4">
+      <div className="panel"><SkeletonBlock className="h-12" /><SkeletonRows rows={4} columns={3} /></div>
+      <div className="panel"><SkeletonRows rows={2} columns={3} /></div>
+    </div>;
+  }
+  if (overview.isError) return <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />;
+  if (!data) return null;
+
+  const deployed = new Map(data.deployments.map((deployment) => [deployment.rulesetId, deployment]));
+  const rulesets = orderedRulesets(data.rulesets, data.deployments);
+  const editingRuleset = item && RULESET_ID.test(item) ? data.rulesets.find((ruleset) => ruleset.id === item) : undefined;
+  const editingException = item?.startsWith(EXCEPTION) && item !== NEW_EXCEPTION
+    ? data.exceptions.find((exception) => exception.ruleId === item.slice(EXCEPTION.length)) : undefined;
+  const busy = (kind: 'deployment' | 'exception', id: string) => toggle.isPending && toggle.variables?.kind === kind && toggle.variables.id === id;
+  const ineffective = data.exceptions.filter((exception) => exception.ineffective).length;
+
+  return <div className="grid gap-4">
+    <Panel title={t('waf_managedTitle')} description={t('waf_managedDescription')} actions={<>
+      <PlanBadge id={data.zone.plan} />
+      <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} {...hotkey('r')}
+        loading={overview.isFetching} onClick={() => void overview.refetch()} />
+    </>}>
+      {data.otherRules > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
+        <Banner variant="default" size="sm" description={t('waf_otherRules', { count: data.otherRules })} />
+      </div>}
+      {rulesets.length === 0
+        ? <EmptyState icon={ShieldCheckeredIcon} title={t('waf_noRulesets')} description={t('waf_noRulesetsHint')} />
+        : <ul className="m-0 grid list-none p-0">
+          {rulesets.map((ruleset) => <RulesetRow key={ruleset.id} ruleset={ruleset} deployment={deployed.get(ruleset.id) ?? null} canWrite={canWrite}
+            plan={data.zone.plan} toggling={busy('deployment', ruleset.id)} deploying={deploy.isPending && deploy.variables?.id === ruleset.id}
+            onOpen={() => setItem(ruleset.id)} onDeploy={() => deploy.mutate(ruleset)} onRemove={removeDeployment}
+            onToggle={(deployment, enabled) => toggle.mutate({ kind: 'deployment', id: deployment.rulesetId, name: deployment.name, enabled })} />)}
+        </ul>}
+    </Panel>
+
+    <Panel title={t('waf_exceptionsTitle')} description={t('waf_exceptionsDescription')}
+      actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setItem(NEW_EXCEPTION)}>{t('waf_addException')}</Button>}>
+      {ineffective > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
+        <Banner variant="alert" size="sm" description={t('waf_ineffectiveBanner', { count: ineffective })} />
+      </div>}
+      {data.exceptions.length === 0
+        ? <EmptyState compact icon={ShieldSlashIcon} title={t('waf_noExceptions')} description={t(canWrite ? 'waf_noExceptionsHint' : 'waf_noExceptionsReadOnly')} />
+        : <ul className="m-0 grid list-none p-0">
+          {data.exceptions.map((exception) => <ExceptionRow key={exception.ruleId} exception={exception} rulesets={data.rulesets} canWrite={canWrite}
+            toggling={busy('exception', exception.ruleId)} moving={moveFirst.isPending && moveFirst.variables?.ruleId === exception.ruleId}
+            onOpen={() => setItem(EXCEPTION + exception.ruleId)} onMove={() => moveFirst.mutate(exception)} onDelete={() => removeException(exception)}
+            onToggle={(enabled) => toggle.mutate({ kind: 'exception', id: exception.ruleId, name: exception.description || t('waf_exceptionUntitled'), enabled })} />)}
+        </ul>}
+    </Panel>
+
+    {editingRuleset && <DeploymentEditor key={editingRuleset.id} zoneId={zoneId} ruleset={editingRuleset} deployment={deployed.get(editingRuleset.id) ?? null}
+      regexAllowed={data.regexAllowed} canWrite={canWrite} onClose={() => setItem(undefined)}
+      onSaved={(result, created) => {
+        apply(result);
+        setItem(undefined);
+        done(t(created ? 'waf_deployed' : 'waf_saved', { name: editingRuleset.name }), result);
+      }} />}
+    {(item === NEW_EXCEPTION && canWrite || editingException) && <ExceptionEditor key={item} zoneId={zoneId} exception={editingException ?? null}
+      rulesets={data.rulesets} deployments={data.deployments} regexAllowed={data.regexAllowed} canWrite={canWrite}
+      onClose={() => setItem(undefined)}
+      onSaved={(result, created) => {
+        apply(result);
+        setItem(undefined);
+        done(t(created ? 'waf_exceptionAdded' : 'waf_exceptionSaved'), result);
+      }} />}
+  </div>;
+}
+
+function RulesetRow({ ruleset, deployment, canWrite, plan, toggling, deploying, onOpen, onDeploy, onRemove, onToggle }: {
+  ruleset: ManagedRulesetInfo;
+  deployment: ManagedDeployment | null;
+  canWrite: boolean;
+  plan: string;
+  toggling: boolean;
+  deploying: boolean;
+  onOpen: () => void;
+  onDeploy: () => void;
+  onRemove: (deployment: ManagedDeployment) => void;
+  onToggle: (deployment: ManagedDeployment, enabled: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const locked = !deployment && !ruleset.available;
+  const description = ruleset.key ? t('waf_desc_' + ruleset.key) : ruleset.description;
+  const required = ruleset.plans?.[0];
+  return <li data-kb-row className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-kumo-hairline px-4 py-3 last:border-b-0">
+    <div className="grid min-w-0 flex-1 basis-80 gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {deployment && <span className="text-xs tabular-nums text-kumo-subtle" title={t('waf_positionHint')}>#{deployment.position}</span>}
+        <button type="button" className="truncate text-left text-sm font-medium hover:underline" {...rowAction('open')} onClick={onOpen}>{ruleset.name}</button>
+        {deployment
+          ? <Badge variant={deployment.enabled ? 'success' : 'neutral'}>{t(deployment.enabled ? 'waf_active' : 'waf_paused')}</Badge>
+          : <Badge variant="outline">{t('waf_notDeployed')}</Badge>}
+        {ruleset.deprecated && <Badge variant="warning">{t('waf_deprecated')}</Badge>}
+        {locked && required && <PlanBadge id={required} />}
+      </div>
+      {description && <p className="m-0 text-xs text-kumo-subtle">{description}</p>}
+      {deployment && <p className="m-0 text-xs">
+        <span className="text-kumo-subtle">{t(deployment.expression.trim() === 'true' ? 'waf_scopeAllShort' : 'waf_scopeCustomShort')} · </span>
+        {overridesSummary(t, deployment)}
+      </p>}
+      {locked && <p className="m-0 text-xs text-kumo-subtle">{t('waf_needsPlan', { plan: t(required ?? 'pro'), current: t(plan) })}</p>}
+      {!deployment && ruleset.deprecated && !locked && <p className="m-0 text-xs text-kumo-subtle">{t('waf_deprecatedHint')}</p>}
+    </div>
+    <div className="flex items-center gap-2">
+      {deployment ? <>
+        <Switch aria-label={t('waf_enabledOf', { name: ruleset.name })} checked={deployment.enabled} disabled={!canWrite || toggling}
+          onCheckedChange={(enabled) => onToggle(deployment, enabled)} />
+        <Button size="sm" icon={canWrite ? GearSixIcon : undefined} onClick={onOpen}>{t(canWrite ? 'waf_configure' : 'waf_view')}</Button>
+        {canWrite && <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('waf_removeOf', { name: ruleset.name })}
+          {...rowAction('delete')} onClick={() => onRemove(deployment)} />}
+      </> : canWrite && !locked && !ruleset.deprecated ? <>
+        <Button size="sm" variant="ghost" onClick={onOpen}>{t('waf_configureFirst')}</Button>
+        <Button size="sm" variant="primary" icon={RocketLaunchIcon} loading={deploying} onClick={onDeploy}>{t('waf_deploy')}</Button>
+      </> : <Button size="sm" variant="ghost" onClick={onOpen}>{t('waf_viewRules')}</Button>}
+    </div>
+  </li>;
+}
+
+function ExceptionRow({ exception, rulesets, canWrite, toggling, moving, onOpen, onMove, onDelete, onToggle }: {
+  exception: WafException;
+  rulesets: ManagedRulesetInfo[];
+  canWrite: boolean;
+  toggling: boolean;
+  moving: boolean;
+  onOpen: () => void;
+  onMove: () => void;
+  onDelete: () => void;
+  onToggle: (enabled: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const name = exception.description || t('waf_exceptionUntitled');
+  return <li data-kb-row className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-kumo-hairline px-4 py-3 last:border-b-0">
+    <div className="grid min-w-0 flex-1 basis-80 gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs tabular-nums text-kumo-subtle" title={t('waf_positionHint')}>#{exception.position}</span>
+        <button type="button" className="truncate text-left text-sm font-medium hover:underline" {...rowAction('open')} onClick={onOpen}>{name}</button>
+        {exception.ineffective && <Badge variant="warning">{t('waf_noEffect')}</Badge>}
+        {!exception.logging && <Badge variant="neutral">{t('waf_noLogging')}</Badge>}
+      </div>
+      <ClampedCode text={exception.expression} lines={2} />
+      <p className="m-0 text-xs text-kumo-subtle">{skipSummary(t, exception.skip, rulesets)}</p>
+      {exception.ineffective && <p className="m-0 text-xs text-kumo-warning">{t('waf_noEffectHint')}</p>}
+    </div>
+    <div className="flex items-center gap-2">
+      {exception.ineffective && canWrite && <Button size="sm" icon={ArrowLineUpIcon} loading={moving} onClick={onMove}>{t('waf_moveFirst')}</Button>}
+      <Switch aria-label={t('waf_enabledOf', { name })} checked={exception.enabled} disabled={!canWrite || toggling} onCheckedChange={onToggle} />
+      <Button size="sm" variant="ghost" shape="square" icon={PencilSimpleIcon} aria-label={t(canWrite ? 'waf_editOf' : 'waf_viewOf', { name })}
+        {...rowAction('edit')} onClick={onOpen} />
+      {canWrite && <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('waf_deleteOf', { name })}
+        {...rowAction('delete')} onClick={onDelete} />}
+    </div>
+  </li>;
+}

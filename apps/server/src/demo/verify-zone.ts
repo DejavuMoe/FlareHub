@@ -3,7 +3,7 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
-const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform']);
+const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -62,6 +62,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const transfers = await read('dns-settings/transfers');
     ctx.check(transfers && 'incoming' in transfers && 'outgoing' in transfers && !JSON.stringify(transfers).includes('secret'), `${zone.name}: zone transfers without TSIG secrets`, JSON.stringify(transfers).slice(0, 160));
     await read('firewall/access-rules');
+    const waf = await read('waf/managed');
+    if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
     const rulesets = await read('rulesets');
     const tweaks = await read('tweaks');
     for (const range of ['24h', '7d', '30d']) {
@@ -313,6 +315,84 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     await ctx.send('POST', `${base}/scan`, {}, { expect: 202 });
     const first = ((await ctx.get(`${base}/scan`))?.records ?? []).length;
     ctx.check(first >= 3 && first < 9, 'a new scan reports its first records at once', `got ${first}`);
+  });
+
+  // ---- WAF managed rules: deployments, OWASP, exceptions, plan limits -------------------------------------------
+  await ctx.section('zone:waf-managed', async () => {
+    const zone = ctx.zone('northwind.example');
+    const base = `/api/zones/${zone.cfZoneId}/waf/managed`;
+    const before = await ctx.get(base);
+    ctx.check(before?.deployments?.length === 2 && before?.exceptions?.length === 2 && before.exceptions.every((e: any) => !e.ineffective),
+      'northwind.example runs two managed rulesets behind two exceptions', JSON.stringify(before).slice(0, 200));
+    const owasp = before?.deployments?.find((d: any) => d.owasp);
+    const cloudflare = before?.deployments?.find((d: any) => !d.owasp);
+    ctx.check(owasp?.owasp?.paranoiaLevel === 2 && owasp.owasp.scoreThreshold === 60 && owasp.owasp.action === 'managed_challenge',
+      'OWASP reads as paranoia level 2, low sensitivity, managed challenge', JSON.stringify(owasp?.owasp));
+    if (!owasp || !cloudflare) return;
+    const detail = await ctx.get(`${base}/rulesets/${owasp.rulesetId}`);
+    ctx.check(detail?.rules?.length > 0 && detail.categories?.some((c: any) => c.name === 'paranoia-level-4'), 'the OWASP ruleset lists its rules and paranoia tags');
+    await ctx.send('GET', `${base}/rulesets/not-a-ruleset`, undefined, { expect: 400 });
+
+    const raised = await ctx.send('PUT', `${base}/deployments/${owasp.rulesetId}`, {
+      enabled: true, expression: owasp.expression, overrides: owasp.overrides, owasp: { paranoiaLevel: 3, scoreThreshold: 25, action: 'block' },
+    });
+    const raisedOwasp = raised?.overview?.deployments?.find((d: any) => d.rulesetId === owasp.rulesetId);
+    ctx.check(raisedOwasp?.owasp?.paranoiaLevel === 3 && raisedOwasp.position === owasp.position && raised.snapshotId, 'OWASP is raised in place, with a snapshot');
+    if (raised?.snapshotId) await ctx.send('POST', `/api/snapshots/${raised.snapshotId}/rollback`);
+    ctx.check((await ctx.get(base))?.deployments?.find((d: any) => d.rulesetId === owasp.rulesetId)?.owasp?.paranoiaLevel === 2, 'rolling back brings paranoia level 2 back');
+
+    const off = await ctx.send('PATCH', `${base}/deployments/${cloudflare.rulesetId}`, { enabled: false });
+    ctx.check(off?.overview?.deployments?.find((d: any) => d.rulesetId === cloudflare.rulesetId)?.enabled === false, 'a deployment can be switched off');
+    await ctx.send('PATCH', `${base}/deployments/${cloudflare.rulesetId}`, { enabled: true });
+
+    const created = await ctx.send('POST', `${base}/exceptions`, {
+      description: 'verify exception', expression: '(http.request.uri.path eq "/verify")', skip: { kind: 'rulesets', rulesetIds: [cloudflare.rulesetId] },
+    }, { expect: 201 });
+    const exception = created?.overview?.exceptions?.[0];
+    ctx.check(exception?.description === 'verify exception' && exception.position === 1 && !exception.ineffective, 'a new exception goes in front of every deployment');
+    await ctx.send('POST', `${base}/exceptions`, { expression: 'true', skip: { kind: 'rulesets', rulesetIds: ['0'.repeat(32)] } }, { expect: 400 });
+    if (exception) {
+      const disabled = await ctx.send('PATCH', `${base}/exceptions/${exception.ruleId}`, { enabled: false });
+      ctx.check(disabled?.overview?.exceptions?.[0]?.enabled === false, 'an exception can be switched off');
+      await ctx.send('DELETE', `${base}/exceptions/${exception.ruleId}`);
+    }
+    ctx.check((await ctx.get(base))?.exceptions?.length === before.exceptions.length, 'the exception is gone again');
+
+    const studioBase = `/api/zones/${ctx.zone('aurora-studio.example').cfZoneId}/waf/managed`;
+    const studio = await ctx.get(studioBase);
+    const late = studio?.exceptions?.find((e: any) => e.ineffective);
+    ctx.check(late, 'an exception placed after what it skips is flagged as having no effect');
+    if (late) {
+      const moved = await ctx.send('PATCH', `${studioBase}/exceptions/${late.ruleId}`, { first: true });
+      ctx.check(moved?.overview?.exceptions?.find((e: any) => e.ruleId === late.ruleId)?.ineffective === false, 'moving it to the top gives it effect');
+      if (moved?.snapshotId) await ctx.send('POST', `/api/snapshots/${moved.snapshotId}/rollback`);
+      ctx.check((await ctx.get(studioBase))?.exceptions?.find((e: any) => e.ruleId === late.ruleId)?.ineffective === true, 'and the rollback puts it back');
+    }
+
+    // A Pro zone without managed rules: the first deployment creates the phase.
+    const cdn = ctx.zone('northwind-cdn.example');
+    const cdnBase = `/api/zones/${cdn.cfZoneId}/waf/managed`;
+    const empty = await ctx.get(cdnBase);
+    ctx.check(empty?.deployments?.length === 0 && empty.rulesets.filter((r: any) => r.available).length >= 2, 'a Pro zone starts without managed rules and may deploy the paid rulesets');
+    const paidRuleset = empty?.rulesets?.find((r: any) => r.key === 'cloudflare');
+    if (paidRuleset) {
+      const deployed = await ctx.send('PUT', `${cdnBase}/deployments/${paidRuleset.id}`, { overrides: { action: 'log', categories: [], rules: [] } });
+      ctx.check(deployed?.overview?.deployments?.[0]?.overrides?.action === 'log' && deployed.snapshotId, 'the first deployment creates the phase');
+      await ctx.send('DELETE', `${cdnBase}/deployments/${paidRuleset.id}`);
+      ctx.check((await ctx.get(cdnBase))?.deployments?.length === 0, 'and it can be removed again');
+    }
+
+    // Free plan: only the Free Managed Ruleset, and no regular expressions.
+    const labsBase = `/api/zones/${ctx.zone('northwind-labs.example').cfZoneId}/waf/managed`;
+    const free = await ctx.get(labsBase);
+    ctx.check(free?.rulesets?.filter((r: any) => r.available).map((r: any) => r.key).join() === 'free' && free.deployments.length === 1, 'a Free zone may deploy the Free Managed Ruleset only');
+    const locked = free?.rulesets?.find((r: any) => !r.available);
+    if (locked) {
+      const refused = await ctx.request('PUT', `${labsBase}/deployments/${locked.id}`, {});
+      ctx.check(refused.status === 422 && refused.body?.issues?.[0]?.code === 'plan_required', 'a paid ruleset is refused on Free before Cloudflare', JSON.stringify(refused.body).slice(0, 160));
+    }
+    const regex = await ctx.request('POST', `${labsBase}/exceptions`, { expression: '(http.request.uri.path matches "^/api")', skip: { kind: 'all' } });
+    ctx.check(regex.status === 422 && regex.body?.issues?.[0]?.code === 'regex_not_allowed', 'a regular expression is refused on Free');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------

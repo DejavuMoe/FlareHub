@@ -1,6 +1,7 @@
 import type { DemoZone } from './data';
 import { onZoneDeleted } from './fake-core';
 import { fail, ok, route, upstreamFailure } from './router';
+import { CLOUDFLARE_MANAGED, FREE_MANAGED, MANAGED_PHASE, MANAGED_RULESETS, OWASP, OWASP_SCORE_RULE, managedRuleId, managedRuleset } from './fake-managed';
 import { clone, daysAgo, hex, newId, nowIso, randInt } from './util';
 
 /**
@@ -56,6 +57,7 @@ const CACHE = 'http_request_cache_settings';
 const CONFIG = 'http_config_settings';
 const ORIGIN = 'http_request_origin';
 const COMPRESSION = 'http_response_compression';
+const MANAGED = MANAGED_PHASE;
 
 const redirect = (target: Record<string, unknown>, status = 301, preserveQuery = true) => ({
   from_value: { status_code: status, target_url: target, preserve_query_string: preserveQuery },
@@ -124,6 +126,19 @@ const SEEDS: Record<string, Record<string, RuleSeed[]>> = {
     [COMPRESSION]: [
       { description: 'Prefer Zstandard for text responses', expression: '(http.response.content_type.media_type in {"text/html" "text/css" "application/javascript" "application/json"})', action: 'compress_response', action_parameters: { algorithms: [{ name: 'zstd' }, { name: 'brotli' }, { name: 'gzip' }] } },
     ],
+    [MANAGED]: [
+      { description: 'Trust the security team\'s scanners', expression: '(ip.src in {198.51.100.0/24})', action: 'skip', action_parameters: { ruleset: 'current' }, logging: { enabled: true } },
+      { description: 'Large uploads to the media API', expression: '(http.host eq "api.northwind.example" and starts_with(http.request.uri.path, "/v2/media"))', action: 'skip',
+        action_parameters: { rules: { [OWASP]: [managedRuleId(OWASP, 0), managedRuleId(OWASP, 16)] } }, logging: { enabled: false } },
+      { description: 'Cloudflare Managed Ruleset', expression: 'true', action: 'execute', action_parameters: { id: CLOUDFLARE_MANAGED, overrides: {
+        categories: [{ category: 'wordpress', enabled: false }],
+        rules: [{ id: managedRuleId(CLOUDFLARE_MANAGED, 16), action: 'block' }, { id: managedRuleId(CLOUDFLARE_MANAGED, 22), action: 'managed_challenge' }],
+      } } },
+      { description: 'Cloudflare OWASP Core Ruleset', expression: 'true', action: 'execute', action_parameters: { id: OWASP, overrides: {
+        categories: [{ category: 'paranoia-level-3', enabled: false }, { category: 'paranoia-level-4', enabled: false }],
+        rules: [{ id: OWASP_SCORE_RULE, score_threshold: 60, action: 'managed_challenge' }],
+      } } },
+    ],
   },
   'northwind-shop.example': {
     [WAF]: [
@@ -164,6 +179,7 @@ const SEEDS: Record<string, Record<string, RuleSeed[]>> = {
   },
   'northwind-labs.example': {
     [WAF]: [{ description: 'Team only (disabled while the demo is public)', expression: '(not ip.src in {198.51.100.0/24})', action: 'block', enabled: false }],
+    [MANAGED]: [{ description: 'Cloudflare Free Managed Ruleset', expression: 'true', action: 'execute', action_parameters: { id: FREE_MANAGED } }],
   },
   'aurora-studio.example': {
     [WAF]: [
@@ -173,6 +189,11 @@ const SEEDS: Record<string, Record<string, RuleSeed[]>> = {
     ],
     [REDIRECT]: [{ description: 'Old portfolio section', expression: '(starts_with(http.request.uri.path, "/projects"))', action: 'redirect', action_parameters: redirect({ expression: 'concat("https://aurora-studio.example/work", substring(http.request.uri.path, 9))' }) }],
     [CACHE]: [{ description: 'Cache portfolio media aggressively', expression: '(starts_with(http.request.uri.path, "/media/"))', action: 'set_cache_settings', action_parameters: { cache: true, edge_ttl: { mode: 'override_origin', default: 604800 } } }],
+    // Testing the ruleset in log mode; the exception sits after it, so it skips nothing.
+    [MANAGED]: [
+      { description: 'Cloudflare Managed Ruleset', expression: 'true', action: 'execute', action_parameters: { id: CLOUDFLARE_MANAGED, overrides: { action: 'log' } } },
+      { description: 'Client review uploads', expression: '(http.host eq "clients.aurora-studio.example" and http.request.method eq "POST")', action: 'skip', action_parameters: { rulesets: [CLOUDFLARE_MANAGED] } },
+    ],
   },
   'aurora-press.example': {
     [WAF]: [{ description: 'Block the CMS admin from outside the studio', expression: '(starts_with(http.request.uri.path, "/cms/admin") and not ip.src in {198.51.100.90})', action: 'block' }],
@@ -291,6 +312,24 @@ function place(rules: Rule[], rule: Rule, position: unknown): void {
   rules.splice(at, 0, rule);
 }
 
+/** A managed ruleset as Cloudflare lists it (without the plans the fake keeps for entitlement checks). */
+function managedApi({ plans: _plans, ...ruleset }: (typeof MANAGED_RULESETS)[number], withRules: boolean): Record<string, unknown> {
+  if (withRules) return clone(ruleset);
+  const { rules: _rules, ...summary } = ruleset;
+  return clone(summary);
+}
+
+/** Like upstream, deploying a managed ruleset needs a plan that includes it. */
+function checkEntitlement(zone: DemoZone, phase: string, input: unknown): void {
+  if (phase !== MANAGED_PHASE) return;
+  const rule = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if (rule.action !== 'execute') return;
+  const id = (rule.action_parameters as { id?: unknown } | undefined)?.id;
+  const managed = typeof id === 'string' ? managedRuleset(id) : undefined;
+  if (!managed) fail(400, 20120, `execute action references unknown ruleset ${String(id)}`);
+  if (!managed.plans.includes(zone.plan)) fail(403, 20206, `not entitled to execute managed ruleset ${managed.id} on this plan`);
+}
+
 function findRuleset(zone: DemoZone, id: string): Ruleset {
   for (const ruleset of rulesetsOf(zone).values()) if (ruleset.id === id) return ruleset;
   fail(404, 10007, `could not find ruleset ${id}`);
@@ -319,7 +358,7 @@ export function registerRulesetRoutes(): void {
 
   route('GET', '/zones/:zoneId/rulesets', (req) => {
     if (req.zone.flaky) upstreamFailure();
-    const list = [...rulesetsOf(req.zone).values()].map(summary);
+    const list = [...[...rulesetsOf(req.zone).values()].map(summary), ...MANAGED_RULESETS.map((ruleset) => managedApi(ruleset, false))];
     return ok(list, { result_info: { cursors: {}, count: list.length, per_page: 50 } });
   });
 
@@ -335,6 +374,7 @@ export function registerRulesetRoutes(): void {
     const phase = req.params.phase ?? '';
     if (!/^http_[a-z_]+$/.test(phase)) fail(400, 20001, `unknown phase ${phase}`);
     const inputs = Array.isArray(req.body?.rules) ? (req.body.rules as unknown[]) : [];
+    for (const input of inputs) checkEntitlement(zone, phase, input);
     const rulesets = rulesetsOf(zone);
     let ruleset = rulesets.get(phase);
     if (!ruleset) {
@@ -349,6 +389,8 @@ export function registerRulesetRoutes(): void {
 
   route('GET', '/zones/:zoneId/rulesets/:rulesetId', (req) => {
     if (req.zone.flaky) upstreamFailure();
+    const managed = managedRuleset(req.params.rulesetId ?? '');
+    if (managed) return managedApi(managed, true);
     return apiRuleset(findRuleset(req.zone, req.params.rulesetId ?? ''));
   });
 
@@ -368,6 +410,7 @@ export function registerRulesetRoutes(): void {
 
   route('POST', '/zones/:zoneId/rulesets/:rulesetId/rules', (req) => {
     const ruleset = findRuleset(req.zone, req.params.rulesetId ?? '');
+    checkEntitlement(req.zone, ruleset.phase, req.body);
     place(ruleset.rules, ruleFromInput(req.body), req.body?.position);
     touch(ruleset);
     return apiRuleset(ruleset);
@@ -378,6 +421,7 @@ export function registerRulesetRoutes(): void {
     const index = ruleset.rules.findIndex((r) => r.id === req.params.ruleId);
     if (index < 0) fail(404, 10007, `could not find rule ${req.params.ruleId}`);
     const previous = ruleset.rules[index] as Rule;
+    checkEntitlement(req.zone, ruleset.phase, req.body);
     const next = ruleFromInput(req.body, previous);
     const updated = sameContent(previous, next) ? previous : next;
     ruleset.rules.splice(index, 1);

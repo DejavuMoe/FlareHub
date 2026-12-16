@@ -308,12 +308,10 @@ export async function applyRuleOperation(
   }
 
   let method: 'POST' | 'PATCH' | 'DELETE';
-  let path: string;
+  let targetId: string | undefined;
   let body: Record<string, unknown> | undefined;
   let action: string;
   let summary: string;
-  const rulesPath = (suffix = '') =>
-    zonePath(ctx, `/rulesets/${encodeURIComponent(before.id ?? '')}/rules${suffix}`);
 
   switch (op.kind) {
     case 'create': {
@@ -335,7 +333,6 @@ export async function applyRuleOperation(
         return { phase, snapshotId: res.snapshotId, changed: res.changed, rule: after.rules.find((r) => !beforeIds.has(ruleId(r))) ?? after.rules[0] ?? null, ruleset: after, quota: quotaOf(after) };
       }
       method = 'POST';
-      path = rulesPath();
       body = { ...rule, ...(op.position ? { position: op.position } : {}) };
       action = 'rulesets.rule.create';
       break;
@@ -347,7 +344,6 @@ export async function applyRuleOperation(
       rejectIssues(phase, ctx.plan, [quotaIssue(phase, ctx.plan, rules.length + 1)].filter((issue): issue is RulesetIssue => !!issue));
       summary = `Duplicate rule ${describeRule(target!)} in ${info.label} (${phase})`;
       method = 'POST';
-      path = rulesPath();
       body = { ...rule, position: { after: op.ruleId } };
       action = 'rulesets.rule.duplicate';
       break;
@@ -380,19 +376,52 @@ export async function applyRuleOperation(
       summary = `${verb} rule ${describeRule(merged)} in ${info.label} (${phase})` +
         (moves && op.position && 'index' in op.position ? ` to position ${op.position.index}` : '');
       method = 'PATCH';
-      path = rulesPath(`/${encodeURIComponent(op.ruleId)}`);
+      targetId = op.ruleId;
       body = { ...merged, ...(moves ? { position: op.position } : {}) };
       break;
     }
     case 'delete': {
       summary = `Delete rule ${describeRule(target!)} from ${info.label} (${phase})`;
       method = 'DELETE';
-      path = rulesPath(`/${encodeURIComponent(op.ruleId)}`);
+      targetId = op.ruleId;
       action = 'rulesets.rule.delete';
       break;
     }
   }
 
+  const { snapshotId, after } = await writeEntrypointRule(ctx, phase, before, { method, ruleId: targetId, body, action, summary }, actor);
+  let rule: Record<string, unknown> | null = null;
+  if (op.kind === 'create' || op.kind === 'duplicate') rule = after.rules.find((r) => !beforeIds.has(ruleId(r))) ?? null;
+  else if (op.kind === 'update') rule = after.rules.find((r) => ruleId(r) === op.ruleId) ?? null;
+  return { phase, snapshotId, changed: true, rule, ruleset: after, quota: quotaOf(after) };
+}
+
+/** One write to a rule of a phase's entry point ruleset (see {@link writeEntrypointRule}). */
+export interface EntrypointRuleWrite {
+  method: 'POST' | 'PATCH' | 'DELETE';
+  /** The rule to change; omitted to create one. */
+  ruleId?: string;
+  body?: Record<string, unknown>;
+  /** Audit action, e.g. `rulesets.rule.update`. */
+  action: string;
+  summary: string;
+}
+
+/**
+ * Sends one rule-level write to the entry point ruleset of `phase` (which must exist: `before.id`), with a pre-write
+ * snapshot of the whole phase (rollback from the Snapshots tab re-PUTs it) and an audit entry. A failed call drops
+ * the snapshot and is audited as an error.
+ */
+export async function writeEntrypointRule(
+  ctx: ZoneContext,
+  phase: string,
+  before: RulesetState,
+  write: EntrypointRuleWrite,
+  actor: Actor
+): Promise<{ snapshotId: string; after: RulesetState }> {
+  if (!before.id) throw new Error(`The ${phase} entry point does not exist yet`);
+  const { method, body, action, summary } = write;
+  const path = zonePath(ctx, `/rulesets/${encodeURIComponent(before.id)}/rules${write.ruleId ? `/${encodeURIComponent(write.ruleId)}` : ''}`);
   const auditId = randomUUID();
   const started = Date.now();
   const snapshotId = captureSnapshot(
@@ -419,10 +448,7 @@ export async function applyRuleOperation(
       durationMs: Date.now() - started,
       ip: actor.ip ?? null,
     });
-    let rule: Record<string, unknown> | null = null;
-    if (op.kind === 'create' || op.kind === 'duplicate') rule = after.rules.find((r) => !beforeIds.has(ruleId(r))) ?? null;
-    else if (op.kind === 'update') rule = after.rules.find((r) => ruleId(r) === op.ruleId) ?? null;
-    return { phase, snapshotId, changed: true, rule, ruleset: after, quota: quotaOf(after) };
+    return { snapshotId, after };
   } catch (err) {
     db.delete(configSnapshots).where(eq(configSnapshots.id, snapshotId)).run();
     await recordAudit({

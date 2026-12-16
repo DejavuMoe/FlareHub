@@ -913,7 +913,8 @@ html::-webkit-scrollbar-thumb:active { background-color: var(--flarehub-scroll-t
 
   /* Row the keyboard is on (J / K). Colour and an inset marker only: the row keeps its size. */
   .data-table tbody tr[data-kb-active],
-  .fh-list-item[data-kb-active] {
+  .fh-list-item[data-kb-active],
+  [data-kb-row][data-kb-active] {
     background: var(--color-kumo-tint);
     box-shadow: inset 2px 0 0 var(--fh-accent);
   }

@@ -85,6 +85,13 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         : path === '/certificates' ? [{ id: 'origin-1', hostnames: ['a.example.test'], request_type: 'origin-ecc', requested_validity: 365, expires_on: '2027-03-01 00:00:00 +0000 UTC', certificate: 'PEM' }]
         : path.endsWith('/ssl/certificate_packs') ? [{ id: 'pack-1', type: 'universal', status: 'active', hosts: ['a.example.test', '*.a.example.test'],
             certificates: [{ id: 'cert-1', issuer: 'Test CA', expires_on: '2027-03-01T00:00:00Z' }] }]
+        : path.endsWith('/rulesets/phases/http_request_firewall_managed/entrypoint') ? { id: 'entrypoint', rules: [
+            { id: 'skip-rule', action: 'skip', expression: '(ip.src eq 192.0.2.1)', description: 'Office', action_parameters: { ruleset: 'current' } },
+            { id: 'execute-rule', action: 'execute', expression: 'true', action_parameters: { id: '77454fe2d30c4220b5701f6fdfb893ba' } }] }
+        : path.endsWith('/rulesets') ? [
+            { id: '77454fe2d30c4220b5701f6fdfb893ba', name: 'Cloudflare Free Managed Ruleset', kind: 'managed', phase: 'http_request_firewall_managed' },
+            { id: 'efb7b8c949ac4650a09736fc376e9aee', name: 'Cloudflare Managed Ruleset', kind: 'managed', phase: 'http_request_firewall_managed' },
+            { id: 'entrypoint', name: 'default', kind: 'zone', phase: 'http_request_firewall_managed' }]
         : path.endsWith('/settings/max_upload') ? { id: 'max_upload', value: 100, editable: false }
         : { id: 'record', name: 'www.a.example.test', type: 'A', content: '192.0.2.1' };
       return Response.json({ success: true, result });
@@ -180,7 +187,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(18);
+      expect((await discovered.json() as any).result.tools).toHaveLength(19);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -226,6 +233,18 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         outgoing: { peers: ['peer-1'], status: 'Enabled', soaSerial: 2026121602, lastTransferredAt: '2026-12-16T10:00:00Z' },
       });
       expect((await call(row.token, 'get_zone_transfers', { zone_id: 'zone-b' })).isError).toBe(true);
+      const waf = (await call(row.token, 'get_managed_waf', { zone_id: 'zone-a' })).structuredContent;
+      expect(waf).toMatchObject({
+        zone: 'a.example.test', plan: 'free', otherRules: 0,
+        rulesets: [
+          { id: '77454fe2d30c4220b5701f6fdfb893ba', name: 'Cloudflare Free Managed Ruleset', available: true, deprecated: false },
+          { id: 'efb7b8c949ac4650a09736fc376e9aee', name: 'Cloudflare Managed Ruleset', available: false, deprecated: false },
+        ],
+        deployments: [{ rulesetId: '77454fe2d30c4220b5701f6fdfb893ba', name: 'Cloudflare Free Managed Ruleset', enabled: true, position: 2, owasp: null }],
+        exceptions: [{ description: 'Office', skip: { kind: 'all' }, position: 1, ineffective: false }],
+      });
+      expect(JSON.stringify(waf)).not.toContain('execute-rule');
+      expect((await call(row.token, 'get_managed_waf', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);
