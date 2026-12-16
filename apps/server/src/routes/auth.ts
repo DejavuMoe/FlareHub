@@ -1,3 +1,4 @@
+import { authLocked, clearAuthFailures, noteAuthFailure } from '../auth/login-limiter';
 import { Hono } from 'hono';
 import { and, count, eq } from 'drizzle-orm';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -47,27 +48,7 @@ function getDummyHash(): Promise<string> {
   return dummyHash;
 }
 
-// Naive in-memory brute-force guard: 10 failed logins per email per 15 minutes.
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const LOGIN_MAX_FAILURES = 10;
-const loginFailures = new Map<string, { count: number; firstAt: number }>();
-
-function loginLocked(email: string): boolean {
-  const entry = loginFailures.get(email);
-  if (!entry) return false;
-  if (Date.now() - entry.firstAt > LOGIN_WINDOW_MS) {
-    loginFailures.delete(email);
-    return false;
-  }
-  return entry.count >= LOGIN_MAX_FAILURES;
-}
-
-function noteLoginFailure(email: string): void {
-  const now = Date.now();
-  const entry = loginFailures.get(email);
-  if (!entry || now - entry.firstAt > LOGIN_WINDOW_MS) loginFailures.set(email, { count: 1, firstAt: now });
-  else entry.count++;
-}
+const TOO_MANY_ATTEMPTS = { error: 'Too many failed attempts, try again later', code: 'too_many_attempts' } as const;
 
 /**
  * Optional first-run guard: when FLAREHUB_SETUP_TOKEN is set, bootstrap requires the same value
@@ -134,7 +115,10 @@ export const authRoutes = new Hono<AppEnv>()
   .post('/bootstrap', jsonBody(BootstrapRequestSchema), async (c) => {
     const body = c.req.valid('json');
     if (countUsers() > 0) return c.json({ error: 'Flarehub is already initialized' }, 409);
+    // The setup token is a secret like any other: guessing it is limited per address.
+    if (authLocked({ ip: clientIp(c) })) return c.json(TOO_MANY_ATTEMPTS, 429);
     if (!isValidSetupToken(c.req.header('x-setup-token') ?? body.setupToken)) {
+      if (setupTokenRequired()) noteAuthFailure({ ip: clientIp(c) });
       await recordAudit({
         action: 'auth.bootstrap',
         targetScope: 'global',
@@ -196,15 +180,13 @@ export const authRoutes = new Hono<AppEnv>()
     const email = normalizeEmail(body.email);
     const ip = clientIp(c);
 
-    if (loginLocked(email)) {
-      return c.json({ error: 'Too many failed attempts, try again later' }, 429);
-    }
+    if (authLocked({ email, ip })) return c.json(TOO_MANY_ATTEMPTS, 429);
 
     const user = db.select().from(users).where(eq(users.email, email)).get();
     const passwordOk = await verifyPassword(body.password, user?.passwordHash ?? (await getDummyHash()));
 
     if (!user || !passwordOk || user.status !== 'active') {
-      noteLoginFailure(email);
+      noteAuthFailure({ email, ip });
       await recordAudit({
         actorUserId: user?.id ?? null,
         action: 'auth.login',
@@ -222,7 +204,7 @@ export const authRoutes = new Hono<AppEnv>()
       }
       const secret = decryptTotpSecret(user.id, user.totpSecretEnc);
       if (!verifyTotpCode(user.id, secret, user.email, body.totpCode)) {
-        noteLoginFailure(email);
+        noteAuthFailure({ email, ip });
         await recordAudit({
           actorUserId: user.id,
           action: 'auth.login',
@@ -235,7 +217,7 @@ export const authRoutes = new Hono<AppEnv>()
       }
     }
 
-    loginFailures.delete(email);
+    clearAuthFailures(email);
     await createSession(c, user.id);
     await recordAudit({
       actorUserId: user.id,
@@ -274,9 +256,9 @@ export const authRoutes = new Hono<AppEnv>()
     const ip = clientIp(c);
     const user = db.select().from(users).where(eq(users.id, principal.userId)).get();
     if (!user) return c.json({ error: 'Not authenticated' }, 401);
-    if (loginLocked(user.email)) return c.json({ error: 'Too many failed attempts, try again later' }, 429);
+    if (authLocked({ email: user.email, ip })) return c.json(TOO_MANY_ATTEMPTS, 429);
     if (!(await verifyPassword(body.currentPassword, user.passwordHash))) {
-      noteLoginFailure(user.email);
+      noteAuthFailure({ email: user.email, ip });
       await recordAudit({
         actorUserId: user.id, action: 'auth.password_change', targetScope: 'global',
         summary: `Password change for ${user.email} rejected: wrong current password`, status: 'denied', ip,
@@ -468,14 +450,23 @@ export const authRoutes = new Hono<AppEnv>()
 
   .post('/passkey/login/verify', jsonBody(PasskeyLoginVerifySchema), async (c) => {
     const { response } = c.req.valid('json');
+    const ip = clientIp(c);
+    if (authLocked({ ip })) return c.json(TOO_MANY_ATTEMPTS, 429);
     const pending = consumeChallenge(c, 'login');
     if (!pending) return c.json({ error: 'Login challenge expired or missing' }, 400);
 
     const passkey = db.select().from(userPasskeys).where(eq(userPasskeys.credentialId, response.id)).get();
-    if (!passkey) return c.json({ error: 'Unknown passkey' }, 401);
+    if (!passkey) {
+      noteAuthFailure({ ip });
+      return c.json({ error: 'Unknown passkey' }, 401);
+    }
 
     const user = db.select().from(users).where(eq(users.id, passkey.userId)).get();
-    if (!user || user.status !== 'active') return c.json({ error: 'User disabled or not found' }, 401);
+    if (!user || user.status !== 'active') {
+      noteAuthFailure({ ip });
+      return c.json({ error: 'User disabled or not found' }, 401);
+    }
+    if (authLocked({ email: user.email })) return c.json(TOO_MANY_ATTEMPTS, 429);
 
     let verification;
     try {
@@ -493,14 +484,19 @@ export const authRoutes = new Hono<AppEnv>()
         requireUserVerification: true,
       });
     } catch (err) {
+      noteAuthFailure({ email: user.email, ip });
       return c.json({ error: `Passkey authentication failed: ${errorMessage(err)}` }, 401);
     }
-    if (!verification.verified) return c.json({ error: 'Passkey authentication failed' }, 401);
+    if (!verification.verified) {
+      noteAuthFailure({ email: user.email, ip });
+      return c.json({ error: 'Passkey authentication failed' }, 401);
+    }
 
     await db
       .update(userPasskeys)
       .set({ counter: verification.authenticationInfo.newCounter })
       .where(eq(userPasskeys.id, passkey.id));
+    clearAuthFailures(user.email);
     await createSession(c, user.id);
     await recordAudit({
       actorUserId: user.id,
@@ -508,7 +504,7 @@ export const authRoutes = new Hono<AppEnv>()
       targetScope: 'global',
       summary: `User ${user.email} signed in with passkey "${passkey.name}"`,
       status: 'ok',
-      ip: clientIp(c),
+      ip,
     });
     return c.json({ ok: true, user: await principalPayload(user.id) });
   })

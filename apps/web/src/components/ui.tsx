@@ -45,6 +45,8 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
     if (error.code === 'sync_failed') message = 'syncFailed';
     if (error.code === 'no_credentials') message = 'credentialEmpty';
     if (error.code === 'setup_token_required') message = 'setupTokenInvalid';
+    if (error.code === 'too_many_attempts') message = 'tooManyAttempts';
+    if (error.code === 'cross_origin') message = 'crossOrigin';
   } else if (error instanceof Error && error.message === 'passkeyFailed') {
     message = 'passkeyFailed';
   }

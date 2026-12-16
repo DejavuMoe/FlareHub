@@ -86,6 +86,20 @@ export const MIGRATIONS: Migration[] = [
       sqlite.exec('ALTER TABLE cf_credentials ADD COLUMN expiry_reminded TEXT;');
     },
   },
+  {
+    version: 6,
+    name: 'failed sign-in counters survive a restart',
+    up(sqlite) {
+      // key is `email:<address>` or `ip:<address>`; one row per key and 15-minute window.
+      sqlite.exec(`
+        CREATE TABLE auth_failures (
+          key TEXT PRIMARY KEY,
+          count INTEGER NOT NULL,
+          first_at INTEGER NOT NULL
+        ) WITHOUT ROWID;
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {
