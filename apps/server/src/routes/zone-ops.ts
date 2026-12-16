@@ -73,7 +73,10 @@ const SslPatchSchema = z
     automaticHttpsRewrites: OnOff.optional(),
     hsts: HstsSchema.optional(),
     ech: OnOff.optional(),
-    /** Required to turn encryption off (`ssl: "off"`) or disable Universal SSL. */
+    /** Authenticated Origin Pulls with Cloudflare's own client certificate (the zone-wide switch). */
+    originPulls: OnOff.optional(),
+    totalTls: z.object({ enabled: z.boolean(), certificateAuthority: z.enum(['google', 'lets_encrypt', 'ssl_com']).optional() }).strict().optional(),
+    /** Required to turn encryption off (`ssl: "off"`), disable Universal SSL or stop Authenticated Origin Pulls. */
     confirm: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'confirm'), 'Nothing to update');
@@ -85,6 +88,7 @@ const SSL_FIELDS: Record<string, string> = {
   tls13: 'tls_1_3',
   automaticHttpsRewrites: 'automatic_https_rewrites',
   ech: 'ech',
+  originPulls: 'tls_client_auth',
 };
 
 export const sslRoutes = new Hono<AppEnv>()
@@ -102,6 +106,14 @@ export const sslRoutes = new Hono<AppEnv>()
         ech = null;
       }
     }
+    // Total TLS belongs to Advanced Certificate Manager; zones without it answer with an error, which reads as "not available".
+    let totalTls: { enabled: boolean; certificateAuthority: string } | null = null;
+    try {
+      const state = (await readResource(ctx, { type: 'total_tls' })) as { enabled: boolean; certificate_authority: string };
+      totalTls = { enabled: state.enabled, certificateAuthority: state.certificate_authority };
+    } catch (err) {
+      if (!(err instanceof CloudflareApiError)) throw err;
+    }
     const header = settings.get('security_header') as { strict_transport_security?: unknown } | undefined;
     return c.json({
       zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan },
@@ -113,6 +125,8 @@ export const sslRoutes = new Hono<AppEnv>()
       automaticHttpsRewrites: settings.get('automatic_https_rewrites') ?? null,
       hsts: header?.strict_transport_security ?? null,
       ech: ech ?? null,
+      originPulls: settings.get('tls_client_auth') ?? null,
+      totalTls,
     });
   })
 
@@ -122,6 +136,9 @@ export const sslRoutes = new Hono<AppEnv>()
     const risky: string[] = [];
     if (body.ssl === 'off') risky.push('Setting the SSL mode to Off serves the site over plain HTTP only.');
     if (body.universalSsl === false) risky.push('Disabling Universal SSL removes the edge certificate; HTTPS visitors will see errors.');
+    if (body.originPulls === 'off') {
+      risky.push("Turning Authenticated Origin Pulls off takes the site down if the origin only accepts requests that carry Cloudflare's client certificate.");
+    }
     if (risky.length && !body.confirm) {
       throw new ApiError(409, 'This change weakens TLS for the zone and needs confirmation; resend with "confirm": true.', {
         requiresConfirmation: true,
@@ -135,6 +152,18 @@ export const sslRoutes = new Hono<AppEnv>()
     }
     if (body.universalSsl !== undefined) {
       changes.push({ field: 'universalSsl', ref: { type: 'ssl_universal' }, next: { enabled: body.universalSsl } });
+    }
+    if (body.totalTls) {
+      let authority = body.totalTls.certificateAuthority;
+      if (!authority) {
+        // Switching on or off keeps the authority that is already set.
+        try {
+          authority = ((await readResource(ctx, { type: 'total_tls' })) as { certificate_authority: 'google' }).certificate_authority;
+        } catch (err) {
+          if (!(err instanceof CloudflareApiError)) throw err;
+        }
+      }
+      changes.push({ field: 'totalTls', ref: { type: 'total_tls' }, next: { enabled: body.totalTls.enabled, certificate_authority: authority ?? 'google' } });
     }
     if (body.hsts) {
       changes.push({

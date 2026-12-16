@@ -510,8 +510,14 @@ export interface SslState {
   automaticHttpsRewrites: OnOff | null;
   hsts: Partial<Hsts> | null;
   ech: OnOff | null;
+  /** Authenticated Origin Pulls with Cloudflare's certificate, zone-wide. */
+  originPulls: OnOff | null;
+  /** `null` when the zone has no Advanced Certificate Manager. */
+  totalTls: { enabled: boolean; certificateAuthority: string } | null;
 }
 export interface SslPatch {
+  originPulls?: OnOff;
+  totalTls?: { enabled: boolean; certificateAuthority?: CertificateAuthority };
   ssl?: SslMode;
   universalSsl?: boolean;
   alwaysUseHttps?: OnOff;
@@ -590,7 +596,7 @@ export interface CertificateOrder {
 
 export const certificatesApi = {
   list: (zoneId: string, signal?: AbortSignal) =>
-    api<{ zone: { name: string; plan: PlanId }; packs: CertificatePack[] }>(zonePath(zoneId, '/certificates'), { signal }),
+    api<{ zone: { name: string; plan: PlanId }; packs: CertificatePack[]; quota: { allocated: number; used: number } | null }>(zonePath(zoneId, '/certificates'), { signal }),
   order: (zoneId: string, order: CertificateOrder) =>
     api<{ pack: CertificatePack }>(zonePath(zoneId, '/certificates/packs'), { method: 'POST', body: order }),
   revalidate: (zoneId: string, packId: string) =>

@@ -112,10 +112,11 @@
 
 #### 5A SSL/TLS 证书
 - ✅ 边缘证书列表、高级证书包的订购与删除、证书验证状态与重新验证（MCP：`list_edge_certificates`）。
-- Total TLS、证书透明度告警。
+- ✅ Total TLS（开关与颁发机构，带快照）、高级证书配额提示、Authenticated Origin Pulls 全局开关。
+- 证书透明度告警：Cloudflare 没有公开文档化的 API，待官方开放后再做。
 - Origin CA 证书的签发、列表、吊销。
 - 客户端证书（mTLS）与按主机名启用。
-- Authenticated Origin Pulls（域名级与按主机名）。
+- Authenticated Origin Pulls 自带证书（域名级与按主机名）。
 - 自定义证书上传与优先级（Business 及以上）；Keyless SSL 只读。
 
 #### 5B DNS

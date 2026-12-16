@@ -90,9 +90,20 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       await ctx.send('DELETE', `${base}/packs/${ordered.id}?confirm=true`);
     }
     ctx.check((await ctx.get(base)).packs.length === before.length, 'the ordered pack is gone after the delete');
+    ctx.check((await ctx.get(base)).quota?.allocated > 0, 'a paid zone reports its advanced certificate allowance');
+    // Total TLS: on with another authority, then back; the change is snapshotted like every other setting.
+    const ssl = `/api/zones/${paid.cfZoneId}/ssl`;
+    const tlsBefore = (await ctx.get(ssl)).totalTls;
+    const switched = await ctx.send('PATCH', ssl, { totalTls: { enabled: !tlsBefore?.enabled, certificateAuthority: 'lets_encrypt' } });
+    ctx.check(switched?.results?.[0]?.ok && switched.results[0].snapshotId, 'Total TLS changes are snapshotted', JSON.stringify(switched).slice(0, 200));
+    ctx.check((await ctx.get(ssl)).totalTls?.certificateAuthority === 'lets_encrypt', 'Total TLS reports the new authority');
+    await ctx.send('PATCH', ssl, { totalTls: { enabled: Boolean(tlsBefore?.enabled), certificateAuthority: tlsBefore?.certificateAuthority ?? 'google' } });
+    await ctx.send('PATCH', ssl, { originPulls: 'off' }, { expect: 409 });
     // Without the paid add-on Cloudflare refuses the order; the refusal has to reach the caller.
     const free = ctx.zone('northwind-labs.example');
     const refused = await ctx.request('POST', `/api/zones/${free.cfZoneId}/certificates/packs`, { hosts: [free.name] });
+    ctx.check((await ctx.get(`/api/zones/${free.cfZoneId}/ssl`)).totalTls === null, 'Total TLS reads as unavailable without the add-on');
+    ctx.check((await ctx.get(`/api/zones/${free.cfZoneId}/certificates`)).quota?.allocated === 0, 'a zone without the add-on has no allowance');
     ctx.check(refused.status === 502 && /Advanced Certificate Manager/.test(refused.body?.error ?? ''), 'a zone without the add-on is refused', JSON.stringify(refused.body).slice(0, 200));
   });
 
