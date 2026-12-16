@@ -13,7 +13,7 @@ import { ErrorNotice } from '../../components/ui';
 import { Panel, PlanBadge, Segmented } from '../../components/workbench-ui';
 import { queryClient, type PlanId } from '../../lib/api';
 import {
-  botsKey, ddosKey, wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
+  botsKey, ddosKey, leakedCredentialsKey, wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
 } from '../../lib/api-security';
 import { useCommands } from '../../lib/commands';
 import { hotkey, rowAction } from '../../lib/hotkeys';
@@ -26,6 +26,7 @@ import { DdosPanel } from './security/ddos-panel';
 import { DeploymentEditor } from './security/deployment-editor';
 import { SecurityEventsView } from './security/events-view';
 import { ExceptionEditor } from './security/exception-editor';
+import { LeakedCredentialsPanel } from './security/leaked-credentials-panel';
 import { SecurityToolsView } from './security/tools-view';
 import { emptyOverrides, orderedRulesets, overridesSummary, skipSummary } from './security/managed-model';
 import { useCan, PlanNeedBadge, planNeedText } from '../../components/access';
@@ -91,6 +92,7 @@ function SecuritySettingsView({ zoneId }: { zoneId: string }) {
   const refresh = () => {
     void overview.refetch();
     void queryClient.invalidateQueries({ queryKey: botsKey(zoneId) });
+    void queryClient.invalidateQueries({ queryKey: leakedCredentialsKey(zoneId) });
     void queryClient.invalidateQueries({ queryKey: ddosKey(zoneId) });
   };
 
@@ -158,6 +160,7 @@ function SecuritySettingsView({ zoneId }: { zoneId: string }) {
     </> : overview.isError ? <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
       : data ? wafPanels(data) : null}
     <BotsPanel zoneId={zoneId} canWrite={canTweak} />
+    <LeakedCredentialsPanel zoneId={zoneId} />
     <DdosPanel zoneId={zoneId} item={item} setItem={setItem} canWrite={canWrite} />
   </div>;
 

@@ -1,10 +1,11 @@
 import type { DemoZone } from './data';
 import { onZoneDeleted } from './fake-core';
 import { fail, route, upstreamFailure } from './router';
-import { daysAgo, nowIso } from './util';
+import { daysAgo, newId, nowIso } from './util';
 
 // ---------------------------------------------------------------------------------------
-// Zone Hold (`/hold`) and security.txt (`/security-center/securitytxt`).
+// Zone Hold (`/hold`), security.txt (`/security-center/securitytxt`) and custom leaked credentials detections
+// (`/leaked-credential-checks/detections`, Enterprise only; the on/off switch lives in fake-zone).
 //
 // Holds follow the documented semantics: `hold_after` in the future means released until then, a missing or
 // empty `hold_after` on PATCH means now, `null` turns the hold off. Holds are Enterprise-only and on by default
@@ -83,7 +84,72 @@ function securityTxtOf(zone: DemoZone): SecurityTxt | null {
 
 const URI_LISTS = ['contact', 'encryption', 'acknowledgments', 'canonical', 'policy', 'hiring'];
 
+interface Detection {
+  id: string;
+  username: string;
+  password?: string;
+}
+
+const detections = new Map<string, Detection[]>();
+
+function detectionsOf(zone: DemoZone): Detection[] {
+  let list = detections.get(zone.id);
+  if (!list) {
+    list = zone.name === 'northwind.example' ? [{
+      id: newId('lcc'),
+      username: 'lookup_json_string(http.request.body.raw, "email")',
+      password: 'lookup_json_string(http.request.body.raw, "password")',
+    }] : [];
+    detections.set(zone.id, list);
+  }
+  return list;
+}
+
+function detectionBody(body: unknown): Omit<Detection, 'id'> {
+  const value = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+  if (typeof value.username !== 'string' || !value.username.trim()) fail(400, 10002, 'username is required');
+  if (value.password !== undefined && typeof value.password !== 'string') fail(400, 10002, 'password must be a string');
+  return { username: value.username, ...(value.password ? { password: value.password as string } : {}) };
+}
+
 export function registerZoneProtectionRoutes(): void {
+  const detectionsPath = '/zones/:zoneId/leaked-credential-checks/detections';
+  const entitled = (zone: DemoZone) => {
+    if (zone.plan !== 'enterprise') fail(403, 10003, 'Custom detection locations are not available on this zone\'s plan');
+  };
+  route('GET', detectionsPath, (req) => {
+    entitled(req.zone);
+    return detectionsOf(req.zone).map((item) => ({ ...item }));
+  });
+  route('POST', detectionsPath, (req) => {
+    entitled(req.zone);
+    const created = { id: newId('lcc'), ...detectionBody(req.body) };
+    detectionsOf(req.zone).push(created);
+    return { ...created };
+  });
+  route('GET', detectionsPath + '/:detectionId', (req) => {
+    entitled(req.zone);
+    const found = detectionsOf(req.zone).find((item) => item.id === req.params.detectionId);
+    if (!found) fail(404, 10004, 'Detection not found');
+    return { ...found };
+  });
+  route('PUT', detectionsPath + '/:detectionId', (req) => {
+    entitled(req.zone);
+    const list = detectionsOf(req.zone);
+    const index = list.findIndex((item) => item.id === req.params.detectionId);
+    if (index < 0) fail(404, 10004, 'Detection not found');
+    list[index] = { id: list[index]!.id, ...detectionBody(req.body) };
+    return { ...list[index] };
+  });
+  route('DELETE', detectionsPath + '/:detectionId', (req) => {
+    entitled(req.zone);
+    const list = detectionsOf(req.zone);
+    const index = list.findIndex((item) => item.id === req.params.detectionId);
+    if (index < 0) fail(404, 10004, 'Detection not found');
+    list.splice(index, 1);
+    return null;
+  });
+
   const holdPath = '/zones/:zoneId/hold';
   route('GET', holdPath, (req) => {
     if (req.zone.flaky) upstreamFailure();
@@ -154,5 +220,6 @@ export function registerZoneProtectionRoutes(): void {
   onZoneDeleted((zone) => {
     holds.delete(zone.id);
     securityTxts.delete(zone.id);
+    detections.delete(zone.id);
   });
 }
