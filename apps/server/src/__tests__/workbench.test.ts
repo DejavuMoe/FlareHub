@@ -1637,3 +1637,18 @@ describe('bulk job lifecycle', () => {
     }
   });
 });
+
+describe('search index bookkeeping', () => {
+  test('after every DNS write above, each cached record owns exactly one search row', () => {
+    const db = sqlite();
+    const cached = db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM cf_dns_records_cache').get()!.n;
+    const indexed = db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM cf_assets_fts WHERE asset_type = 'dns'`).get()!.n;
+    const paired = db.query<{ n: number }, []>(
+      `SELECT COUNT(*) AS n FROM cf_dns_records_cache c JOIN cf_assets_fts f ON f.rowid = c.fts_rowid
+       WHERE f.asset_type = 'dns' AND f.asset_id = c.cf_record_id AND f.cf_zone_id = c.cf_zone_id AND f.title = c.name`
+    ).get()!.n;
+    expect(cached).toBeGreaterThan(0);
+    expect(indexed).toBe(cached);
+    expect(paired).toBe(cached);
+  });
+});
