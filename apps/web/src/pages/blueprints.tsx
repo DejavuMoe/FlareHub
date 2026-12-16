@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import {
   EmptyState, ListItem, PageHeader, Panel, RowActions, SearchField, SkeletonBlock, SkeletonRows, SplitView,
 } from '../components/layout';
-import { Confirm, DataTable, DateValue, ErrorNotice, Modal } from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, Modal } from '../components/ui';
 import { AvailabilityBadge, JobStatusBadge, PlanBadge, downloadText } from '../components/workbench-ui';
 import {
   blueprintsApi, hasCapability, queryClient, zonesQuery,
@@ -25,6 +25,7 @@ import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 import { entryLabel, resolveEntry, valueSummary, type CatalogEntry } from './blueprint/catalog';
 import { BlueprintEditor, PlanTag, blueprintsKey, useCatalog } from './blueprint/editor';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const route = getRouteApi('/_app/blueprints');
 
@@ -161,7 +162,7 @@ function JobTracker({ jobId, labels }: { jobId: string; labels: ReturnType<typeo
         <span className="text-kumo-danger">{t('st_failed')}: {info.failedItems}</span>
       </div>
     </div>
-    <DataTable title={t('bulkJob')} headers={[t('zone'), t('bp_colSetting'), t('after'), t('status'), t('updatedAt')]}>
+    <DataTable label={t('bulkJob')} layout="auto" columns={tableColumns([t('zone'), t('bp_colSetting'), t('after'), t('status'), t('updatedAt')])}>
       {[...byZone].flatMap(([zoneName, zoneItems]) => zoneItems.map((item, index) => <Table.Row key={item.id}>
         <Table.Cell className="font-medium">{index === 0 ? zoneName : ''}</Table.Cell>
         <Table.Cell><span className="block max-w-64 truncate">{labels.label(item.target)}</span></Table.Cell>

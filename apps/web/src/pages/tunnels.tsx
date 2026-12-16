@@ -10,11 +10,12 @@ import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, SearchField, Toolbar } from '../components/layout';
-import { BadgeSlot, NetTable, useNetworkWrite } from '../components/network-ui';
+import { BadgeSlot, useNetworkWrite } from '../components/network-ui';
 import { AccountPage, IsoDate } from '../components/platform-ui';
 import { netApi, netKeys, type Tunnel } from '../lib/api-network';
 import { CreateTunnelDialog, DeleteTunnelDialog, InstallConnectorDialog, RenameTunnelDialog } from './network/tunnel-dialogs';
 import { ConfigSourceBadge, TUNNEL_VIEWS, TunnelDetail, TunnelStatusBadge, type TunnelView } from './network/tunnel-detail';
+import { DataTable } from '../components/data-table';
 
 const route = getRouteApi('/_app/tunnels');
 
@@ -109,7 +110,7 @@ function TunnelList({ accountId, query, canWrite, onQuery, onCreate, onDialog }:
       </span>}
     </Toolbar>
     {tunnels.isError ? <PanelError error={tunnels.error} retry={() => void tunnels.refetch()} />
-      : <NetTable label={t('nav_tunnels')} columns={columns} loading={tunnels.isPending}
+      : <DataTable label={t('nav_tunnels')} columns={columns} loading={tunnels.isPending}
         empty={!rows.length ? (needle
           ? <EmptyState compact title={t('net_noTunnelMatch', { query })} />
           : <EmptyState primary icon={PlugsConnectedIcon} title={t('net_noTunnels')} description={t('net_noTunnelsHint')}
@@ -146,6 +147,6 @@ function TunnelList({ accountId, query, canWrite, onQuery, onCreate, onDialog }:
             </Table.Cell>
           </Table.Row>;
         })}
-      </NetTable>}
+      </DataTable>}
   </Panel>;
 }

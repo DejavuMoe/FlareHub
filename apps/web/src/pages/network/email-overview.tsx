@@ -9,7 +9,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Panel, PanelError, RowActions, Stat } from '../../components/layout';
-import { BadgeSlot, DotBadge, NetTable, Truncated, notifyError } from '../../components/network-ui';
+import { BadgeSlot, DotBadge, Truncated, notifyError } from '../../components/network-ui';
 import { Confirm } from '../../components/ui';
 import { SettingRow } from '../../components/workbench-ui';
 import { queryClient, type Zone } from '../../lib/api';
@@ -18,6 +18,7 @@ import { notify } from '../../lib/toast';
 import {
   ActionBadge, EmailStatusBadge, isCatchAllRule, useCatchAll, useEmailAddresses, useEmailRouting, type EmailView,
 } from './email-shared';
+import { DataTable } from '../../components/data-table';
 
 const dnsVariants: Record<EmailDnsState, 'success' | 'warning' | 'error'> = { ok: 'success', mismatch: 'warning', missing: 'error' };
 
@@ -124,7 +125,7 @@ export function EmailOverviewTab({ zone, canWrite, onView }: { zone: Zone; canWr
         ]} />}
       </>}>
       {dns.isError ? <PanelError error={dns.error} retry={() => void dns.refetch()} />
-        : <NetTable label={t('net_emailDnsRecords')} columns={dnsColumns} loading={dns.isPending} minWidth="44rem">
+        : <DataTable label={t('net_emailDnsRecords')} columns={dnsColumns} loading={dns.isPending} minWidth="44rem">
           {records.map((record, index) => <Table.Row key={`${record.type}-${record.content}-${index}`}>
             <Table.Cell><span className="fh-mono text-xs font-medium">{record.type}</span></Table.Cell>
             <Table.Cell><Truncated text={record.name} mono /></Table.Cell>
@@ -139,7 +140,7 @@ export function EmailOverviewTab({ zone, canWrite, onView }: { zone: Zone; canWr
           {dns.isSuccess && !records.length && <Table.Row>
             <Table.Cell colSpan={dnsColumns.length} className="text-sm text-kumo-subtle">{t('net_noEmailDns')}</Table.Cell>
           </Table.Row>}
-        </NetTable>}
+        </DataTable>}
       {dns.isSuccess && (dns.data.extra.length > 0 || dns.data.errors.length > 0) && <div className="grid gap-2 border-t border-kumo-hairline p-4">
         {/* Title above the text: a compact banner sets them on one line, which reads as one run-on sentence. */}
         {dns.data.extra.length > 0 && <Banner variant="alert" size="sm" description={<>

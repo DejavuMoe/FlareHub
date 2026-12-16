@@ -15,9 +15,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, Section, SkeletonBlock } from '../../components/layout';
-import {
-  DialogActions, DotBadge, NetTable, Truncated, notifyError, useDnsOutcomeToast,
-} from '../../components/network-ui';
+import { DialogActions, DotBadge, Truncated, notifyError, useDnsOutcomeToast } from '../../components/network-ui';
 import { IssueList } from '../../components/platform-ui';
 import { ErrorNotice, Modal, Select } from '../../components/ui';
 import { ApiError, queryClient, zonesQuery, type Zone } from '../../lib/api';
@@ -26,6 +24,7 @@ import {
   type HostnameDns, type HostnameRuleInput, type IngressRule, type OriginRequest, type Tunnel, type TunnelConfig,
 } from '../../lib/api-network';
 import { notify } from '../../lib/toast';
+import { DataTable } from '../../components/data-table';
 
 // =======================================================================================
 // Service (origin) model
@@ -301,7 +300,7 @@ export function PublicHostnamesTab({ accountId, tunnel, canWrite }: { accountId:
     </>}>
     {!remote && <div className="px-4 pt-3"><Banner variant="alert" size="sm" description={t('net_locallyManagedHint')} /></div>}
     {config.isError ? <PanelError error={config.error} retry={() => void config.refetch()} />
-      : <NetTable label={t('net_publicHostnames')} columns={columns} loading={config.isPending}
+      : <DataTable label={t('net_publicHostnames')} columns={columns} loading={config.isPending}
         empty={!rules.length && !catchAll ? <EmptyState compact icon={GlobeIcon} title={t('net_noHostnames')} description={t('net_noHostnamesHint')} /> : undefined}>
         {rules.map((rule, index) => {
           const summary = originSummary(rule.originRequest, t);
@@ -342,7 +341,7 @@ export function PublicHostnamesTab({ accountId, tunnel, canWrite }: { accountId:
             ]} />
           </Table.Cell>
         </Table.Row>}
-      </NetTable>}
+      </DataTable>}
     {config.isSuccess && <p className="border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
       {t('net_hostnameFooter', { target: tunnelTarget(tunnel.id), version: config.data.version ?? '—' })}
     </p>}

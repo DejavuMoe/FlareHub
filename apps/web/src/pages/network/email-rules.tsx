@@ -11,7 +11,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions } from '../../components/layout';
-import { BadgeSlot, DialogActions, NetTable, Truncated, notifyError } from '../../components/network-ui';
+import { BadgeSlot, DialogActions, Truncated, notifyError } from '../../components/network-ui';
 import { IssueList } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, Modal, Select } from '../../components/ui';
 import { SettingRow } from '../../components/workbench-ui';
@@ -24,6 +24,7 @@ import {
   ActionBadge, actionTarget, isCatchAllRule, isSimpleRule, isWranglerManaged, ruleAddress, useCatchAll, useEmailAddresses,
   useEmailRouting, verifiedAddresses, type EmailView,
 } from './email-shared';
+import { DataTable } from '../../components/data-table';
 
 type ActionKind = 'forward' | 'worker' | 'drop';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -182,7 +183,7 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
         {canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addRule')}</Button>}
       </>}>
       {routing.isError ? <PanelError error={routing.error} retry={() => void routing.refetch()} />
-        : <NetTable label={t('net_customAddresses')} columns={columns} loading={routing.isPending}
+        : <DataTable label={t('net_customAddresses')} columns={columns} loading={routing.isPending}
           empty={!rules.length ? <EmptyState compact icon={AtIcon} title={t('net_noRules')} description={t('net_noRulesHint', { zone: zone.name })} /> : undefined}>
           {rules.map((rule) => {
             const address = ruleAddress(rule);
@@ -216,7 +217,7 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
               </Table.Cell>
             </Table.Row>;
           })}
-        </NetTable>}
+        </DataTable>}
       {rules.some((rule) => !isSimpleRule(rule) || isWranglerManaged(rule.source)) && <p className="border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
         {t('net_rulesReadOnlyNote')}
       </p>}

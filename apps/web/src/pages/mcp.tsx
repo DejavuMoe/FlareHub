@@ -12,7 +12,7 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../components/layout';
-import { Confirm, DataTable, DateValue, ErrorNotice, Modal, Select } from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, Modal, Select } from '../components/ui';
 import { CopyButton, DryRunView, JobStatusBadge, JsonView, Panel, RiskBadge, Segmented } from '../components/workbench-ui';
 import {
   ApiError, accountsQuery, approvalsQuery, hasCapability, mcpApi, queryClient, zonesQuery,
@@ -21,6 +21,7 @@ import {
 import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const route = getRouteApi('/_app/integrations/mcp');
 const tokensKey = ['mcp', 'tokens'] as const;
@@ -201,8 +202,7 @@ function TokensPanel() {
       actions={canCreate && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('createMcpToken')}</Button>}>
       {tokens.isPending ? <SkeletonRows rows={3} columns={6} /> : tokens.isError ? <PanelError error={tokens.error} retry={() => void tokens.refetch()} />
         : !list.length ? <EmptyState icon={KeyIcon} title={t('mcpTokensEmpty')} description={t('mcp_emptyHint')} />
-          : <DataTable title={t('mcpTokens')} minWidth="60rem" columns={['w-[22%]', 'w-36', '', 'w-36', 'w-36', 'w-24', 'w-14']}
-            headers={[t('name'), t('maxRiskLevel'), t('tokenScopes'), t('lastUsed'), t('expires'), t('status'), <span className="sr-only">{t('actions')}</span>]}>
+          : <DataTable label={t('mcpTokens')} minWidth="60rem" columns={tableColumns([t('name'), t('maxRiskLevel'), t('tokenScopes'), t('lastUsed'), t('expires'), t('status'), <span className="sr-only">{t('actions')}</span>], ['22%', '9rem', '', '9rem', '9rem', '6rem', '3.5rem'])}>
             {list.map((token) => {
               const status = tokenStatus(token);
               return <Table.Row key={token.id}>

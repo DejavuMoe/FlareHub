@@ -7,12 +7,13 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions } from '../../components/layout';
-import { DialogActions, NetTable, Truncated } from '../../components/network-ui';
+import { DialogActions, Truncated } from '../../components/network-ui';
 import { IsoDate } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, Modal, Select } from '../../components/ui';
 import { queryClient } from '../../lib/api';
 import { netApi, netKeys, type Tunnel, type TunnelRoute, type VirtualNetwork } from '../../lib/api-network';
 import { notify } from '../../lib/toast';
+import { DataTable } from '../../components/data-table';
 
 const COMMENT_MAX = 100;
 
@@ -69,7 +70,7 @@ export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId:
       {canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addRoute')}</Button>}
     </>}>
     {routes.isError ? <PanelError error={routes.error} retry={() => void routes.refetch()} />
-      : <NetTable label={t('net_privateNetworks')} columns={columns} loading={routes.isPending}
+      : <DataTable label={t('net_privateNetworks')} columns={columns} loading={routes.isPending}
         empty={!list.length ? <EmptyState compact icon={TreeStructureIcon} title={t('net_noRoutes')} description={t('net_noRoutesHint')} /> : undefined}>
         {list.map((route) => {
           const name = vnetName(route);
@@ -93,7 +94,7 @@ export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId:
             </Table.Cell>
           </Table.Row>;
         })}
-      </NetTable>}
+      </DataTable>}
     <p className="border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">{t('net_privateNetworksFooter')}</p>
 
     {(dialog?.kind === 'add' || dialog?.kind === 'edit') && <RouteDialog accountId={accountId} tunnel={tunnel}

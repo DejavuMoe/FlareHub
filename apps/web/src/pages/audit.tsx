@@ -5,9 +5,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, SearchField, SkeletonRows, Toolbar } from '../components/layout';
-import { DataTable, DateValue, StatusBadge } from '../components/ui';
+import { DateValue, StatusBadge } from '../components/ui';
 import { Segmented } from '../components/workbench-ui';
 import { api, type AuditEntry } from '../lib/api';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const pageSize = 50;
 type StatusFilter = '' | 'ok' | 'error' | 'denied';
@@ -47,9 +48,7 @@ export function AuditPage() {
         : audit.isError ? <PanelError error={audit.error} retry={() => void audit.refetch()} />
           : !logs.length ? <EmptyState icon={ClipboardTextIcon} title={t(filtered ? 'noMatches' : 'au_empty')} />
             : <div className={audit.isPlaceholderData ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
-              <DataTable title={t('audit')} minWidth="62rem"
-                columns={['w-40', 'w-[16%]', 'w-44', 'w-[16%]', '', 'w-24']}
-                headers={[t('timestamp'), t('actor'), t('action'), t('target'), t('summary'), t('status')]}>
+              <DataTable label={t('audit')} minWidth="62rem" columns={tableColumns([t('timestamp'), t('actor'), t('action'), t('target'), t('summary'), t('status')], ['10rem', '16%', '11rem', '16%', '', '6rem'])}>
                 {logs.map((entry) => {
                   const actor = entry.actorEmail ?? entry.actorUserId ?? entry.actorMcpTokenId ?? t('auditSystem');
                   return <Table.Row key={entry.id}>

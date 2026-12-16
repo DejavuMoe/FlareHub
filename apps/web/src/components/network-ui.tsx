@@ -4,56 +4,18 @@
  */
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
-import { Table } from '@cloudflare/kumo/components/table';
 import { CheckIcon, CopyIcon, type Icon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, hasCapability } from '../lib/api';
 import type { DnsRouteOutcome } from '../lib/api-network';
-import { useDensity } from '../lib/preferences';
 import { notify } from '../lib/toast';
 import { usePrincipal } from '../pages/auth';
-import { SkeletonRows } from './layout';
 import { useCopy } from './workbench-ui';
 
 /** Tunnels, routes and Email Routing are all written with `dns:write`. */
 export function useNetworkWrite() {
   return hasCapability(usePrincipal(), 'dns:write');
-}
-
-export type NetColumn = { header: ReactNode; width?: string; className?: string };
-
-/**
- * Table with a fixed column plan (`table-fixed` + colgroup): long values truncate inside their cell instead
- * of widening the table or growing the row.
- */
-export function NetTable({ label, columns, children, loading, empty, minWidth = '48rem' }: {
-  label: string;
-  columns: NetColumn[];
-  children?: ReactNode;
-  loading?: boolean;
-  /** Rendered (full width) instead of rows when there are none. */
-  empty?: ReactNode;
-  minWidth?: string;
-}) {
-  const { density } = useDensity();
-  if (loading) return <SkeletonRows rows={4} columns={Math.min(columns.length, 5)} />;
-  return <div className="overflow-x-auto">
-    <Table layout="fixed" className="data-table w-full text-sm" style={{ minWidth }} aria-label={label}>
-      <colgroup>{columns.map((column, index) => <col key={index} style={column.width ? { width: column.width } : undefined} />)}</colgroup>
-      <Table.Header variant={density === 'compact' ? 'compact' : 'default'}>
-        <Table.Row>
-          {columns.map((column, index) => <Table.Head key={index} className={column.className}>{column.header}</Table.Head>)}
-        </Table.Row>
-      </Table.Header>
-      <Table.Body>
-        {children}
-        {empty && <Table.Row>
-          <Table.Cell colSpan={columns.length} className="p-0">{empty}</Table.Cell>
-        </Table.Row>}
-      </Table.Body>
-    </Table>
-  </div>;
 }
 
 /** One line of text that truncates; the full value is in the tooltip. */

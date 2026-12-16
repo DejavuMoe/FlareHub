@@ -15,9 +15,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent,
 import { useTranslation } from 'react-i18next';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SearchField, Section, SkeletonRows, Toolbar } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
-import {
-  Bytes, FixedTable, LoadMore, PrefixBreadcrumbs, SelectAll, Truncate, byteLength, triggerDownload, useCanWriteStorage, useDebounced,
-} from '../../components/storage-ui';
+import { Bytes, LoadMore, PrefixBreadcrumbs, SelectAll, Truncate, byteLength, triggerDownload, useCanWriteStorage, useDebounced } from '../../components/storage-ui';
 import { Confirm, ErrorNotice, Modal, Select } from '../../components/ui';
 import { CopyButton, Segmented, formatBytes } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
@@ -26,6 +24,8 @@ import {
   type BucketRef, type R2Object,
 } from '../../lib/api-storage';
 import { notify } from '../../lib/toast';
+import { Table } from '@cloudflare/kumo/components/table';
+import { DataTable } from '../../components/data-table';
 
 const PAGE_SIZE = 200;
 
@@ -95,9 +95,9 @@ function ObjectDetail({ accountId, bucket, object, publicBase, canWrite, onClose
       </Section>
       <Section title={t('sto_r2CustomMetadata')}>
         {custom.length ? <div className="overflow-hidden rounded-lg border border-kumo-hairline">
-          <FixedTable label={t('sto_r2CustomMetadata')} minWidth="24rem" columns={[{ header: t('sto_kvKey'), width: '35%' }, { header: t('sto_value') }]}>
-            {custom.map(([key, value]) => <tr key={key}><td><Truncate mono text={key} /></td><td><Truncate mono text={value} /></td></tr>)}
-          </FixedTable>
+          <DataTable label={t('sto_r2CustomMetadata')} minWidth="24rem" columns={[{ header: t('sto_kvKey'), width: '35%' }, { header: t('sto_value') }]}>
+            {custom.map(([key, value]) => <Table.Row key={key}><Table.Cell><Truncate mono text={key} /></Table.Cell><Table.Cell><Truncate mono text={value} /></Table.Cell></Table.Row>)}
+          </DataTable>
         </div> : <p className="text-sm text-kumo-subtle">{t('sto_r2NoCustomMetadata')}</p>}
       </Section>
       {tooLarge && <Banner variant="alert" size="sm" description={t('sto_r2DownloadTooLarge', { limit: formatBytes(R2_DOWNLOAD_LIMIT_BYTES) })} />}
@@ -226,19 +226,19 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
       </div>
 
       {files.length > 0 && <div className="overflow-hidden rounded-lg border border-kumo-hairline">
-        <FixedTable label={t('sto_r2Files')} minWidth="32rem" columns={[
+        <DataTable label={t('sto_r2Files')} minWidth="32rem" columns={[
           { header: t('sto_r2ObjectKey') }, { header: t('sto_size'), width: '7rem' }, { header: t('status'), width: '8rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3rem' },
         ]}>
-          {files.map((file, index) => <tr key={index} title={status[index]?.error}>
-            <td><Truncate mono text={keyFor(file)} /></td>
-            <td><span className={'tabular-nums ' + (tooBig(file) ? 'text-kumo-danger' : '')}>{fmt(file.size)}</span></td>
-            <td>{badge(status[index]?.state, file)}</td>
-            <td className="text-right">
+          {files.map((file, index) => <Table.Row key={index} title={status[index]?.error}>
+            <Table.Cell><Truncate mono text={keyFor(file)} /></Table.Cell>
+            <Table.Cell><span className={'tabular-nums ' + (tooBig(file) ? 'text-kumo-danger' : '')}>{fmt(file.size)}</span></Table.Cell>
+            <Table.Cell>{badge(status[index]?.state, file)}</Table.Cell>
+            <Table.Cell className="text-right">
               <Button type="button" size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('remove')} disabled={upload.isPending}
                 onClick={() => { setFiles(files.filter((_, i) => i !== index)); setStatus({}); setSingleKey(''); }} />
-            </td>
-          </tr>)}
-        </FixedTable>
+            </Table.Cell>
+          </Table.Row>)}
+        </DataTable>
       </div>}
 
       <ErrorNotice error={upload.error} />
@@ -338,7 +338,7 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
     </Toolbar>
     {objects.isPending ? <SkeletonRows rows={8} columns={5} />
       : objects.isError ? <PanelError error={objects.error} retry={() => void objects.refetch()} />
-        : <FixedTable label={t('sto_r2Objects')} minWidth="48rem" columns={[
+        : <DataTable label={t('sto_r2Objects')} minWidth="48rem" columns={[
           { header: canWrite ? <SelectAll label={t('selectAll')} total={files.length} selected={count}
             onChange={(all) => setSelected(all ? new Set(files.slice(0, R2_BULK_DELETE_MAX).map((o) => o.key)) : new Set())} /> : null, width: '2.75rem' },
           { header: t('name') },
@@ -350,34 +350,34 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
           title={t(listPrefix ? 'sto_r2NoObjectsPrefix' : 'sto_r2NoObjects')}
           description={listPrefix ? t('sto_r2NoObjectsPrefixHint', { prefix: listPrefix }) : t('sto_r2NoObjectsHint')}
           action={filter ? <Button size="sm" onClick={() => setFilter('')}>{t('ux_clearFilters')}</Button> : undefined} /> : undefined}>
-          {folders.map((folder) => <tr key={'d:' + folder}>
-            <td />
-            <td>
+          {folders.map((folder) => <Table.Row key={'d:' + folder}>
+            <Table.Cell />
+            <Table.Cell>
               <button type="button" className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-kumo-link hover:underline"
                 onClick={() => onPrefix(folder)}>
                 <FolderSimpleIcon size={15} weight="fill" className="shrink-0 text-kumo-subtle" aria-hidden />
                 <Truncate mono text={relative(folder)} />
               </button>
-            </td>
-            <td><span className="text-kumo-subtle">—</span></td>
-            <td className="text-xs text-kumo-subtle">{t('sto_r2Folder')}</td>
-            <td />
-            <td />
-          </tr>)}
-          {files.map((object) => <tr key={object.key} data-selected={selected.has(object.key) || undefined}>
-            <td>{canWrite && <Checkbox aria-label={t('sto_selectItem', { name: object.key })} checked={selected.has(object.key)}
-              disabled={!selected.has(object.key) && count >= R2_BULK_DELETE_MAX} onCheckedChange={(on) => toggle(object.key, Boolean(on))} />}</td>
-            <td>
+            </Table.Cell>
+            <Table.Cell><span className="text-kumo-subtle">—</span></Table.Cell>
+            <Table.Cell className="text-xs text-kumo-subtle">{t('sto_r2Folder')}</Table.Cell>
+            <Table.Cell />
+            <Table.Cell />
+          </Table.Row>)}
+          {files.map((object) => <Table.Row key={object.key} data-selected={selected.has(object.key) || undefined}>
+            <Table.Cell>{canWrite && <Checkbox aria-label={t('sto_selectItem', { name: object.key })} checked={selected.has(object.key)}
+              disabled={!selected.has(object.key) && count >= R2_BULK_DELETE_MAX} onCheckedChange={(on) => toggle(object.key, Boolean(on))} />}</Table.Cell>
+            <Table.Cell>
               <button type="button" className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-kumo-link hover:underline"
                 onClick={() => setDialog({ kind: 'view', object })}>
                 <FileIcon size={15} className="shrink-0 text-kumo-subtle" aria-hidden />
                 <Truncate mono text={relative(object.key)} />
               </button>
-            </td>
-            <td><Bytes value={object.size} /></td>
-            <td><Truncate text={object.httpMetadata.contentType ?? '—'} className="text-xs text-kumo-subtle" /></td>
-            <td><IsoDate value={object.lastModified} /></td>
-            <td className="text-right">
+            </Table.Cell>
+            <Table.Cell><Bytes value={object.size} /></Table.Cell>
+            <Table.Cell><Truncate text={object.httpMetadata.contentType ?? '—'} className="text-xs text-kumo-subtle" /></Table.Cell>
+            <Table.Cell><IsoDate value={object.lastModified} /></Table.Cell>
+            <Table.Cell className="text-right">
               <RowActions actions={[
                 { label: t('view'), icon: EyeIcon, onSelect: () => setDialog({ kind: 'view', object }) },
                 { label: t('sto_download'), icon: DownloadSimpleIcon, disabled: (object.size ?? 0) > R2_DOWNLOAD_LIMIT_BYTES,
@@ -385,9 +385,9 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
                 publicBase ? { label: t('sto_r2OpenPublic'), icon: ArrowSquareOutIcon, onSelect: () => { window.open(publicUrl(publicBase, object.key), '_blank', 'noopener,noreferrer'); } } : null,
                 canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { removeOne.reset(); setDialog({ kind: 'delete', object }); } },
               ]} />
-            </td>
-          </tr>)}
-        </FixedTable>}
+            </Table.Cell>
+          </Table.Row>)}
+        </DataTable>}
     {!objects.isPending && !objects.isError && <LoadMore hasMore={Boolean(objects.hasNextPage)} loading={objects.isFetchingNextPage}
       onLoad={() => void objects.fetchNextPage()}
       summary={!empty ? t('sto_r2ListedSummary', { folders: fmt(folders.length), objects: fmt(files.length) }) : undefined} />}
