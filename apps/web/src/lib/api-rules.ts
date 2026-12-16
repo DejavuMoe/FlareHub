@@ -19,6 +19,7 @@ export const RULE_PHASES = [
   'http_request_cache_settings',
   'http_config_settings',
   'http_response_compression',
+  'http_custom_errors',
 ] as const;
 export type RulePhase = (typeof RULE_PHASES)[number];
 

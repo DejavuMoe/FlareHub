@@ -52,6 +52,7 @@ export const enForm = {
   fv_fmt_ipOrCidr: "Enter an IP address or range such as 203.0.113.10 or 2001:db8::/32",
   fv_fmt_listName: "Use lowercase letters, digits and “_”",
   fv_fmt_listHostname: "Enter a hostname such as example.com or *.example.com",
+  fv_fmt_assetName: "Use letters, digits and “_”",
   fv_fmt_redirectSource: "Enter a URL such as example.com/path; http:// or https:// may be left out",
   fv_fmt_redirectTarget: "Enter a full URL such as https://example.com/path",
 
@@ -68,6 +69,7 @@ export const enForm = {
   fv_duplicate: "This value appears more than once",
   fv_tooBig: "This is over the size limit",
   fv_quota: "The plan limit is reached",
+  fv_webUrl: "Enter a URL starting with http:// or https://",
   fv_duplicateLine: "Same value as line {{line}}",
   fv_noSuchList: "There is no list with this name",
   fv_notRedirectList: "Choose a redirect list",

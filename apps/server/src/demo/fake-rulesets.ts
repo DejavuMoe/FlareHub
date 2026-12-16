@@ -1,4 +1,5 @@
 import type { DemoZone } from './data';
+import { hasErrorAsset } from './fake-custom-errors';
 import { onZoneDeleted } from './fake-core';
 import { fail, ok, route, upstreamFailure } from './router';
 import {
@@ -59,6 +60,7 @@ const CACHE = 'http_request_cache_settings';
 const CONFIG = 'http_config_settings';
 const ORIGIN = 'http_request_origin';
 const COMPRESSION = 'http_response_compression';
+const CUSTOM_ERRORS = 'http_custom_errors';
 const MANAGED = MANAGED_PHASE;
 const DDOS = DDOS_PHASE;
 
@@ -125,6 +127,11 @@ const SEEDS: Record<string, Record<string, RuleSeed[]>> = {
     ],
     [ORIGIN]: [
       { description: 'Send /media to the object storage origin', expression: '(starts_with(http.request.uri.path, "/media/"))', action: 'route', action_parameters: { host_header: 'assets.northwind-cdn.example', origin: { host: 'assets.northwind-cdn.example', port: 443 }, sni: { value: 'assets.northwind-cdn.example' } } },
+    ],
+    [CUSTOM_ERRORS]: [
+      { description: 'Branded page for origin errors', expression: '(http.response.code in {500 502 503 504})', action: 'serve_error', action_parameters: { asset_name: 'branded_5xx', content_type: 'text/html' } },
+      { description: 'JSON errors for the API', expression: '(starts_with(http.request.uri.path, "/api/") and http.response.code ge 400)', action: 'serve_error', action_parameters: { content: '{"error": "request_failed", "ray_id": "::RAY_ID::"}', content_type: 'application/json' } },
+      { description: 'Plain message for blocked visitors (draft)', expression: '(cf.response.error_type eq "waf")', action: 'serve_error', enabled: false, action_parameters: { content: 'Access denied. Quote ::RAY_ID:: when you contact support.', content_type: 'text/plain', status_code: 403 } },
     ],
     [COMPRESSION]: [
       { description: 'Prefer Zstandard for text responses', expression: '(http.response.content_type.media_type in {"text/html" "text/css" "application/javascript" "application/json"})', action: 'compress_response', action_parameters: { algorithms: [{ name: 'zstd' }, { name: 'brotli' }, { name: 'gzip' }] } },
@@ -352,10 +359,20 @@ function checkDdos(zone: DemoZone, rule: Record<string, unknown>): void {
   if (usesLog(params.overrides)) fail(403, 20206, 'the log action needs Advanced DDoS Protection');
 }
 
+/** Custom error rules need Pro or higher and may only serve assets the zone holds. */
+function checkCustomError(zone: DemoZone, rule: Record<string, unknown>): void {
+  if (zone.plan === 'free') fail(403, 20206, 'custom error rules are not available on the Free plan');
+  if (rule.action !== 'serve_error') fail(400, 20120, 'rules in the http_custom_errors phase must use the serve_error action');
+  const params = (rule.action_parameters ?? {}) as { asset_name?: unknown; content?: unknown };
+  if (typeof params.asset_name === 'string' && !hasErrorAsset(zone, params.asset_name)) fail(400, 20120, `custom error asset '${params.asset_name}' does not exist`);
+  if (typeof params.content === 'string' && new TextEncoder().encode(params.content).byteLength > 10 * 1024) fail(400, 20120, 'the response content is larger than 10 KB');
+}
+
 /** Like upstream, deploying a managed ruleset needs a plan that includes it. */
 function checkEntitlement(zone: DemoZone, phase: string, input: unknown): void {
   const rule = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   if (phase === DDOS_PHASE) return checkDdos(zone, rule);
+  if (phase === CUSTOM_ERRORS) return checkCustomError(zone, rule);
   if (phase !== MANAGED_PHASE) return;
   if (rule.action !== 'execute') return;
   const id = (rule.action_parameters as { id?: unknown } | undefined)?.id;

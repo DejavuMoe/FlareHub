@@ -1,12 +1,15 @@
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { PlusIcon, XIcon } from '@phosphor-icons/react';
+import { ERROR_CONTENT_MAX_BYTES, ERROR_CONTENT_TEMPLATES, ERROR_CONTENT_TYPES, ERROR_TOKENS, errorContentBytes, type ErrorContentType } from '@flarehub/shared';
+import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { CheckField, CodeArea, Field, FieldMessage } from '../../../components/rules-ui';
 import { Select } from '../../../components/ui';
-import { Segmented } from '../../../components/workbench-ui';
+import { Segmented, formatBytes } from '../../../components/workbench-ui';
 import type { PlanId } from '../../../lib/api';
+import { errorAssetKeys, errorAssetsApi } from '../../../lib/api-custom-errors';
 import { CHALLENGE_ACTIONS } from './phases';
 import { HEADER_PHASES, nextHeaderKey, type HeaderOperation, type HeaderRow, type RuleDraft } from './rule-model';
 
@@ -41,6 +44,8 @@ export function durationLabel(t: TFunction, seconds: number): string {
 export interface ParamsProps {
   phase: string;
   plan: PlanId;
+  /** The zone the rule belongs to, for parameters that refer to its resources (custom error assets). */
+  zoneId?: string;
   draft: RuleDraft;
   onChange: (draft: RuleDraft) => void;
   /** Translated error per field (only populated once the user tried to save). */
@@ -369,6 +374,71 @@ function CompressionParams({ draft, onChange, error }: ParamsProps) {
   </div>;
 }
 
+// ---- Custom error ------------------------------------------------------------------------------
+
+/** What a custom error rule serves: an inline body of a content type, or a stored asset; optionally another status. */
+function ServeErrorParams({ zoneId, draft, onChange, error }: ParamsProps) {
+  const { t, i18n } = useTranslation();
+  const p = draft.params;
+  const set = (next: Obj) => onChange({ ...draft, params: next });
+  const fromAsset = typeof p.asset_name === 'string';
+  const contentType = (ERROR_CONTENT_TYPES as readonly string[]).includes(String(p.content_type)) ? String(p.content_type) as ErrorContentType : 'text/html';
+  const content = typeof p.content === 'string' ? p.content : '';
+  const assets = useQuery({
+    queryKey: errorAssetKeys.overview(zoneId ?? ''),
+    queryFn: ({ signal }) => errorAssetsApi.overview(zoneId!, signal),
+    enabled: Boolean(zoneId) && fromAsset,
+  });
+  const fmt = (bytes: number) => formatBytes(bytes, i18n.resolvedLanguage);
+  const list = assets.data?.assets ?? [];
+  const current = typeof p.asset_name === 'string' ? p.asset_name : '';
+
+  return <div className="grid gap-4">
+    <Field label={t('rul_errorSource')}>
+      <Segmented label={t('rul_errorSource')} value={fromAsset ? 'asset' : 'inline'}
+        options={[{ value: 'inline', label: t('rul_errorInline') }, { value: 'asset', label: t('rul_errorAsset') }]}
+        onChange={(source) => set(source === 'asset'
+          ? { ...put(put(p, 'content', undefined), 'asset_name', list.length === 1 ? list[0]!.name : ''), content_type: 'text/html' }
+          : { ...put(p, 'asset_name', undefined), content: ERROR_CONTENT_TEMPLATES[contentType] })} />
+    </Field>
+    {fromAsset
+      ? <div className="grid gap-1.5">
+        <Select label={t('rul_errorAssetPick')} value={current} placeholder={t('choose')} disabled={assets.isPending && Boolean(zoneId)}
+          description={assets.data && !list.length ? t('rul_errorNoAssets') : t('rul_errorAssetHint')}
+          options={[
+            ...list.map((asset) => ({ value: asset.name, label: `${asset.name}${asset.size_bytes !== null ? ' · ' + fmt(asset.size_bytes) : ''}` })),
+            ...(current && !list.some((asset) => asset.name === current) ? [{ value: current, label: current }] : []),
+          ]}
+          onChange={(name) => set({ ...p, asset_name: name })} error={error('asset') ?? undefined} />
+      </div>
+      : <>
+        <div className="max-w-xs">
+          <Select label={t('rul_contentType')} value={contentType} error={error('contentType') ?? undefined}
+            onChange={(next) => set({
+              ...p,
+              content_type: next,
+              // A body still equal to the starting template follows the type; anything typed is kept.
+              ...(content === ERROR_CONTENT_TEMPLATES[contentType] ? { content: ERROR_CONTENT_TEMPLATES[next as ErrorContentType] } : {}),
+            })}
+            options={ERROR_CONTENT_TYPES.map((value) => ({ value, label: value }))} />
+        </div>
+        <CodeArea label={t('rul_responseBody')} rows={8} value={content} error={error('content')}
+          description={<span className="flex flex-wrap justify-between gap-2">
+            <span>{t('rul_errorTokens', { tokens: ERROR_TOKENS.join(' ') })}</span>
+            <span className={'tabular-nums ' + (errorContentBytes(content) > ERROR_CONTENT_MAX_BYTES ? 'text-kumo-danger' : '')}>
+              {fmt(errorContentBytes(content))} / {fmt(ERROR_CONTENT_MAX_BYTES)}
+            </span>
+          </span>}
+          onChange={(next) => set({ ...p, content: next })} />
+      </>}
+    <div className="max-w-xs">
+      <Input label={t('rul_errorStatus')} type="number" min={400} max={999} value={p.status_code === undefined ? '' : String(p.status_code)}
+        placeholder={t('rul_errorStatusKeep')} description={t('rul_errorStatusHint')} error={error('status') ?? undefined}
+        onChange={(event) => set(put(p, 'status_code', numberOrUndefined(event.target.value)))} />
+    </div>
+  </div>;
+}
+
 /** Parameters of the selected action. Actions without parameters render a short note. */
 export function ActionParams(props: ParamsProps) {
   const { t } = useTranslation();
@@ -381,6 +451,7 @@ export function ActionParams(props: ParamsProps) {
     case 'set_cache_settings': return <CacheParams {...props} />;
     case 'set_config': return <ConfigParams {...props} />;
     case 'compress_response': return <CompressionParams {...props} />;
+    case 'serve_error': return <ServeErrorParams {...props} />;
     default: return <p className="m-0 text-xs text-kumo-subtle">
       {CHALLENGE_ACTIONS.has(props.draft.action) ? t('rul_challengeHint') : props.draft.action === 'log' ? t('rul_logHint') : t('rul_noParams')}
     </p>;

@@ -39,6 +39,20 @@ export const RULE_FIELDS: FieldDef[] = [
   { field: 'ssl', type: 'boolean', zh: 'HTTPS 连接', en: 'HTTPS connection' },
 ];
 
+/** Fields of the response, offered by the builder only in phases that run on responses. */
+export const RESPONSE_FIELDS: FieldDef[] = [
+  { field: 'http.response.code', type: 'number', zh: '响应状态码', en: 'Response status code', placeholder: '500' },
+  { field: 'cf.response.error_type', type: 'string', zh: 'Cloudflare 错误类型', en: 'Cloudflare error type', placeholder: 'waf' },
+];
+
+/** Phases that run on responses, where `RESPONSE_FIELDS` exist. */
+export const RESPONSE_PHASES: ReadonlySet<string> = new Set(['http_custom_errors', 'http_response_headers_transform']);
+
+/** Fields the builder offers in a phase (the request fields everywhere, plus the response fields where there is a response). */
+export function builderFields(phase?: string): FieldDef[] {
+  return phase && RESPONSE_PHASES.has(phase) ? [...RULE_FIELDS, ...RESPONSE_FIELDS] : RULE_FIELDS;
+}
+
 export type BuilderOperator =
   | 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'in' | 'not_in' | 'matches'
   | 'lt' | 'le' | 'gt' | 'ge' | 'is_true' | 'is_false' | 'in_list' | 'not_in_list';
@@ -58,7 +72,7 @@ export interface Condition {
 }
 
 export function fieldDef(field: string) {
-  return RULE_FIELDS.find((item) => item.field === field);
+  return RULE_FIELDS.find((item) => item.field === field) ?? RESPONSE_FIELDS.find((item) => item.field === field);
 }
 
 /** Operators the builder offers for a field: its type's, plus list membership where a list kind fits the field. */

@@ -1,7 +1,7 @@
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import {
-  ArrowsClockwiseIcon, BooksIcon, BracketsCurlyIcon, MagnifyingGlassIcon, PlusIcon, ShieldCheckIcon, WarningIcon,
+  ArrowsClockwiseIcon, BooksIcon, BracketsCurlyIcon, LockSimpleIcon, MagnifyingGlassIcon, PlusIcon, ShieldCheckIcon, WarningIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
@@ -20,6 +20,7 @@ import { notify } from '../../lib/toast';
 import { commitPending, deleteWithUndo } from '../../lib/undo';
 import { ruleFromTemplate, templateRuleFrom } from './rule-templates';
 import { RuleTester } from './rules-tools';
+import { ErrorAssetsPanel } from './rules/error-assets-panel';
 import { SnippetsListItem, SnippetsPanel } from './rules/snippets-panel';
 import { PhaseJsonEditor } from './rules/phase-json-editor';
 import { phaseDescription, phaseLabel } from './rules/phases';
@@ -162,6 +163,8 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const plan = data.zone.plan;
   const regexAllowed = data.regexAllowed;
   const atQuota = current.used !== null && current.used >= current.limit;
+  // A phase the plan does not include (custom error rules on Free): nothing to list or add.
+  const unavailable = current.limit === 0 && !current.rules.length;
   const regexRules = regexAllowed ? 0 : current.rules.filter((rule) => typeof rule.expression === 'string' && usesRegex(rule.expression)).length;
   const editing = item && item !== 'new' ? current.rules.findIndex((rule) => rule.id === item) : -1;
 
@@ -205,13 +208,14 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
             <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} title={t('refresh')}
               loading={overview.isFetching} onClick={() => void overview.refetch()} />
             <Button size="sm" icon={BooksIcon} onClick={() => setLibraryOpen(true)}>{t('rul_templates')}</Button>
-            {canWrite && !current.error && <Button size="sm" icon={BracketsCurlyIcon} onClick={() => { settlePending(); setJsonOpen(true); }}>{t('rul_editJson')}</Button>}
-            {canWrite && !current.error && <Button size="sm" variant="primary" icon={PlusIcon} disabled={atQuota}
+            {canWrite && !current.error && !unavailable && <Button size="sm" icon={BracketsCurlyIcon} onClick={() => { settlePending(); setJsonOpen(true); }}>{t('rul_editJson')}</Button>}
+            {canWrite && !current.error && !unavailable && <Button size="sm" variant="primary" icon={PlusIcon} disabled={atQuota}
               title={atQuota ? t('rul_quotaReached', { limit: current.limit }) : undefined}
               onClick={() => { settlePending(); setSeed(undefined); setSearch({ view: current.phase, item: 'new' }, false); }}>{t('rul_addRule')}</Button>}
           </>}
         >
-          {current.error ? <div className="p-4"><Banner variant="error" size="sm" description={current.error} /></div> : <>
+          {current.error ? <div className="p-4"><Banner variant="error" size="sm" description={current.error} /></div>
+          : unavailable ? <EmptyState icon={LockSimpleIcon} title={t('rul_phaseUnavailable', { phase: label(current) })} description={t('rul_phaseUnavailableHint')} /> : <>
             <Toolbar end={<span className="inline-flex items-center gap-2">
               <span className="text-xs text-kumo-subtle">{t('rul_quota')}</span>
               <span className="w-24"><QuotaBar used={current.used ?? 0} limit={current.limit} label={t('rul_quotaOf', { phase: label(current) })} /></span>
@@ -232,7 +236,8 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
                   onAction={onAction} />}
           </>}
         </Panel>
-        <RuleTester zoneId={zoneId} zoneName={data.zone.name} phase={current.phase} phaseLabel={label(current)} />
+        {current.phase === 'http_custom_errors' && !unavailable && <ErrorAssetsPanel zoneId={zoneId} />}
+        {!unavailable && <RuleTester zoneId={zoneId} zoneName={data.zone.name} phase={current.phase} phaseLabel={label(current)} />}
       </>}
     </SplitView>
 
@@ -260,7 +265,7 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
         notify.success(result.changed ? t('rul_phaseSaved') : t('rul_noChanges'), result.snapshotId ? t('rul_snapshotHint') : undefined);
       }} />}
     {libraryOpen && <TemplatePicker currentPhase={current.phase} canWrite={canWrite}
-      availablePhases={phases.filter((phase) => !phase.error).map((phase) => phase.phase)}
+      availablePhases={phases.filter((phase) => !phase.error && phase.limit !== 0).map((phase) => phase.phase)}
       onClose={() => setLibraryOpen(false)}
       onUse={(template) => {
         setLibraryOpen(false);
