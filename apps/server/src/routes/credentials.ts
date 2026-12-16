@@ -21,7 +21,7 @@ import {
   rateLimitKeyForCredentialRow,
   RateLimitExceededError,
 } from '../cloudflare/rate-limiter';
-import { purgeCredentialAssets, syncCredentialAssets, type SyncResult } from '../cloudflare/sync';
+import { purgeCredentialAssets, purgeOrphanedAssets, syncCredentialAssets, type SyncResult } from '../cloudflare/sync';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { clientIp, jsonBody, queryParams, type AppEnv } from '../lib/http';
 
@@ -362,6 +362,7 @@ export const credentialRoutes = new Hono<AppEnv>()
     sqlite.transaction(() => {
       purgeCredentialAssets(row.id);
       db.delete(cfCredentials).where(eq(cfCredentials.id, row.id)).run();
+      purgeOrphanedAssets();
     })();
     resetPrivateBucket(rateLimitKeyForCredentialRow(row));
 
