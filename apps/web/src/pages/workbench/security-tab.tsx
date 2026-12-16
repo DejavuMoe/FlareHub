@@ -28,6 +28,8 @@ import { SecurityEventsView } from './security/events-view';
 import { ExceptionEditor } from './security/exception-editor';
 import { LeakedCredentialsPanel } from './security/leaked-credentials-panel';
 import { SecurityToolsView } from './security/tools-view';
+import { ClientSecurityView } from './security/client-security-view';
+import { ApiShieldView } from './security/api-shield-view';
 import { emptyOverrides, orderedRulesets, overridesSummary, skipSummary } from './security/managed-model';
 import { useCan, PlanNeedBadge, planNeedText } from '../../components/access';
 
@@ -36,12 +38,13 @@ const EXCEPTION = 'exception-';
 const NEW_EXCEPTION = EXCEPTION + 'new';
 const RULESET_ID = /^[0-9a-f]{32}$/;
 
-const SECURITY_VIEWS = ['settings', 'events', 'tools'] as const;
+const SECURITY_VIEWS = ['settings', 'events', 'tools', 'client', 'api'] as const;
 type SecurityView = (typeof SECURITY_VIEWS)[number];
 
 /**
- * Zone "Security" tab. `view` = section: the protection settings (default), the security events or the tools (IP access
- * rules, user agent blocking, Zone Lockdown).
+ * Zone "Security" tab. `view` = section: the protection settings (default), the security events, the tools (IP access
+ * rules, user agent blocking, Zone Lockdown …), client-side security (scripts, connections, cookies, policies) or
+ * API Shield.
  */
 export function SecurityTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
@@ -60,7 +63,9 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
     <Segmented label={t('sec_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
       options={SECURITY_VIEWS.map((value) => ({ value, label: t('sec_view_' + value) }))} />
     {view === 'settings' ? <SecuritySettingsView zoneId={zoneId} />
-      : view === 'events' ? <SecurityEventsView zoneId={zoneId} /> : <SecurityToolsView zoneId={zoneId} />}
+      : view === 'events' ? <SecurityEventsView zoneId={zoneId} />
+        : view === 'tools' ? <SecurityToolsView zoneId={zoneId} />
+          : view === 'client' ? <ClientSecurityView zoneId={zoneId} /> : <ApiShieldView zoneId={zoneId} />}
   </div>;
 }
 

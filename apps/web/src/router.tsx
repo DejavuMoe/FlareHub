@@ -112,7 +112,7 @@ const zoneWorkbench = createRoute({
   /**
    * `q` filters the DNS table and security events; `add` carries a record typed into the command palette (see
    * lib/intents); `status` filters lists by state; `range` is the time range of security events; `tool` picks a
-   * security tool (IP access rules, user agent blocking, Zone Lockdown).
+   * security tool (IP access rules, user agent blocking, Zone Lockdown) or the list a security section shows.
    */
   validateSearch: (search: Record<string, unknown>): {
     tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string; sort?: string; status?: string; range?: string; tool?: string;

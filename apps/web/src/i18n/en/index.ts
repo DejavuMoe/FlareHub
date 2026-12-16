@@ -8,6 +8,7 @@ import { enFirewall } from './firewall';
 import { enNetwork } from './network';
 import { enRules } from './rules';
 import { enSecurity } from './security';
+import { enShield } from './shield';
 import { enStorage } from './storage';
 import { enUx } from './ux';
 import { enV1 } from './v1';
@@ -17,5 +18,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enCompute, ...enNetwork, ...enRules, ...enSecurity, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enCompute, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enStorage, ...enUx,
 };

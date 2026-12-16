@@ -15,6 +15,7 @@ import type { ZoneContext } from './zone-context';
  * - tiered_cache      GET/PATCH /zones/{zone_id}/argo/tiered_caching
  * - tiered_cache_smart GET/PATCH /zones/{zone_id}/cache/tiered_cache_smart_topology_enable
  * - leaked_credential_checks GET/POST /zones/{zone_id}/leaked-credential-checks
+ * - page_shield       GET/PUT   /zones/{zone_id}/page_shield   (client-side security settings)
  * - ruleset           GET/PUT   /zones/{zone_id}/rulesets/phases/{phase}/entrypoint
  */
 export type SimpleResourceType =
@@ -25,6 +26,7 @@ export type SimpleResourceType =
   | 'tiered_cache'
   | 'tiered_cache_smart'
   | 'leaked_credential_checks'
+  | 'page_shield'
   | 'ruleset';
 
 /** `dns_records` snapshots are handled by the DNS service (multi-record state map). */
@@ -44,6 +46,7 @@ export const SIMPLE_RESOURCE_TYPES: readonly SimpleResourceType[] = [
   'tiered_cache',
   'tiered_cache_smart',
   'leaked_credential_checks',
+  'page_shield',
   'ruleset',
 ];
 
@@ -84,6 +87,23 @@ export function capabilityForResource(type: ResourceType, key?: string | null): 
     default:
       return 'tweaks:write';
   }
+}
+
+/** Client-side security (Page Shield) settings: the switch and how reports and connections are collected. */
+export interface PageShieldState {
+  enabled?: boolean;
+  use_cloudflare_reporting_endpoint?: boolean;
+  use_connection_url_path?: boolean;
+}
+
+/** The writable settings, without `updated_at`, so a snapshot re-applies exactly what was there. */
+export function pageShieldState(state: unknown): Required<PageShieldState> {
+  const value = (state ?? {}) as PageShieldState;
+  return {
+    enabled: Boolean(value.enabled),
+    use_cloudflare_reporting_endpoint: value.use_cloudflare_reporting_endpoint !== false,
+    use_connection_url_path: Boolean(value.use_connection_url_path),
+  };
 }
 
 /** Total TLS: a certificate for every proxied hostname, issued by the chosen authority. */
@@ -203,6 +223,10 @@ export async function readResource(ctx: ZoneContext, ref: ResourceRef): Promise<
       const res = await cfFetch<{ enabled: boolean }>(ctx.auth, zonePath(ctx, '/leaked-credential-checks'), opts);
       return { enabled: Boolean(res.result?.enabled) };
     }
+    case 'page_shield': {
+      const res = await cfFetch<PageShieldState>(ctx.auth, zonePath(ctx, '/page_shield'), opts);
+      return pageShieldState(res.result);
+    }
     case 'ruleset': {
       try {
         const res = await cfFetch<{ id?: string; description?: string; rules?: Array<Record<string, unknown>> }>(
@@ -279,6 +303,11 @@ export async function writeResource(ctx: ZoneContext, ref: ResourceRef, state: u
         body: { enabled },
       });
       return { enabled: Boolean(res.result?.enabled ?? enabled) };
+    }
+    case 'page_shield': {
+      const next = pageShieldState(state);
+      const res = await cfFetch<PageShieldState>(ctx.auth, zonePath(ctx, '/page_shield'), { ...base, method: 'PUT', body: next });
+      return pageShieldState(res.result ?? next);
     }
     case 'ruleset': {
       const s = (state ?? { rules: [] }) as RulesetState;

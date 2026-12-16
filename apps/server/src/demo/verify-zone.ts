@@ -4,7 +4,7 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
 const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events', 'firewall/access-rules', 'firewall/ua-rules',
-  'firewall/lockdowns', 'hold', 'security-txt']);
+  'firewall/lockdowns', 'hold', 'security-txt', 'client-security', 'api-shield']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -80,6 +80,16 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(typeof leaked?.enabled === 'boolean' && leaked.customAvailable === (leaked.zone?.plan === 'enterprise') && leaked.fields?.length === 5
       && (leaked.customAvailable ? Array.isArray(leaked.detections) : leaked.detections === null),
       `${zone.name}: leaked credentials detection`, JSON.stringify(leaked).slice(0, 160));
+    const clientSide = await read('client-security');
+    const listOk = (list: any) => list?.available === true ? Array.isArray(list.items) && list.total >= list.items.length
+      : ['plan', 'not_entitled'].includes(list?.reason);
+    if (!flaky) ctx.check(typeof clientSide?.settings?.enabled === 'boolean' && ['scripts', 'connections', 'cookies', 'policies'].every((key) => listOk(clientSide[key]))
+      && clientSide.connections.available === ['business', 'enterprise'].includes(clientSide.zone?.plan),
+      `${zone.name}: client-side security`, JSON.stringify(clientSide).slice(0, 160));
+    const apiShield = await read('api-shield');
+    if (!flaky) ctx.check(typeof apiShield?.limits?.endpoints === 'number' && ['operations', 'discovery', 'schemas'].every((key) => listOk(apiShield[key]))
+      && !JSON.stringify(apiShield.schemas).includes('"source"'),
+      `${zone.name}: API Shield`, JSON.stringify(apiShield).slice(0, 160));
     const waf = await read('waf/managed');
     if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
     const bots = await read('bots');
@@ -742,6 +752,17 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   const customAfter: any[] = (await ctx.get(customPath))?.detections ?? [];
   ctx.check(customAfter.length === customBefore.length && !customAfter.some((item) => item.id === detectionId), 'leaked credentials detection delete',
     `${customBefore.length} -> ${customAfter.length}`);
+
+  // Client-side security: switched on on the Free scratch zone (off in the demo), then rolled back from its snapshot.
+  const clientPath = `${base}/client-security`;
+  const clientBefore = await ctx.get(clientPath);
+  ctx.check(clientBefore?.settings?.enabled === false && clientBefore.connections?.reason === 'plan', 'client-side security starts off on the Free zone',
+    JSON.stringify(clientBefore).slice(0, 200));
+  await ctx.send('PUT', `${clientPath}/status`, { enabled: 'on' }, { expect: 400 });
+  const clientOn = await ctx.send('PUT', `${clientPath}/status`, { enabled: true });
+  ctx.check(clientOn?.enabled === true && typeof clientOn.snapshotId === 'string', 'client-side security on (snapshotted)', JSON.stringify(clientOn).slice(0, 200));
+  if (clientOn?.snapshotId) await ctx.send('POST', `/api/snapshots/${clientOn.snapshotId}/rollback`);
+  ctx.check((await ctx.get(clientPath))?.settings?.enabled === false, 'client-side security rollback turns it off again', '');
 
   // Rules: create, edit, duplicate, delete; explain and dry run.
   const phase = 'http_request_firewall_custom';
