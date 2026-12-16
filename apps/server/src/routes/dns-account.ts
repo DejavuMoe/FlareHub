@@ -1,3 +1,4 @@
+import { formatted } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -13,10 +14,8 @@ import { listCustomNameservers, serializeCustomNameserver, type CfCustomNameserv
  * zone binding is not enough, because every zone of the account may depend on these names.
  */
 
-const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
-
 const CreateSchema = z.object({
-  name: z.string().trim().toLowerCase().transform((v) => v.replace(/\.$/, '')).pipe(z.string().regex(HOSTNAME, 'Enter a hostname, such as ns1.example.com')),
+  name: z.string().trim().toLowerCase().transform((v) => v.replace(/\.$/, '')).pipe(formatted('hostname')),
   set: z.number().int().min(1).max(5).default(1),
 }).strict();
 

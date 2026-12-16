@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { CreateMcpTokenSchema, DnsRecordSchema, fieldIssues, type FieldIssue } from '@flarehub/shared';
+import { z } from 'zod';
+import {
+  CidrText, CreateMcpTokenSchema, DnsRecordSchema, FORMAT_HINTS, FORMATS, fieldIssues, pattern, type FieldIssue,
+} from '@flarehub/shared';
+import { enForm } from '../i18n/en/form';
+import { zhCNForm } from '../i18n/zh-CN/form';
 import type { TFunction } from 'i18next';
 import { ApiError } from './api';
 import { allShownAtFields, issueText, serverIssues, underField } from './form-check';
@@ -44,6 +49,32 @@ describe('issueText', () => {
     ]);
     const record = DnsRecordSchema.safeParse({ type: 'a', name: 'www', content: '2001:db8::1' });
     expect(fieldIssues(record.error!.issues).map((item) => issueText(t, item))).toEqual(['fv_ipv4']);
+  });
+});
+
+describe('named formats', () => {
+  test('each has a message in both languages', () => {
+    const missing = Object.keys(FORMAT_HINTS).map((name) => 'fv_fmt_' + name)
+      .filter((key) => !(key in enForm) || !(key in zhCNForm));
+    expect(missing).toEqual([]);
+    expect(Object.keys(FORMATS).every((name) => name in FORMAT_HINTS)).toBe(true);
+  });
+
+  test('host names', () => {
+    const check = (name: 'hostname' | 'wildcardHostname', values: string[]) => values.filter((value) => !FORMATS[name].test(value));
+    expect(check('hostname', ['app.example.com', 'ns1.example.co.uk', 'files.xn--p1ai', 'a.b'])).toEqual([]);
+    expect(check('hostname', ['example', '-a.example.com', 'a-.example.com', 'a_b.example.com', '*.example.com', 'example.123', 'App.example.com'])
+      .length).toBe(7);
+    expect(check('wildcardHostname', ['example.com', '*.example.com', '_acme.example.com', 'shop.xn--p1ai'])).toEqual([]);
+    expect(check('wildcardHostname', ['*', '*.com.', 'a.*.example.com', 'example', 'example.c'])
+      .length).toBe(5);
+  });
+
+  test('a pattern check and the CIDR check report their format by name', () => {
+    const worker = z.string().max(63).regex(...pattern('workerName')).safeParse('-bad');
+    expect(fieldIssues(worker.error!.issues).map((item) => item.format)).toEqual(['workerName']);
+    const network = CidrText.safeParse('1:2:3/64');
+    expect(fieldIssues(network.error!.issues).map((item) => [item.code, item.format])).toEqual([['invalid_format', 'cidr']]);
   });
 });
 

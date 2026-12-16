@@ -83,7 +83,6 @@ const kvBase = (accountId: string, namespaceId: string) => endpoint(accountPath(
 
 export const D1_LOCATION_HINTS = ['wnam', 'enam', 'weur', 'eeur', 'apac', 'oc'] as const;
 export const D1_JURISDICTIONS = ['eu', 'fedramp', 'us'] as const;
-export const D1_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 
 export interface D1Database {
   uuid: string;
@@ -194,7 +193,6 @@ export type R2StorageClass = (typeof R2_STORAGE_CLASSES)[number];
 export const R2_CORS_METHODS = ['GET', 'PUT', 'POST', 'DELETE', 'HEAD'] as const;
 export const R2_NOTIFICATION_ACTIONS = ['PutObject', 'CopyObject', 'DeleteObject', 'CompleteMultipartUpload', 'LifecycleDeletion'] as const;
 export const R2_MIN_TLS = ['1.0', '1.1', '1.2', '1.3'] as const;
-export const R2_BUCKET_PATTERN = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
 export const R2_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024;
 export const R2_DOWNLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
 export const R2_BULK_DELETE_MAX = 1000;

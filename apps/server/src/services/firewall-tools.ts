@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { PlanId } from './zone-context';
@@ -90,7 +91,7 @@ export function lockdownUrl(raw: string, zoneName: string): string | null {
   const zone = zoneName.toLowerCase();
   const bare = host.replace(/^\*\./, '');
   const inZone = host === zone || host.endsWith('.' + zone) || bare === zone;
-  if (!inZone || !/^(?:\*\.)?[a-z0-9*_-]+(?:\.[a-z0-9_-]+)*$/.test(host)) return null;
+  if (!inZone || !FORMATS.urlPatternHost.test(host)) return null;
   return host + path;
 }
 

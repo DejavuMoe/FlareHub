@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { PlanId } from './zone-context';
@@ -33,7 +34,7 @@ function validValue(target: AccessRuleTarget, value: string): boolean {
   if (target === 'ip6') return isIP(value) === 6 && !value.includes('%');
   if (target === 'asn') return /^AS[1-9]\d{0,9}$/i.test(value) && Number(value.slice(2)) <= 4294967295;
   // ISO 3166-1 alpha-2, T1 for Tor exit nodes, XX for unknown.
-  if (target === 'country') return /^(?:[A-Z]{2}|T1)$/i.test(value);
+  if (target === 'country') return FORMATS.countryCode.test(value);
   const [address, prefix, extra] = value.split('/');
   if (!address || !prefix || extra !== undefined || address.includes('%')) return false;
   const family = isIP(address);

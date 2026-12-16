@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { fieldIssues } from '@flarehub/shared';
+import { fieldIssues, pattern } from '@flarehub/shared';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
@@ -149,7 +149,7 @@ const D1CreateSchema = z.object({
     .trim()
     .min(1)
     .max(64)
-    .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, 'Use letters, digits, - and _ (start with a letter or digit)'),
+    .regex(...pattern('d1Name')),
   primaryLocationHint: z.enum(D1_LOCATION_HINTS).optional(),
   jurisdiction: z.enum(D1_JURISDICTIONS).optional(),
 });
@@ -192,7 +192,7 @@ const R2BucketCreateSchema = z.object({
     .trim()
     .min(3)
     .max(63)
-    .regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/, 'Use lowercase letters, digits and hyphens (no leading/trailing hyphen)'),
+    .regex(...pattern('r2Bucket')),
   locationHint: z.enum(R2_LOCATION_HINTS).optional(),
   storageClass: z.enum(R2_STORAGE_CLASSES).optional(),
   jurisdiction: Jurisdiction,
@@ -233,7 +233,7 @@ const R2DomainAddSchema = z.object({
     .toLowerCase()
     .min(3)
     .max(253)
-    .regex(/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Enter a hostname such as files.example.com'),
+    .regex(...pattern('hostname')),
   zoneId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/, 'Invalid zone id'),
   enabled: z.boolean().default(true),
   minTls: MinTls.optional(),

@@ -2,6 +2,7 @@
  * Shared widgets for the Workers and Pages consoles (compute feature): fixed-layout tables,
  * detail headers, runtime fields (compatibility date / flags), the cron helper and a code viewer.
  */
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
@@ -104,7 +105,7 @@ export function CompatDateField({ value, onChange, disabled, label }: {
 }) {
   const { t } = useTranslation();
   const today = new Date().toISOString().slice(0, 10);
-  const invalid = value !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(value);
+  const invalid = value !== '' && !FORMATS.isoDate.test(value);
   return <div className="grid gap-1.5">
     <Input type="date" label={label ?? t('cmp_compatDate')} value={value} max={today} disabled={disabled}
       onChange={(event) => onChange(event.target.value)}

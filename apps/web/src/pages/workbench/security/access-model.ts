@@ -2,6 +2,7 @@
  * IP access rules without React: what a typed value is, whether Cloudflare will take it, how it is written, and
  * which rules a search matches.
  */
+import { FORMATS } from '@flarehub/shared';
 import type { AccessRule, AccessRuleMode, AccessRuleScope, AccessRuleTarget } from '../../../lib/api-security';
 import type { PlanId } from '../../../lib/api';
 
@@ -24,8 +25,6 @@ function isRange(value: string) {
   return isIpv6(address) && ['32', '48', '64', '128'].includes(prefix);
 }
 
-/** ISO 3166-1 alpha-2 codes, T1 for Tor exit nodes, XX for unknown. */
-const COUNTRY = /^(?:[A-Z]{2}|T1)$/i;
 const ASN = /^(?:AS)?[1-9]\d{0,9}$/i;
 
 export function validValue(target: AccessRuleTarget, raw: string): boolean {
@@ -34,7 +33,7 @@ export function validValue(target: AccessRuleTarget, raw: string): boolean {
   if (target === 'ip6') return isIpv6(value);
   if (target === 'ip_range') return isRange(value);
   if (target === 'asn') return ASN.test(value) && Number(value.replace(/^AS/i, '')) <= 4294967295;
-  return COUNTRY.test(value);
+  return FORMATS.countryCode.test(value);
 }
 
 /** The value as Cloudflare stores it: country codes upper case, ASNs as `AS…`. */
@@ -53,7 +52,7 @@ export function guessTarget(raw: string): AccessRuleTarget | null {
   if (IPV4.test(value)) return 'ip';
   if (isIpv6(value)) return 'ip6';
   if (/^AS\d+$/i.test(value) || /^\d+$/.test(value)) return 'asn';
-  if (COUNTRY.test(value)) return 'country';
+  if (FORMATS.countryCode.test(value)) return 'country';
   return null;
 }
 

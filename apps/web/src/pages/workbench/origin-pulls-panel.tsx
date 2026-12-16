@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -15,7 +16,7 @@ import { Confirm, ErrorNotice, FormActions, Loading, Modal, Select } from '../..
 import { Panel, SettingRow } from '../../components/workbench-ui';
 import { originPullsApi, queryClient, type CertificatePair, type ClientAuthCertificate, type OriginPullHostname, type OriginPullHostnameChange, type OriginPullsState } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { Expiry, HOSTNAME } from './certificates-panel';
+import { Expiry } from './certificates-panel';
 import { PemField, usePemChecks, useServerFieldErrors, type PemErrors } from './custom-certificates-panel';
 import { useCan } from '../../components/access';
 
@@ -114,7 +115,7 @@ function AddHostnameDialog({ zoneId, data, onClose }: { zoneId: string; data: Or
   const taken = data.associations.find((association) => association.hostname === name);
   const hostnameError = !name ? t('aop_errHostnameEmpty')
     : name.startsWith('*.') ? t('aop_errWildcard')
-    : !HOSTNAME.test(name) ? t('crt_errInvalid', { hosts: name })
+    : !FORMATS.wildcardHostname.test(name) ? t('crt_errInvalid', { hosts: name })
     : name !== zone && !name.endsWith('.' + zone) ? t('crt_errForeign', { zone, hosts: name })
     : taken ? t('aop_errTaken') : null;
   const label = (certificate: ClientAuthCertificate) => [

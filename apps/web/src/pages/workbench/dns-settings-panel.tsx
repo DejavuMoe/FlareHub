@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -174,7 +175,6 @@ const SOA_NUMBERS: Array<{ key: SoaNumberField; label: string; help: string; min
   { key: 'minTtl', label: 'dset_minTtl', help: 'dset_minTtlHelp', min: 60, max: 86400 },
   { key: 'ttl', label: 'dset_soaTtl', help: 'dset_soaTtlHelp', min: 300, max: 86400 },
 ];
-const DNS_NAME = /^(?=.{1,253}\.?$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{1,63}\.?$/i;
 
 type SoaDraft = Record<keyof SoaRecord, string>;
 const draftOf = (soa: SoaRecord): SoaDraft => ({
@@ -184,8 +184,8 @@ const draftOf = (soa: SoaRecord): SoaDraft => ({
 
 function soaErrors(draft: SoaDraft, t: TFunction) {
   const errors: Partial<Record<keyof SoaRecord, string>> = {};
-  if (draft.mname.trim() && !DNS_NAME.test(draft.mname.trim())) errors.mname = t('dset_invalidName');
-  if (!DNS_NAME.test(draft.rname.trim())) errors.rname = t('dset_invalidName');
+  if (draft.mname.trim() && !FORMATS.dnsName.test(draft.mname.trim())) errors.mname = t('dset_invalidName');
+  if (!FORMATS.dnsName.test(draft.rname.trim())) errors.rname = t('dset_invalidName');
   for (const field of SOA_NUMBERS) {
     const text = draft[field.key].trim();
     const value = Number(text);

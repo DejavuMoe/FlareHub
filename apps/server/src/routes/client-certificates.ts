@@ -1,3 +1,4 @@
+import { pattern } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -7,7 +8,7 @@ import { ApiError } from '../lib/errors';
 import { jsonBody, type AppEnv } from '../lib/http';
 import { seg } from '../services/dev-platform';
 import { actorFrom, zoneFromRequest, type ZoneContext } from '../services/zone-context';
-import { HOSTNAME, audited, foreignHosts } from './certificates';
+import { audited, foreignHosts } from './certificates';
 
 /**
  * mTLS client certificates, issued by the Cloudflare managed CA for devices and services that call the zone, and
@@ -59,7 +60,7 @@ const zonePath = (ctx: ZoneContext, sub: string) => `/zones/${seg('zoneId', ctx.
 export const CLIENT_CERTIFICATE_MAX_DAYS = 5475;
 const Validity = z.number().int().min(1).max(CLIENT_CERTIFICATE_MAX_DAYS);
 /** Cloudflare's managed CA takes a common name of any shape; keep it printable and short. */
-const CommonName = z.string().trim().min(1).max(64).regex(/^[\x20-\x7e]+$/, 'Use printable ASCII');
+const CommonName = z.string().trim().min(1).max(64).regex(...pattern('printableAscii'));
 
 const CreateSchema = z.union([
   // FlareHub makes the key and the CSR; the key is returned once.
@@ -70,7 +71,7 @@ const CreateSchema = z.union([
 
 const HostnamesSchema = z
   .object({
-    hostnames: z.array(z.string().trim().toLowerCase().max(253).regex(HOSTNAME, 'Not a valid hostname')).max(500),
+    hostnames: z.array(z.string().trim().toLowerCase().max(253).regex(...pattern('wildcardHostname'))).max(500),
   })
   .strict()
   .refine((body) => new Set(body.hostnames).size === body.hostnames.length, 'Each hostname may appear once');

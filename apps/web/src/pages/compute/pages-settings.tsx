@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -23,7 +24,6 @@ import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
 
-const VAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 type PagesVarKind = 'plain_text' | 'secret_text';
 
 /** Mutations of the project return the updated detail: write it to the cache, then refresh the lists. */
@@ -152,7 +152,7 @@ function PagesVariableDialog({ accountId, project, env, existing, taken, onClose
   const [varName, setVarName] = useState(existing?.name ?? '');
   const [value, setValue] = useState(existing && !existing.redacted ? existing.value ?? '' : '');
   const trimmed = varName.trim();
-  const nameError = trimmed && !VAR_NAME.test(trimmed) ? t('cmp_varNameInvalid')
+  const nameError = trimmed && !FORMATS.varName.test(trimmed) ? t('cmp_varNameInvalid')
     : !existing && taken.includes(trimmed) ? t('cmp_varNameTaken') : undefined;
   const save = useProjectMutation(accountId, project.name,
     () => computeApi.putEnvVar(accountId, project.name, target, trimmed, { type: kind, value }),

@@ -27,8 +27,8 @@ dbModule.initDatabase();
 const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
 const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
-const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
-const { isCidr, restoreWithheld } = await import('../services/network');
+const { BUILTIN_ROLE_IDS, isCidr } = await import('@flarehub/shared');
+const { restoreWithheld } = await import('../services/network');
 
 cfRateLimiter.reset();
 const app = createApp();
@@ -750,7 +750,7 @@ describe('public hostnames', () => {
 describe('private networks', () => {
   test('CIDR validation', () => {
     for (const ok of ['10.0.0.0/8', '192.168.1.10/32', '2001:db8::/32', '::/0', 'fd00::1/128']) expect({ ok, valid: isCidr(ok) }).toEqual({ ok, valid: true });
-    for (const bad of ['10.0.0.0', '10.0.0.256/8', '10.0.0.0/33', '2001:db8::/129', 'example.com/24', '1:2:3:4:5:6:7:8:9/64']) {
+    for (const bad of ['10.0.0.0', '10.0.0.256/8', '10.0.0.0/33', '2001:db8::/129', 'example.com/24', '1:2:3:4:5:6:7:8:9/64', '1:2:3/64', '1::2::3/64']) {
       expect({ bad, valid: isCidr(bad) }).toEqual({ bad, valid: false });
     }
   });

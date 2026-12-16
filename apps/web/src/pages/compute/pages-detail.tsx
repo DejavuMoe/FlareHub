@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button, LinkButton } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
@@ -265,7 +266,7 @@ function AddPagesDomainDialog({ accountId, project, onClose }: { accountId: stri
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const domain = name.trim().toLowerCase();
-  const invalid = domain !== '' && !/^([a-z0-9][-a-z0-9]*\.)+[-a-z0-9]{2,20}$/.test(domain);
+  const invalid = domain !== '' && !FORMATS.hostname.test(domain);
   const add = useMutation({
     mutationFn: () => computeApi.addDomain(accountId, project.name, domain),
     onSuccess: () => {

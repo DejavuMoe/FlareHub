@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -17,7 +18,7 @@ import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../componen
 import { CopyButton, Panel, Segmented, downloadText } from '../../components/workbench-ui';
 import { clientCertificatesApi, queryClient, type ClientCertificate, type ClientCertificateInput, type ClientCertificateList, type IssuedClientCertificate } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { Expiry, HOSTNAME } from './certificates-panel';
+import { Expiry } from './certificates-panel';
 import { PemField } from './custom-certificates-panel';
 import { PemBlock } from './origin-ca-panel';
 import { useCan } from '../../components/access';
@@ -69,7 +70,7 @@ function CreateDialog({ zoneId, onClose, onIssued }: { zoneId: string; onClose: 
   const name = commonName.trim();
   const nameError = mode !== 'generate' ? null
     : !name ? t('mtls_errNameEmpty')
-    : name.length > 64 || !/^[\x20-\x7e]+$/.test(name) ? t('mtls_errNameInvalid') : null;
+    : name.length > 64 || !FORMATS.printableAscii.test(name) ? t('mtls_errNameInvalid') : null;
   const csrError = mode !== 'csr' ? null
     : !csr.trim() ? t('mtls_errCsrEmpty')
     : !/-----BEGIN (NEW )?CERTIFICATE REQUEST-----/.test(csr) ? t('mtls_errCsrInvalid') : null;
@@ -136,7 +137,7 @@ function HostnamesDialog({ zoneId, data, onClose }: { zoneId: string; data: Clie
   });
   const zone = data.zone.name;
   const hostnames = [...new Set(text.split(/[\s,]+/).map((host) => host.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean))];
-  const invalid = hostnames.filter((host) => !HOSTNAME.test(host));
+  const invalid = hostnames.filter((host) => !FORMATS.wildcardHostname.test(host));
   const foreign = hostnames.filter((host) => !invalid.includes(host) && host.replace(/^\*\./, '') !== zone && !host.endsWith('.' + zone));
   const error = invalid.length ? t('crt_errInvalid', { hosts: invalid.join(', ') })
     : foreign.length ? t('crt_errForeign', { zone, hosts: foreign.join(', ') }) : null;

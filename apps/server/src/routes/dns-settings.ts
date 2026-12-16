@@ -1,3 +1,4 @@
+import { pattern } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { hasCapability } from '../auth/rbac';
@@ -196,8 +197,7 @@ export type DnsSettings = ReturnType<typeof serializeDnsSettings>;
 const zonePath = (ctx: ZoneContext, sub: string) => `/zones/${seg('zoneId', ctx.zone.cfZoneId)}${sub}`;
 
 /** A DNS name; the SOA `rname` is one too, with the mailbox's local part as its first label. */
-const DNS_NAME = /^(?=.{1,253}\.?$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{1,63}\.?$/i;
-const dnsName = z.string().trim().toLowerCase().regex(DNS_NAME, 'Enter a DNS name, such as ns1.example.com');
+const dnsName = z.string().trim().toLowerCase().regex(...pattern('dnsName'));
 const seconds = (min: number, max: number) => z.number().int().min(min).max(max);
 
 const SoaSchema = z.object({

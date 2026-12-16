@@ -2,6 +2,7 @@
  * User Agent Blocking and Zone Lockdown without React: what the dialogs accept (the server checks the same), how
  * lines are read, and the order rules are listed in.
  */
+import { FORMATS } from '@flarehub/shared';
 import type { Lockdown, UaRule } from '../../../lib/api-security';
 import { validValue } from './access-model';
 
@@ -38,7 +39,7 @@ export function lockdownUrl(raw: string, zoneName: string): string | null {
   const path = slash < 0 ? '' : value.slice(slash);
   const zone = zoneName.toLowerCase();
   const inZone = host === zone || host.endsWith('.' + zone);
-  if (!inZone || !/^(?:\*\.)?[a-z0-9*_-]+(?:\.[a-z0-9_-]+)*$/.test(host)) return null;
+  if (!inZone || !FORMATS.urlPatternHost.test(host)) return null;
   return host + path;
 }
 

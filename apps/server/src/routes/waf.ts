@@ -1,3 +1,4 @@
+import { formatted } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -24,7 +25,7 @@ import { actorFrom, zoneFromRequest } from '../services/zone-context';
 // Every write snapshots the phase first (rollback from the Snapshots tab) and is audited.
 // ---------------------------------------------------------------------------------------
 
-const Id = z.string().regex(/^[0-9a-f]{32}$/i, 'Expected a 32-character hexadecimal id');
+const Id = formatted('cfId');
 const Action = z.string().regex(/^[a-z_]{2,32}$/, 'Expected a Rulesets Engine action name');
 const Expression = z.string().trim().min(1).max(MAX_EXPRESSION_LENGTH);
 

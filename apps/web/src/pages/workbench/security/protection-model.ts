@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import type { HoldState, SecurityTxt, ZoneHold } from '../../../lib/api-security';
 
 // ---- security.txt ----------------------------------------------------------------------
@@ -24,13 +25,12 @@ const FIELD_NAMES: Record<UriField, string> = {
 const EMAIL = /^[^\s@:/]+@[^\s@/]+\.[^\s@/]+$/;
 const PHONE = /^\+?[\d\s().-]{6,}$/;
 const HOST = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]\S*)?$/i;
-const URI = /^[a-z][a-z0-9+.-]*:\S+$/i;
 
 /** One line as typed, made a URI where the intent is plain: an email address, a phone number, a bare host. */
 export function normalizeUri(line: string, field: UriField): string {
   const value = line.trim();
   // Already a URI; `host:8080` only looks like one.
-  if (!value || (URI.test(value) && !/^[^:]+:\d/.test(value))) return value;
+  if (!value || (FORMATS.uri.test(value) && !/^[^:]+:\d/.test(value))) return value;
   if (field === 'contact' && EMAIL.test(value)) return 'mailto:' + value;
   if (field === 'contact' && PHONE.test(value)) return 'tel:' + value.replace(/[\s()]/g, '');
   if (HOST.test(value) || /^www\./i.test(value)) return 'https://' + value;
@@ -50,7 +50,7 @@ export function readUriLines(text: string, field: UriField): string[] {
 /** The first entry a field would refuse, or null. */
 export function invalidUri(values: string[], field: UriField): string | null {
   for (const value of values) {
-    if (!URI.test(value) || value.length > 512) return value;
+    if (!FORMATS.uri.test(value) || value.length > 512) return value;
     const scheme = value.slice(0, value.indexOf(':')).toLowerCase();
     if (!FIELD_SCHEMES[field].includes(scheme)) return value;
     if (scheme === 'https') {
@@ -64,8 +64,7 @@ export function invalidUri(values: string[], field: UriField): string | null {
   return null;
 }
 
-const LANGUAGES = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*(?:\s*,\s*[a-z]{2,8}(?:-[a-z0-9]{1,8})*)*$/i;
-export const languagesValid = (value: string) => !value.trim() || LANGUAGES.test(value.trim());
+export const languagesValid = (value: string) => !value.trim() || FORMATS.languageTags.test(value.trim());
 
 const DAY = 86_400_000;
 
@@ -80,7 +79,7 @@ export function expiresState(expires: string, now = Date.now()): 'expired' | 'so
 
 /** A `<input type="date">` value (UTC) for a timestamp, and back: the file expires at the end of that day, UTC. */
 export const toDateInput = (iso: string) => (Number.isFinite(Date.parse(iso)) ? new Date(Date.parse(iso)).toISOString().slice(0, 10) : '');
-export const fromDateInput = (date: string) => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T23:59:59Z` : '');
+export const fromDateInput = (date: string) => (FORMATS.isoDate.test(date) ? `${date}T23:59:59Z` : '');
 
 /** The date `months` ahead; twelve months stops a day short, to stay under a year. */
 export function monthsAhead(months: number, now = Date.now()): string {

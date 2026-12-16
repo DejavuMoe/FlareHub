@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Table } from '@cloudflare/kumo/components/table';
@@ -13,7 +14,7 @@ import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../componen
 import { CopyButton, Panel, Segmented, downloadText } from '../../components/workbench-ui';
 import { originCaApi, queryClient, type IssuedOriginCertificate, type OriginCertificate, type OriginCertificateInput } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { Expiry, HOSTNAME, Hosts } from './certificates-panel';
+import { Expiry, Hosts } from './certificates-panel';
 import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
@@ -32,7 +33,7 @@ function CreateDialog({ zoneId, zoneName, onClose, onIssued }: {
   const [validity, setValidity] = useState(5475);
   const [touched, setTouched] = useState(false);
   const hostnames = [...new Set(hostsText.split(/[\s,]+/).map((host) => host.trim().toLowerCase()).filter(Boolean))];
-  const invalid = hostnames.filter((host) => !HOSTNAME.test(host));
+  const invalid = hostnames.filter((host) => !FORMATS.wildcardHostname.test(host));
   const foreign = hostnames.filter((host) => {
     const bare = host.replace(/^\*\./, '');
     return !invalid.includes(host) && bare !== zoneName && !bare.endsWith('.' + zoneName);
