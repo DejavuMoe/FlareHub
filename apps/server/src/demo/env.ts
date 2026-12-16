@@ -34,6 +34,8 @@ process.env.FLAREHUB_DATA_DIR = demoDataDir;
 process.env.PORT = String(demoPort);
 process.env.HOST = '127.0.0.1';
 process.env.FLAREHUB_ORIGIN = demoOrigin;
+// The seed plays several people by sending X-Forwarded-For, so the demo trusts one hop.
+process.env.FLAREHUB_TRUST_PROXY = '1';
 process.env.FLAREHUB_WEB_DIST ||= resolve(import.meta.dir, '../../../web/dist');
 
 // Never inherit settings that point at a real installation or change the upstream.
