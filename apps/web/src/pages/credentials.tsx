@@ -124,18 +124,18 @@ function CredentialDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
   const [type, setType] = useState<AuthType>('account_token');
   const add = useMutation({
     mutationFn: async (form: FormData) => {
-      // Account ID is optional for account tokens (the server discovers it), so validate against the
-      // plain object schema and only keep the global-key email requirement here.
+      // Account ID is optional for account tokens (the server discovers it); the schema itself requires the
+      // account email for a global key.
       const accountIdHint = type === 'account_token' ? formText(form, 'accountId').trim() || undefined : undefined;
       const emailHint = type === 'global_key' ? formText(form, 'email').trim() : undefined;
-      const parsed = CreateCredentialSchema.innerType().safeParse({
+      const parsed = CreateCredentialSchema.safeParse({
         name: formText(form, 'name').trim(),
         authType: type,
         secret: formText(form, 'secret').trim(),
         accountIdHint,
         emailHint,
       });
-      if (!parsed.success || (type === 'global_key' && !emailHint)) throw new ApiError(400);
+      if (!parsed.success) throw new ApiError(400);
       return api<{ syncError?: string | null }>('/credentials', { method: 'POST', body: parsed.data });
     },
     onSuccess: async ({ syncError }) => {

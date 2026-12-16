@@ -26,7 +26,7 @@ const SearchQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-const ScalarRecord = z.record(z.union([z.string(), z.number(), z.boolean()]));
+const ScalarRecord = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
 const ExecuteSchema = z.object({
   operationId: z.string().trim().min(1).max(300),
   /** Path parameters; `zone_id` / `account_id` can also be passed as zoneId / accountId. */

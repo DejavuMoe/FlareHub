@@ -60,7 +60,7 @@ const RecordSchema = z.object({
   priority: z.number().int().min(0).max(65535).optional(),
   comment: z.string().max(500).nullable().optional(),
   tags: z.array(z.string().max(100)).max(20).optional(),
-  data: z.record(z.unknown()).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
 });
 const RecordPatchSchema = RecordSchema.partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
@@ -86,7 +86,7 @@ const ExportQuery = z.object({ format: z.enum(['bind', 'json']).default('bind') 
 
 const ImportSchema = z.object({
   format: z.enum(['bind', 'json']),
-  content: z.union([z.string().max(5_000_000), z.array(z.unknown()), z.record(z.unknown())]),
+  content: z.union([z.string().max(5_000_000), z.array(z.unknown()), z.record(z.string(), z.unknown())]),
   removeMissing: z.boolean().default(false),
 });
 
