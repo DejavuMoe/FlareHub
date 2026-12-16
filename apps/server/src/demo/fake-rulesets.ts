@@ -89,7 +89,7 @@ const SEEDS: Record<string, Record<string, RuleSeed[]>> = {
       { description: 'Block scanners probing for secrets and legacy admin panels (keep in sync with the abuse rotation runbook)', expression: LONG_EXPRESSION, action: 'block' },
       { description: 'Challenge logins from outside our markets', expression: '(http.request.uri.path eq "/account/login" and not ip.geoip.country in {"NL" "DE" "BE" "FR" "GB" "US" "SG"})', action: 'managed_challenge' },
       { description: 'Block requests with a high threat score', expression: '(cf.threat_score ge 40)', action: 'block' },
-      { description: 'Protect the admin area', expression: '(starts_with(http.request.uri.path, "/admin") and not ip.src in {198.51.100.0/24})', action: 'block' },
+      { description: 'Protect the admin area', expression: '(starts_with(http.request.uri.path, "/admin") and not ip.src in $office_networks)', action: 'block' },
       { description: 'Challenge suspicious API clients (regex)', expression: '(http.request.uri.path matches "^/api/v[0-9]+/(orders|customers)/[0-9]+$" and cf.bot_management.score lt 30)', action: 'js_challenge' },
       { description: 'Log requests from the retired mobile app (temporarily disabled)', expression: '(http.user_agent contains "NorthwindApp/1.")', action: 'log', enabled: false },
     ],

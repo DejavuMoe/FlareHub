@@ -94,7 +94,7 @@ export function DeploymentEditor({ zoneId, ruleset, deployment, regexAllowed, ca
             </div>
             {scope === 'all'
               ? <p className="m-0 text-xs text-kumo-subtle">{t('waf_scopeAllHelp')}</p>
-              : <ExpressionField value={expression} regexAllowed={regexAllowed} label={t('waf_scopeExpression')}
+              : <ExpressionField zoneId={zoneId} value={expression} regexAllowed={regexAllowed} label={t('waf_scopeExpression')}
                 error={attempted ? expressionError : null} onChange={setExpression} />}
           </Section>
 

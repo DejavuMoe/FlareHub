@@ -2,9 +2,11 @@
  * Client-side helpers for Cloudflare Rules language (Wirefilter) expressions:
  * - `explainExpression` turns an expression into a short zh-CN / en sentence (instant, offline fallback for
  *   `POST /api/rules/explain`);
- * - `buildExpression` generates a valid expression from the visual condition builder.
+ * - `buildExpression` generates a valid expression from the visual condition builder;
+ * - `listReferences` finds the custom and managed lists (`$name`) an expression matches against.
  * The parser is deliberately forgiving: anything it does not understand returns `null` instead of guessing.
  */
+import { listKindForField } from '@flarehub/shared';
 
 export type Lang = 'zh' | 'en';
 export type FieldType = 'string' | 'ip' | 'number' | 'boolean' | 'country';
@@ -39,7 +41,7 @@ export const RULE_FIELDS: FieldDef[] = [
 
 export type BuilderOperator =
   | 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'in' | 'not_in' | 'matches'
-  | 'lt' | 'le' | 'gt' | 'ge' | 'is_true' | 'is_false';
+  | 'lt' | 'le' | 'gt' | 'ge' | 'is_true' | 'is_false' | 'in_list' | 'not_in_list';
 
 export const OPERATORS_BY_TYPE: Record<FieldType, BuilderOperator[]> = {
   string: ['eq', 'ne', 'contains', 'not_contains', 'starts_with', 'ends_with', 'in', 'not_in', 'matches'],
@@ -59,6 +61,15 @@ export function fieldDef(field: string) {
   return RULE_FIELDS.find((item) => item.field === field);
 }
 
+/** Operators the builder offers for a field: its type's, plus list membership where a list kind fits the field. */
+export function operatorsFor(field: string): BuilderOperator[] {
+  const ops = OPERATORS_BY_TYPE[fieldDef(field)?.type ?? 'string'];
+  return listKindForField(field) ? [...ops, 'in_list', 'not_in_list'] : ops;
+}
+
+/** A custom list name (`office_networks`) or a managed one (`cf.open_proxies`), without the `$`. */
+export const LIST_REFERENCE = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/;
+
 function quote(value: string) {
   return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
@@ -74,6 +85,11 @@ export function buildCondition({ field, operator, value }: Condition): string | 
   if (type === 'boolean') return operator === 'is_false' ? `not ${field}` : field;
   const raw = value.trim();
   if (!raw) return null;
+  if (operator === 'in_list' || operator === 'not_in_list') {
+    const name = raw.replace(/^\$/, '');
+    if (!LIST_REFERENCE.test(name)) return null;
+    return operator === 'in_list' ? `${field} in $${name}` : `not ${field} in $${name}`;
+  }
   const literal = (item: string) => {
     if (type === 'ip' || type === 'number') return item;
     if (type === 'country') return quote(item.toUpperCase());
@@ -112,7 +128,8 @@ export function buildExpression(conditions: Condition[], combiner: 'and' | 'or')
 
 // ---- Parser ------------------------------------------------------------------------------
 
-type Token = { type: 'str' | 'word' | 'punct' | 'op'; value: string };
+/** A `list` token keeps its `$`, so a list named like a keyword (`$and`) is never read as one. */
+type Token = { type: 'str' | 'word' | 'punct' | 'op' | 'list'; value: string };
 
 function tokenize(input: string): Token[] | null {
   const tokens: Token[] = [];
@@ -144,6 +161,13 @@ function tokenize(input: string): Token[] | null {
     const op = /^(==|!=|>=|<=|&&|\|\||\^\^|[<>~!])/.exec(input.slice(i));
     if (op) { tokens.push({ type: 'op', value: op[1]! }); i += op[1]!.length; continue; }
     if ('(){}[],'.includes(char)) { tokens.push({ type: 'punct', value: char }); i++; continue; }
+    if (char === '$') {
+      const name = /^\$([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)/.exec(input.slice(i));
+      if (!name) return null;
+      tokens.push({ type: 'list', value: name[0] });
+      i += name[0].length;
+      continue;
+    }
     const word = /^[A-Za-z0-9_.:/*-]+/.exec(input.slice(i));
     if (!word) return null;
     tokens.push({ type: 'word', value: word[0] });
@@ -152,7 +176,7 @@ function tokenize(input: string): Token[] | null {
   return tokens;
 }
 
-type Value = { kind: 'str'; value: string } | { kind: 'raw'; value: string } | { kind: 'set'; items: Value[] };
+type Value = { kind: 'str'; value: string } | { kind: 'raw'; value: string } | { kind: 'set'; items: Value[] } | { kind: 'list'; name: string };
 type Operand = { kind: 'field'; name: string } | { kind: 'fn'; name: string; args: Array<Operand | Value> };
 type Node =
   | { kind: 'and' | 'or' | 'xor'; items: Node[] }
@@ -251,6 +275,7 @@ class Parser {
     const token = this.next();
     if (!token) throw new Error('expected value');
     if (token.type === 'str') return { kind: 'str', value: token.value };
+    if (token.type === 'list') return { kind: 'list', name: token.value.slice(1) };
     if (token.value === '{') {
       const items: Value[] = [];
       while (!this.is('}')) {
@@ -340,7 +365,22 @@ function fieldText(name: string, lang: Lang) {
   return name;
 }
 
+const MANAGED_LIST_TEXT: Record<string, [zh: string, en: string]> = {
+  'cf.open_proxies': ['开放代理', 'open proxies'],
+  'cf.anonymizer': ['匿名服务', 'anonymizers'],
+  'cf.vpn': ['VPN', 'VPNs'],
+  'cf.malware': ['恶意软件来源', 'malware sources'],
+  'cf.botnetcc': ['僵尸网络控制服务器', 'botnet command-and-control servers'],
+};
+
+function listText(name: string, lang: Lang) {
+  const managed = MANAGED_LIST_TEXT[name];
+  if (managed) return lang === 'zh' ? ` Cloudflare 托管列表“${managed[0]}”` : `Cloudflare's list of ${managed[1]}`;
+  return lang === 'zh' ? `列表 ${name} ` : `the list ${name}`;
+}
+
 function valueText(value: Value, lang: Lang, field?: string): string {
+  if (value.kind === 'list') return listText(value.name, lang).trim();
   if (value.kind === 'set') {
     const items = value.items.map((item) => valueText(item, lang, field));
     return lang === 'zh' ? `{${items.join('、')}}` : `{${items.join(', ')}}`;
@@ -386,6 +426,10 @@ function render(node: Node, lang: Lang, parent?: Node['kind']): string {
     }
     case 'not': {
       const item = node.item;
+      if (item.kind === 'cmp' && item.op === 'in' && item.right?.kind === 'list') {
+        const subject = operandText(item.left, lang);
+        return lang === 'zh' ? `${subject}不在${listText(item.right.name, lang)}中` : `${subject} is not in ${listText(item.right.name, lang)}`;
+      }
       if (item.kind === 'cmp' && item.op && NEG_TEXT[item.op] && item.right) {
         const field = leftField(item.left);
         const words = NEG_TEXT[item.op]!;
@@ -422,12 +466,37 @@ function render(node: Node, lang: Lang, parent?: Node['kind']): string {
         if (left.name === 'all') return lang === 'zh' ? `全部 ${subject}` : `all of ${subject}`;
         return operandText(left, lang);
       }
+      const subject = operandText(left, lang);
+      if (op === 'in' && right.kind === 'list') {
+        return lang === 'zh' ? `${subject}在${listText(right.name, lang)}中` : `${subject} is in ${listText(right.name, lang)}`;
+      }
       const words = OP_TEXT[op] ?? [op, op];
       const field = leftField(left);
-      const subject = operandText(left, lang);
       return lang === 'zh' ? `${subject}${words[0]} ${valueText(right, lang, field)}` : `${subject} ${words[1]} ${valueText(right, lang, field)}`;
     }
   }
+}
+
+export interface ListReference {
+  /** Without the `$`: `office_networks`, `cf.open_proxies`. */
+  name: string;
+  /** The field matched against it, when the expression could be read. */
+  field?: string;
+}
+
+/** The lists an expression matches against, once each per field; unreadable expressions still yield their `$names`. */
+export function listReferences(expression: string): ListReference[] {
+  const found = new Map<string, ListReference>();
+  const add = (ref: ListReference) => found.set(ref.name + ' ' + (ref.field ?? ''), ref);
+  const walk = (node: Node): void => {
+    if (node.kind === 'not') return walk(node.item);
+    if (node.kind !== 'cmp') return node.items.forEach(walk);
+    if (node.right?.kind === 'list') add({ name: node.right.name, field: leftField(node.left) });
+  };
+  const node = expression.trim() ? parseExpression(expression.trim()) : null;
+  if (node) walk(node);
+  else for (const token of tokenize(expression) ?? []) if (token.type === 'list') add({ name: token.value.slice(1) });
+  return [...found.values()];
 }
 
 /** Natural-language condition for an expression, or `null` when it cannot be parsed confidently. */
