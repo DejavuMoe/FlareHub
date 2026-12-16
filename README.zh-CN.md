@@ -286,7 +286,7 @@ FLAREHUB_DEMO_ORIGIN=http://localhost:5173 pnpm --filter @flarehub/server demo  
 FLAREHUB_API=http://127.0.0.1:3466 pnpm --filter @flarehub/web dev
 ```
 
-用 `riley@northwind.example` / `flarehub-demo-2026` 登录（Owner）。演示数据包含 3 个账户、12 个域名，以及 Workers、Pages、KV、D1、R2、隧道和电子邮件路由的示例资源。`Kite Labs` 用于查看空状态，`flaky.example` 用于查看上游报错。运行 `bun src/demo/verify.ts` 可对运行中的演示服务逐个接口自检。
+用 `riley@northwind.example` / `flarehub-demo-2026` 登录（Owner）。演示数据包含 3 个账户、12 个域名，以及 Workers、Pages、KV、D1、R2、隧道和电子邮件路由的示例资源。`Kite Labs` 用于查看空状态，`flaky.example` 用于查看上游报错。运行 `bun src/demo/verify.ts` 可对运行中的演示服务逐个接口自检。假 API 只应答 Cloudflare 官方 schema 中存在的方法与路径：测试会对照 `apps/server/src/data/cloudflare-api-routes.json` 检查它的路由，运行 `pnpm --filter @flarehub/server api:routes` 可从 [cloudflare/api-schemas](https://github.com/cloudflare/api-schemas) 刷新这份列表。
 
 ### 目录结构
 

@@ -9,7 +9,8 @@
     "demo": "bun src/demo/index.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "key:rotate": "bun src/cli/rotate-key.ts"
+    "key:rotate": "bun src/cli/rotate-key.ts",
+    "api:routes": "bun src/cli/update-api-routes.ts"
   },
   "dependencies": {
     "@flarehub/shared": "workspace:*",

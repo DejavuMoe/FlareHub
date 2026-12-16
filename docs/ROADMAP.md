@@ -85,7 +85,8 @@
 - 前后端共享 API schema（Hono RPC 客户端或 shared zod），替换前端约 2,600 行手写类型。
 - 引入 lint 与格式化；前端纯逻辑（意图解析、表达式解析）补单元测试。前端已接入 `bun test`（CI 同步运行），撤销与乐观更新的覆盖层已有测试。
 - ✅ CI 增加 demo 启动加校验脚本（#55）。
-- 测试复用 demo 的假 Cloudflare，并用官方 schema 校验假接口的路径与方法。
+- ✅ 用官方 schema 校验假 Cloudflare：假接口注册的全部路由与 API 浏览器内置的精选操作，都必须是 Cloudflare 官方 OpenAPI schema 中存在的方法与路径（GraphQL 例外），路由摘要随仓库提交，`api:routes` 脚本从 cloudflare/api-schemas 刷新。首次校验删除了假接口多出的 3 个方法（`PATCH /bot_management`、`GET /activation_check`、`DELETE /argo/tiered_caching`，服务端本身没有调用），并把 API 浏览器里已从 schema 下线的 `registrar/domains` 换成 `registrar/registrations`。
+- 测试复用 demo 的假 Cloudflare，替换各测试文件里手写的假接口。
 - ✅ 发布流程以 CI 通过为门禁；PR 上做一次不推送的镜像构建并启动验证（#55）。
 - ✅ Docker 镜像以非 root 运行（旧数据卷首次启动时自动移交属主），基础镜像固定到与 `mise.toml` 一致的版本（#55）。
 - ✅ `/api/health` 检查数据库并返回版本（#55）。

@@ -409,7 +409,7 @@ function extrasOf(zone: DemoZone): ZoneExtras {
 
 function registerToggleRoutes(): void {
   route('GET', '/zones/:zoneId/bot_management', (req) => clone(extrasOf(req.zone).bot));
-  route(['PUT', 'PATCH'], '/zones/:zoneId/bot_management', (req) => {
+  route('PUT', '/zones/:zoneId/bot_management', (req) => {
     const bot = extrasOf(req.zone).bot;
     const allowed = BOT_PRODUCT_FIELDS[botProduct(req.zone)];
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -443,7 +443,8 @@ function registerToggleRoutes(): void {
     return clone(state);
   });
 
-  const cacheToggle = (path: string, id: string, pick: (extras: ZoneExtras) => { value: 'on' | 'off'; modified_on: string | null }) => {
+  /** `deletable`: Cloudflare offers DELETE (turn off) on this path too. */
+  const cacheToggle = (path: string, id: string, pick: (extras: ZoneExtras) => { value: 'on' | 'off'; modified_on: string | null }, deletable = false) => {
     route('GET', path, (req) => ({ id, editable: true, ...pick(extrasOf(req.zone)) }));
     route('PATCH', path, (req) => {
       const state = pick(extrasOf(req.zone));
@@ -452,7 +453,7 @@ function registerToggleRoutes(): void {
       state.modified_on = nowIso();
       return { id, editable: true, ...state };
     });
-    route('DELETE', path, (req) => {
+    if (deletable) route('DELETE', path, (req) => {
       const state = pick(extrasOf(req.zone));
       state.value = 'off';
       state.modified_on = nowIso();
@@ -460,7 +461,7 @@ function registerToggleRoutes(): void {
     });
   };
   cacheToggle('/zones/:zoneId/argo/tiered_caching', 'tiered_caching', (e) => e.tieredCache);
-  cacheToggle('/zones/:zoneId/cache/tiered_cache_smart_topology_enable', 'tiered_cache_smart_topology_enable', (e) => e.smartTieredCache);
+  cacheToggle('/zones/:zoneId/cache/tiered_cache_smart_topology_enable', 'tiered_cache_smart_topology_enable', (e) => e.smartTieredCache, true);
 
   route('GET', '/zones/:zoneId/leaked-credential-checks', (req) => clone(extrasOf(req.zone).leakedCredentialChecks));
   route('POST', '/zones/:zoneId/leaked-credential-checks', (req) => {
@@ -820,7 +821,6 @@ function registerExplorerRoutes(): void {
     current_period_end: new Date(Date.now() + 18 * 86_400_000).toISOString(),
   }));
   route('GET', '/zones/:zoneId/hold', () => ({ hold: false, include_subdomains: false, hold_after: null }));
-  route('GET', '/zones/:zoneId/activation_check', (req) => ({ id: req.zone.id }));
   route('GET', '/zones/:zoneId/available_plans', (req) =>
     (['free', 'pro', 'business', 'enterprise'] as const).map((plan) => ({
       id: hex(`plan:${plan}`),
