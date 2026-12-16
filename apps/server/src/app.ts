@@ -36,6 +36,7 @@ import { storageAccountRoutes } from './routes/storage';
 import { zoneLifecycleRoutes } from './routes/zone-lifecycle';
 import { securityTxtRoutes, zoneHoldRoutes } from './routes/zone-protection';
 import { leakedCredentialRoutes } from './routes/leaked-credentials';
+import { snippetRoutes, snippetRuleRoutes } from './routes/snippets';
 import { apiShieldRoutes, clientSecurityRoutes } from './routes/client-security';
 import { networkAccountRoutes, zoneEmailRoutingRoutes } from './routes/network';
 import { CloudflareApiError } from './cloudflare/client';
@@ -180,6 +181,8 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/hold', zoneHoldRoutes)
     .route('/api/zones/:zoneId/security-txt', securityTxtRoutes)
     .route('/api/zones/:zoneId/leaked-credentials', leakedCredentialRoutes)
+    .route('/api/zones/:zoneId/snippets', snippetRoutes)
+    .route('/api/zones/:zoneId/snippet-rules', snippetRuleRoutes)
     .route('/api/zones/:zoneId/client-security', clientSecurityRoutes)
     .route('/api/zones/:zoneId/api-shield', apiShieldRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
