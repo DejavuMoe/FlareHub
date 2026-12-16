@@ -14,6 +14,7 @@ import { serializeCustomCertificate, type CfCustomCertificate } from '../routes/
 import {
   serializeClientAuthCertificate, serializeHostnameAssociation, type CfClientAuthCertificate, type CfHostnameAssociation,
 } from '../routes/origin-pulls';
+import { serializeClientCertificate, type CfClientCertificate } from '../routes/client-certificates';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -177,6 +178,25 @@ export function createMcpServer(identity: McpIdentity) {
       zoneCertificates: zoneCertificates.filter((cert) => cert.status !== 'deleted').map(serializeClientAuthCertificate),
       hostnameCertificates: hostnameCertificates.filter((cert) => cert.status !== 'deleted').map(serializeClientAuthCertificate),
       associations: associations.filter((association) => association.status !== 'deleted').map(serializeHostnameAssociation),
+    };
+  }));
+  server.registerTool('list_client_certificates', {
+    description: 'List the mTLS client certificates the Cloudflare managed CA issued for a zone (common name, status, expiry) and the hostnames on which Cloudflare asks clients for one',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result: certificates } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'list_client_certificates', method: 'GET', path: `/zones/${zone_id}/client_certificates`, query: { status: 'all', per_page: 50 },
+    }));
+    const { result: associations } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'list_client_certificates', method: 'GET', path: `/zones/${zone_id}/certificate_authorities/hostname_associations`,
+    }));
+    const list = z.array(z.looseObject({ id: z.string() })).parse(certificates) as CfClientCertificate[];
+    const hostnames = z.looseObject({ hostnames: z.array(z.string()).nullish() }).nullish().parse(associations)?.hostnames ?? [];
+    return {
+      zone: zone.name,
+      hostnames,
+      certificates: list.map(serializeClientCertificate).map(({ pem: _pem, ...cert }) => cert),
     };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',

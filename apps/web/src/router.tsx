@@ -102,10 +102,10 @@ const str = (value: unknown) => (typeof value === 'string' && value ? value : un
 const zoneWorkbench = createRoute({
   getParentRoute: () => authLayout,
   path: '/zones/$zoneId',
-  /** `q` filters the DNS table; `add` carries a record typed into the command palette (see lib/intents). */
-  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string; sort?: string } => ({
+  /** `q` filters the DNS table; `add` carries a record typed into the command palette (see lib/intents); `status` filters lists by state. */
+  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string; sort?: string; status?: string } => ({
     sort: formatSort(parseSort(search.sort)),
-    tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item), q: str(search.q), add: str(search.add),
+    tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item), q: str(search.q), add: str(search.add), status: str(search.status),
   }),
   component: lazyRouteComponent(() => import('./pages/zone-workbench'), 'ZoneWorkbenchPage'),
 });

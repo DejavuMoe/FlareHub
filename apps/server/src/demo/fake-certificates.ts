@@ -5,8 +5,9 @@ import { FakeError, fail, page, route, type FakeRequest } from './router';
 import { clone, daysAgo, hex, newId, nowIso } from './util';
 
 /**
- * Certificates a customer brings to Cloudflare: custom edge certificates, Keyless SSL servers and the client
- * certificates of Authenticated Origin Pulls (zone-level and per-hostname).
+ * Certificates a customer brings to Cloudflare: custom edge certificates, Keyless SSL servers, the client
+ * certificates of Authenticated Origin Pulls (zone-level and per-hostname), and mTLS client certificates issued by
+ * the managed CA with the hostnames that ask for them.
  * Uploads are parsed like Cloudflare does, so a certificate that does not match its key is refused.
  */
 
@@ -197,6 +198,110 @@ function registerOriginPullRoutes(): void {
   });
 }
 
+// ---- mTLS client certificates (Cloudflare managed CA) ------------------------------------------------------------
+type ClientCertificateRecord = Record<string, any> & { id: string; status: string; revokedAt?: number };
+interface Mtls { certificates: ClientCertificateRecord[]; hostnames: string[] }
+const mtlsStore = new Map<string, Mtls>();
+const MANAGED_CA = { id: 'b2c3d4e5-cafe-4c1a-9e01-0123456789ab', name: 'Cloudflare Managed CA for northwind' };
+/** Revocation takes Cloudflare a while; the demo finishes it after a minute, so "undo" can be tried. */
+const REVOCATION_MS = 60_000;
+
+/** The common name of a PEM CSR, read straight from its DER: the value after the id-at-commonName OID. */
+function commonNameOf(csr: string): string | null {
+  const body = csr.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const bytes = Buffer.from(body, 'base64');
+  const at = bytes.indexOf(Buffer.from([0x06, 0x03, 0x55, 0x04, 0x03]));
+  if (at < 0) return null;
+  const length = bytes[at + 6] ?? 0;
+  return bytes.subarray(at + 7, at + 7 + length).toString('utf8') || null;
+}
+
+function issued(zone: DemoZone, id: string, commonName: string, ageDays: number, validityDays: number, extra: Record<string, unknown> = {}): ClientCertificateRecord {
+  const issuedOn = new Date(Date.now() - ageDays * 86_400_000);
+  return {
+    id, common_name: commonName, organization: 'Northwind Trading', organizational_unit: 'Platform', country: 'DE', state: 'Berlin', location: 'Berlin',
+    certificate: `-----BEGIN CERTIFICATE-----\n${Buffer.from(`demo client certificate ${id}`).toString('base64')}\n-----END CERTIFICATE-----\n`,
+    certificate_authority: MANAGED_CA, signature: 'SHA256WithRSA', ski: hex(`ski:${id}`, 40), serial_number: hex(`serial:${id}`, 40),
+    fingerprint_sha256: hex(`fingerprint:${id}`, 64), issued_on: issuedOn.toISOString(),
+    expires_on: new Date(issuedOn.getTime() + validityDays * 86_400_000).toISOString(), validity_days: validityDays, status: 'active', ...extra,
+  };
+}
+
+function mtlsOf(zone: DemoZone): Mtls {
+  let state = mtlsStore.get(zone.id);
+  if (!state) {
+    state = { certificates: [], hostnames: [] };
+    if (zone.name === 'northwind.example') {
+      state.certificates.push(
+        issued(zone, uuid(hex(`mtls:${zone.id}:1`)), 'payments-terminal-01', 65, 365),
+        // About to run out: the list has to make it stand out.
+        issued(zone, uuid(hex(`mtls:${zone.id}:2`)), 'ci-runner.build', 345, 365),
+        issued(zone, uuid(hex(`mtls:${zone.id}:3`)), 'laptop-riley', 400, 3650, { status: 'revoked' }),
+      );
+      state.hostnames = [`api.${zone.name}`, `partners.${zone.name}`];
+    }
+    mtlsStore.set(zone.id, state);
+  }
+  for (const cert of state.certificates) {
+    if (cert.status === 'pending_revocation' && cert.revokedAt && Date.now() - cert.revokedAt > REVOCATION_MS) cert.status = 'revoked';
+  }
+  return state;
+}
+
+const clientView = ({ revokedAt: _revokedAt, ...cert }: ClientCertificateRecord) => clone(cert);
+const findClient = (req: FakeRequest) => mtlsOf(req.zone).certificates.find((cert) => cert.id === req.params.certificateId)
+  ?? fail(404, 1440, 'Client certificate not found');
+
+function registerMtlsRoutes(): void {
+  route('GET', '/zones/:zoneId/client_certificates', (req) => {
+    const status = req.query.get('status') ?? 'all';
+    const list = mtlsOf(req.zone).certificates.filter((cert) => status === 'all' || cert.status === status);
+    return page(list.map(clientView), req.query);
+  });
+  route('GET', '/zones/:zoneId/client_certificates/:certificateId', (req) => clientView(findClient(req)));
+  route('POST', '/zones/:zoneId/client_certificates', (req) => {
+    const state = mtlsOf(req.zone);
+    const csr = typeof req.body?.csr === 'string' ? req.body.csr : '';
+    if (!csr.includes('BEGIN CERTIFICATE REQUEST')) fail(400, 1441, 'The CSR could not be parsed');
+    const days = Number(req.body?.validity_days);
+    if (!Number.isInteger(days) || days < 1 || days > 5475) fail(400, 1442, 'validity_days must be between 1 and 5475');
+    if (state.certificates.filter((cert) => cert.status === 'active').length >= 100) fail(400, 1445, 'The zone already has 100 active client certificates');
+    const cert = issued(req.zone, uuid(newId('mtls')), commonNameOf(csr) ?? 'unnamed', 0, days, { csr });
+    state.certificates.unshift(cert);
+    return clientView(cert);
+  });
+  route('PATCH', '/zones/:zoneId/client_certificates/:certificateId', (req) => {
+    const cert = findClient(req);
+    if (req.body?.reactivate !== true) fail(400, 1443, 'Only reactivate is supported');
+    if (cert.status !== 'pending_revocation') fail(400, 1444, `A ${cert.status} certificate cannot be reactivated`);
+    cert.status = 'active';
+    delete cert.revokedAt;
+    return clientView(cert);
+  });
+  route('DELETE', '/zones/:zoneId/client_certificates/:certificateId', (req) => {
+    const cert = findClient(req);
+    if (cert.status === 'revoked') fail(400, 1446, 'The certificate is already revoked');
+    cert.status = 'pending_revocation';
+    cert.revokedAt = Date.now();
+    return clientView(cert);
+  });
+  route('GET', '/zones/:zoneId/certificate_authorities/hostname_associations', (req) => {
+    const hostnames = mtlsOf(req.zone).hostnames;
+    return { hostnames: hostnames.length ? [...hostnames] : null };
+  });
+  route('PUT', '/zones/:zoneId/certificate_authorities/hostname_associations', (req) => {
+    const state = mtlsOf(req.zone);
+    const hostnames: unknown[] = Array.isArray(req.body?.hostnames) ? req.body.hostnames : fail(400, 1001, 'hostnames is required');
+    const zone = req.zone.name;
+    for (const hostname of hostnames) {
+      const name = String(hostname).toLowerCase();
+      if (name !== zone && !name.endsWith(`.${zone}`)) fail(400, 1447, `${name} is not a hostname of ${zone}`);
+    }
+    state.hostnames = [...new Set(hostnames.map((hostname) => String(hostname).toLowerCase()))];
+    return { hostnames: state.hostnames.length ? [...state.hostnames] : null };
+  });
+}
+
 export function registerCertificateRoutes(): void {
   route('GET', '/zones/:zoneId/custom_certificates', (req) =>
     page([...customOf(req.zone)].sort((a, b) => a.priority - b.priority).map(view), req.query));
@@ -253,9 +358,11 @@ export function registerCertificateRoutes(): void {
   });
 
   registerOriginPullRoutes();
+  registerMtlsRoutes();
 
   onZoneDeleted((zone) => {
     customStore.delete(zone.id);
     originPullStore.delete(zone.id);
+    mtlsStore.delete(zone.id);
   });
 }

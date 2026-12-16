@@ -47,6 +47,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const origin = await read('origin-certificates');
     const custom = await read('custom-certificates');
     const pulls = await read('origin-pulls');
+    const mtls = await read('client-certificates');
+    ctx.check(Array.isArray(mtls?.certificates), `${zone.name}: client certificates`, JSON.stringify(mtls).slice(0, 160));
     ctx.check(Array.isArray(pulls?.associations) && !JSON.stringify(pulls).includes('PRIVATE KEY'), `${zone.name}: origin pulls without key material`, JSON.stringify(pulls).slice(0, 160));
     ctx.check(Array.isArray(custom?.certificates) && Array.isArray(custom?.keyless), `${zone.name}: custom certificates`, JSON.stringify(custom).slice(0, 160));
     ctx.check(Array.isArray(origin?.certificates), `${zone.name}: origin certificates`, JSON.stringify(origin).slice(0, 160));
@@ -193,6 +195,34 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     }
     const after = await ctx.get(base);
     ctx.check(after.hostnameCertificates.length === before.hostnameCertificates.length && after.associations.length === before.associations.length, 'everything added is gone again');
+  });
+
+  // ---- mTLS client certificates: issue, revoke and undo, hostnames ---------------------------------------------
+  await ctx.section('zone:client-certificates', async () => {
+    const zone = ctx.zone('northwind.example');
+    const base = `/api/zones/${zone.cfZoneId}/client-certificates`;
+    const before = await ctx.get(base);
+    ctx.check(before.certificates.some((cert: any) => cert.status === 'revoked') && before.hostnames?.length === 2, 'the fixture has a revoked certificate and two hostnames');
+    await ctx.send('POST', base, { commonName: 'verify-device', validityDays: 0 }, { expect: 400 });
+    const issued = await ctx.send('POST', base, { commonName: 'verify-device', keyType: 'ecc', validityDays: 30 }, { expect: 201 });
+    ctx.check(issued?.certificate?.commonName === 'verify-device' && /BEGIN PRIVATE KEY/.test(issued.privateKey ?? ''), 'a generated certificate carries its CN and its key, once');
+    const id = issued?.certificate?.id;
+    if (id) {
+      ctx.check(!JSON.stringify(await ctx.get(base)).includes('PRIVATE KEY'), 'the list never carries a key');
+      await ctx.send('DELETE', `${base}/${id}`, undefined, { expect: 409 });
+      const revoked = await ctx.send('DELETE', `${base}/${id}?confirm=true`);
+      ctx.check(revoked?.certificate?.status === 'pending_revocation', 'revoking starts with pending_revocation');
+      const back = await ctx.send('POST', `${base}/${id}/reactivate`, {});
+      ctx.check(back?.certificate?.status === 'active', 'a pending revocation can be undone');
+      await ctx.send('DELETE', `${base}/${id}?confirm=true`);
+    }
+    const hostnames: string[] = before.hostnames ?? [];
+    await ctx.send('PUT', `${base}/hostnames`, { hostnames: [...hostnames, 'www.elsewhere.example'] }, { expect: 400 });
+    const added = await ctx.send('PUT', `${base}/hostnames`, { hostnames: [...hostnames, `verify-mtls.${zone.name}`] });
+    ctx.check(added?.hostnames?.includes(`verify-mtls.${zone.name}`), 'a hostname of the zone is added');
+    await ctx.send('PUT', `${base}/hostnames`, { hostnames }, { expect: 409 });
+    await ctx.send('PUT', `${base}/hostnames?confirm=true`, { hostnames });
+    ctx.check((await ctx.get(base)).hostnames?.length === hostnames.length, 'the hostnames are back as they were');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------
