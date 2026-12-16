@@ -10,7 +10,7 @@ import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
 import { CopyButton, Panel, Segmented, SettingRow, SuccessNote, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, cacheApi, dnssecApi, hasCapability, queryClient, sslApi,
-  type CacheSettingsPatch, type FieldResult, type Hsts, type OnOff, type PurgeInput, type SslMode, type SslPatch, type TlsVersion,
+  type CacheSettingsPatch, type CertificateAuthority, type FieldResult, type Hsts, type OnOff, type PurgeInput, type SslMode, type SslPatch, type TlsVersion,
 } from '../../lib/api';
 import { usePrincipal } from '../auth';
 import { CertificatesPanel } from './certificates-panel';
@@ -62,7 +62,7 @@ function SslPanel({ zoneId }: { zoneId: string }) {
   });
 
   function change(patch: SslPatch) {
-    if (patch.ssl === 'off' || patch.universalSsl === false) setRisky(patch);
+    if (patch.ssl === 'off' || patch.universalSsl === false || patch.originPulls === 'off') setRisky(patch);
     else update.mutate(patch);
   }
 
@@ -118,11 +118,26 @@ function SslPanel({ zoneId }: { zoneId: string }) {
       <Switch aria-label={t('hsts')} checked={hsts.enabled} disabled={disabled}
         onCheckedChange={(value) => change({ hsts: { ...hsts, enabled: value } })} />
     </SettingRow>
+    <SettingRow label={t('totalTls')} description={t('totalTlsDescription')}>
+      {data.totalTls?.enabled && <Select aria-label={t('totalTlsAuthority')} value={data.totalTls.certificateAuthority} disabled={disabled} size="sm" className="min-w-44"
+        onChange={(value) => change({ totalTls: { enabled: true, certificateAuthority: value as CertificateAuthority } })}
+        options={[...new Set(['google', 'lets_encrypt', 'ssl_com', data.totalTls.certificateAuthority])].map((value) =>
+          ({ value, label: t('crt_ca_' + value, { defaultValue: value }) }))} />}
+      {data.totalTls === null && <span className="text-xs text-kumo-subtle">{t('totalTlsUnavailable')}</span>}
+      <Switch aria-label={t('totalTls')} checked={data.totalTls?.enabled ?? false} disabled={disabled || data.totalTls === null}
+        onCheckedChange={(value) => change({ totalTls: { enabled: value } })} />
+    </SettingRow>
+    <SettingRow label={t('originPulls')} description={t('originPullsDescription')}>
+      <Switch aria-label={t('originPulls')} checked={data.originPulls === 'on'} disabled={disabled || data.originPulls === null}
+        onCheckedChange={(value) => change({ originPulls: onOff(value) })} />
+      {data.originPulls === null && <span className="text-xs text-kumo-subtle">{t('unavailable')}</span>}
+    </SettingRow>
     {risky && <Confirm
       title={t('confirmWeakenTls')}
       description={[
         risky.ssl === 'off' ? t('sslOffWarning') : '',
         risky.universalSsl === false ? t('universalSslOffWarning') : '',
+        risky.originPulls === 'off' ? t('originPullsOffWarning') : '',
       ].filter(Boolean).join(' ')}
       action={t('confirmChange')}
       busy={update.isPending}

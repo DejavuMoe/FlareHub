@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
-import { cfFetch, cfFetchAll } from '../cloudflare/client';
+import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { jsonBody, type AppEnv } from '../lib/http';
 import { seg } from '../services/dev-platform';
@@ -116,9 +116,19 @@ export const certificateRoutes = new Hono<AppEnv>()
     const ctx = await zoneFromRequest(c);
     // `status=all` includes packs still being issued or validated, which is exactly when someone looks here.
     const packs = await cfFetchAll<CfCertificatePack>(ctx.auth, packsPath(ctx), { query: { status: 'all' }, maxPages: 4 });
+    // How many advanced certificates the zone may hold. Zero means the paid add-on is missing, which the order
+    // form says up front. Not every token can read it, so the list never depends on it.
+    let quota: { allocated: number; used: number } | null = null;
+    try {
+      const { result } = await cfFetch<{ advanced?: { allocated?: number; used?: number } }>(ctx.auth, `${packsPath(ctx)}/quota`);
+      if (result?.advanced) quota = { allocated: Number(result.advanced.allocated ?? 0), used: Number(result.advanced.used ?? 0) };
+    } catch (err) {
+      if (!(err instanceof CloudflareApiError)) throw err;
+    }
     return c.json({
       zone: { name: ctx.zone.name, plan: ctx.plan },
       packs: packs.map(serializePack),
+      quota,
     });
   })
 

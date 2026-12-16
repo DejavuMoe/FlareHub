@@ -87,8 +87,8 @@ function ValidationDialog({ pack, onClose }: { pack: CertificatePack; onClose: (
   </Modal>;
 }
 
-function OrderDialog({ zoneId, zoneName, onClose, onOrdered }: {
-  zoneId: string; zoneName: string; onClose: () => void; onOrdered: (pack: CertificatePack) => void;
+function OrderDialog({ zoneId, zoneName, quota, onClose, onOrdered }: {
+  zoneId: string; zoneName: string; quota: { allocated: number; used: number } | null; onClose: () => void; onOrdered: (pack: CertificatePack) => void;
 }) {
   const { t } = useTranslation();
   const [hostsText, setHostsText] = useState(`${zoneName}\n*.${zoneName}`);
@@ -134,7 +134,10 @@ function OrderDialog({ zoneId, zoneName, onClose, onOrdered }: {
 
   return <Modal title={t('crt_orderTitle')} description={t('crt_orderDescription')} busy={order.isPending} onClose={onClose}>
     <form className="grid gap-4" onSubmit={submit} noValidate>
-      <Banner size="sm" description={t('crt_acmHint')} />
+      {/* Say what will happen before the order is sent; without a readable quota, say what it depends on. */}
+      {!quota ? <Banner size="sm" description={t('crt_acmHint')} />
+        : quota.allocated === 0 ? <Banner size="sm" variant="alert" description={t('crt_quotaNone')} />
+        : quota.used >= quota.allocated ? <Banner size="sm" variant="alert" description={t('crt_quotaFull', { allocated: quota.allocated })} /> : null}
       <CodeArea label={t('crt_hostsLabel')} rows={4} value={hostsText} onChange={setHostsText}
         description={t('crt_hostsHelp', { zone: zoneName })} error={touched ? hostsError : null} />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -188,6 +191,7 @@ export function CertificatesPanel({ zoneId }: { zoneId: string }) {
   });
 
   const packs = list.data?.packs ?? [];
+  const quota = list.data?.quota;
   const inspected = item && item !== 'new' ? packs.find((pack) => pack.id === item) : undefined;
   const orderButton = canWrite && list.data
     ? <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setItem('new', false)}>{t('crt_order')}</Button> : null;
@@ -201,7 +205,10 @@ export function CertificatesPanel({ zoneId }: { zoneId: string }) {
   ];
 
   return <Panel title={<span className="inline-flex items-center gap-2"><CertificateIcon size={16} aria-hidden />{t('crt_title')}</span>}
-    description={t('crt_description')} actions={packs.length > 0 ? orderButton : null}>
+    description={t('crt_description')} actions={<>
+      {quota && quota.allocated > 0 && <span className="text-xs tabular-nums text-kumo-subtle">{t('crt_quota', quota)}</span>}
+      {packs.length > 0 ? orderButton : null}
+    </>}>
     {!deleting && <ErrorNotice error={revalidate.error} />}
     {list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} /> : <DataTable
       label={t('crt_title')} columns={columns} loading={list.isPending} minWidth="52rem"
@@ -226,7 +233,7 @@ export function CertificatesPanel({ zoneId }: { zoneId: string }) {
         </Table.Row>;
       })}
     </DataTable>}
-    {item === 'new' && canWrite && list.data && <OrderDialog zoneId={zoneId} zoneName={list.data.zone.name}
+    {item === 'new' && canWrite && list.data && <OrderDialog zoneId={zoneId} zoneName={list.data.zone.name} quota={list.data.quota}
       onClose={() => setItem(undefined)} onOrdered={(pack) => setItem(pack.id)} />}
     {inspected && <ValidationDialog pack={inspected} onClose={() => setItem(undefined)} />}
     {deleting && <Confirm

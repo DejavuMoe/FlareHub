@@ -11,6 +11,7 @@ import type { ZoneContext } from './zone-context';
  * - zone_setting      GET/PATCH /zones/{zone_id}/settings/{setting_id}   (never the deprecated batch PATCH)
  * - bot_management    GET/PUT   /zones/{zone_id}/bot_management
  * - ssl_universal     GET/PATCH /zones/{zone_id}/ssl/universal/settings
+ * - total_tls         GET/POST  /zones/{zone_id}/acm/total_tls
  * - tiered_cache      GET/PATCH /zones/{zone_id}/argo/tiered_caching
  * - tiered_cache_smart GET/PATCH /zones/{zone_id}/cache/tiered_cache_smart_topology_enable
  * - leaked_credential_checks GET/POST /zones/{zone_id}/leaked-credential-checks
@@ -20,6 +21,7 @@ export type SimpleResourceType =
   | 'zone_setting'
   | 'bot_management'
   | 'ssl_universal'
+  | 'total_tls'
   | 'tiered_cache'
   | 'tiered_cache_smart'
   | 'leaked_credential_checks'
@@ -38,6 +40,7 @@ export const SIMPLE_RESOURCE_TYPES: readonly SimpleResourceType[] = [
   'zone_setting',
   'bot_management',
   'ssl_universal',
+  'total_tls',
   'tiered_cache',
   'tiered_cache_smart',
   'leaked_credential_checks',
@@ -69,6 +72,7 @@ export function capabilityForResource(type: ResourceType, key?: string | null): 
     case 'ruleset':
       return 'rulesets:write';
     case 'ssl_universal':
+    case 'total_tls':
       return 'ssl:write';
     case 'tiered_cache':
     case 'tiered_cache_smart':
@@ -80,6 +84,17 @@ export function capabilityForResource(type: ResourceType, key?: string | null): 
     default:
       return 'tweaks:write';
   }
+}
+
+/** Total TLS: a certificate for every proxied hostname, issued by the chosen authority. */
+export interface TotalTlsState {
+  enabled?: boolean;
+  certificate_authority?: string;
+}
+
+function totalTlsState(state: unknown): Required<TotalTlsState> {
+  const value = (state ?? {}) as TotalTlsState;
+  return { enabled: Boolean(value.enabled), certificate_authority: value.certificate_authority || 'google' };
 }
 
 const BOT_MANAGEMENT_WRITABLE = [
@@ -159,6 +174,10 @@ export async function readResource(ctx: ZoneContext, ref: ResourceRef): Promise<
       const res = await cfFetch<{ enabled: boolean }>(ctx.auth, zonePath(ctx, '/ssl/universal/settings'), opts);
       return { enabled: Boolean(res.result?.enabled) };
     }
+    case 'total_tls': {
+      const res = await cfFetch<TotalTlsState>(ctx.auth, zonePath(ctx, '/acm/total_tls'), opts);
+      return totalTlsState(res.result);
+    }
     case 'tiered_cache': {
       const res = await cfFetch<{ value: string }>(ctx.auth, zonePath(ctx, '/argo/tiered_caching'), opts);
       return res.result?.value ?? 'off';
@@ -227,6 +246,11 @@ export async function writeResource(ctx: ZoneContext, ref: ResourceRef, state: u
         body: { enabled },
       });
       return { enabled: Boolean(res.result?.enabled ?? enabled) };
+    }
+    case 'total_tls': {
+      const next = totalTlsState(state);
+      const res = await cfFetch<TotalTlsState>(ctx.auth, zonePath(ctx, '/acm/total_tls'), { ...base, method: 'POST', body: next });
+      return totalTlsState(res.result ?? next);
     }
     case 'tiered_cache':
     case 'tiered_cache_smart': {

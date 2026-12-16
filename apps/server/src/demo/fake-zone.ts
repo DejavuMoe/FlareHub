@@ -288,6 +288,7 @@ function registerSettingRoutes(): void {
 interface ZoneExtras {
   bot: Record<string, unknown>;
   universalSsl: { enabled: boolean; certificate_authority: string };
+  totalTls: { enabled: boolean; certificate_authority: string; validity_period: number };
   tieredCache: { value: 'on' | 'off'; modified_on: string | null };
   smartTieredCache: { value: 'on' | 'off'; modified_on: string | null };
   leakedCredentialChecks: { enabled: boolean };
@@ -358,6 +359,7 @@ function extrasOf(zone: DemoZone): ZoneExtras {
         ...(enterprise ? { suppress_session_score: false, auto_update_model: true } : {}),
       },
       universalSsl: { enabled: true, certificate_authority: 'lets_encrypt' },
+      totalTls: { enabled: zone.name === 'northwind.example', certificate_authority: 'google', validity_period: 90 },
       tieredCache: { value: paid && !sloppy ? 'on' : 'off', modified_on: paid ? daysAgo(randInt(`tiered:${zone.id}`, 20, 300)) : null },
       smartTieredCache: { value: zone.plan === 'enterprise' || zone.plan === 'business' ? 'on' : 'off', modified_on: null },
       leakedCredentialChecks: { enabled: ['northwind.example', 'northwind-shop.example', 'flaky.example'].includes(zone.name) },
@@ -384,6 +386,22 @@ function registerToggleRoutes(): void {
   route('PATCH', '/zones/:zoneId/ssl/universal/settings', (req) => {
     const state = extrasOf(req.zone).universalSsl;
     if (typeof req.body?.enabled === 'boolean') state.enabled = req.body.enabled;
+    return clone(state);
+  });
+
+  // Total TLS comes with Advanced Certificate Manager, which the demo's free zones do not have.
+  const requireAcm = (zone: DemoZone) => {
+    if (zone.plan === 'free') fail(403, 1450, 'Advanced Certificate Manager is not active for this zone');
+  };
+  route('GET', '/zones/:zoneId/acm/total_tls', (req) => {
+    requireAcm(req.zone);
+    return clone(extrasOf(req.zone).totalTls);
+  });
+  route('POST', '/zones/:zoneId/acm/total_tls', (req) => {
+    requireAcm(req.zone);
+    const state = extrasOf(req.zone).totalTls;
+    if (typeof req.body?.enabled === 'boolean') state.enabled = req.body.enabled;
+    if (typeof req.body?.certificate_authority === 'string') state.certificate_authority = req.body.certificate_authority;
     return clone(state);
   });
 
@@ -654,6 +672,9 @@ function certificatePacks(zone: DemoZone): CertificatePack[] {
 
 function registerExplorerRoutes(): void {
   route('GET', '/zones/:zoneId/ssl/certificate_packs', (req) => page(certificatePacks(req.zone), req.query));
+  route('GET', '/zones/:zoneId/ssl/certificate_packs/quota', (req) => ({
+    advanced: { allocated: { free: 0, pro: 10, business: 10, enterprise: 100 }[req.zone.plan], used: orderedPacksOf(req.zone).length },
+  }));
   route('GET', '/zones/:zoneId/ssl/certificate_packs/:packId', (req) =>
     certificatePacks(req.zone).find((pack) => pack.id === req.params.packId) ?? fail(404, 1401, 'Certificate pack not found'));
   route('POST', '/zones/:zoneId/ssl/certificate_packs/order', (req) => {
