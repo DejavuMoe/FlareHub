@@ -70,6 +70,9 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       }
       if (path.endsWith('/secondary_dns/incoming')) return Response.json({ success: false, errors: [{ code: 1003, message: 'Not a secondary zone' }] }, { status: 404 });
       if (path.endsWith('/failure')) return Response.json({ success: false, errors: [{ code: 1000, message: 'Rejected' }] }, { status: 400 });
+      if (path.endsWith('/page_shield/policies') || path.endsWith('/api_gateway/discovery/operations')) {
+        return Response.json({ success: false, errors: [{ code: 1403, message: 'Not entitled' }] }, { status: 403 });
+      }
       const result = path.endsWith('/dns_records') && method === 'GET' ? []
         : path.endsWith('/settings/http3') ? { id: 'http3', value: 'off', editable: true }
         : path.endsWith('/client_certificates') ? [{ id: 'mtls-1', common_name: 'device-1', status: 'active', certificate: 'CLIENT-PEM', expires_on: '2027-02-01T00:00:00Z' }]
@@ -116,6 +119,15 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         : path.endsWith('/security-center/securitytxt') ? { enabled: true, contact: ['mailto:security@a.example.test'], expires: '2020-01-01T00:00:00Z',
             policy: ['https://a.example.test/policy'], preferred_languages: 'en' }
         : path.endsWith('/leaked-credential-checks') ? { enabled: true }
+        : path.endsWith('/page_shield') ? { enabled: true, use_cloudflare_reporting_endpoint: false, use_connection_url_path: true, updated_at: '2026-12-01T00:00:00Z' }
+        : path.endsWith('/page_shield/scripts') ? [
+            { id: 'script-1', url: 'https://cdn.bad.test/x.js', host: 'cdn.bad.test', url_reported_malicious: true, malicious_url_categories: ['Magecart'], magecart_score: 4 },
+            { url: 'https://no-id.test/a.js' }]
+        : path.endsWith('/api_gateway/operations') ? [{ operation_id: 'op-1', method: 'POST', host: 'api.a.example.test', endpoint: '/login',
+            features: { schema_info: { active_schema: { id: 'sch-1', name: 'api.yaml' }, mitigation_action: 'block' } } }]
+        : path.endsWith('/schema_validation/schemas') ? [{ schema_id: 'sch-1', name: 'api.yaml', kind: 'openapi_v3', validation_enabled: true, source: 'openapi: 3.0.3' }]
+        : path.endsWith('/schema_validation/settings') ? { validation_default_mitigation_action: 'block', validation_override_mitigation_action: null }
+        : path.endsWith('/api_gateway/configuration') ? { auth_id_characteristics: [{ type: 'header', name: 'x-api-client' }, { type: 'bogus' }] }
         : path.endsWith('/leaked-credential-checks/detections') ? [
             { id: 'detect-1', username: 'lookup_json_string(http.request.body.raw, "email")', password: '' }, { username: 'no id' },
             { id: 'detect-2', username: 'http.request.body.form["user"][0]', password: 'http.request.body.form["pass"][0]' }]
@@ -213,7 +225,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(28);
+      expect((await discovered.json() as any).result.tools).toHaveLength(30);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -344,6 +356,33 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         sqlite.run("UPDATE cf_zones SET plan_id = 'free' WHERE cf_zone_id = 'zone-a'");
       }
       expect((await call(row.token, 'get_leaked_credential_checks', { zone_id: 'zone-b' })).isError).toBe(true);
+      // Client-side security on a Free zone: scripts only; connections and cookies are not asked for; policies are not entitled.
+      const clientMark = cfCalls.length;
+      const clientSide = (await call(row.token, 'get_client_side_security', { zone_id: 'zone-a' })).structuredContent;
+      expect(clientSide).toMatchObject({
+        zone: 'a.example.test', plan: 'free', settings: { enabled: true, useCloudflareReportingEndpoint: false, useConnectionUrlPath: true },
+        scripts: { available: true, items: [{ id: 'script-1', host: 'cdn.bad.test', malicious: ['Magecart'], score: 4 }] },
+        connections: { available: false, reason: 'plan', minPlan: 'business' },
+        cookies: { available: false, reason: 'plan', minPlan: 'business' },
+        policies: { available: false, reason: 'not_entitled' },
+      });
+      expect(cfCalls.slice(clientMark).map((call) => call.path).sort()).toEqual([
+        '/zones/zone-a/page_shield', '/zones/zone-a/page_shield/policies', '/zones/zone-a/page_shield/scripts',
+      ]);
+      const apiShield = (await call(row.token, 'get_api_shield', { zone_id: 'zone-a' })).structuredContent;
+      expect(apiShield).toMatchObject({
+        zone: 'a.example.test', plan: 'free', limits: { endpoints: 100, schemas: 5 },
+        operations: { available: true, items: [{ id: 'op-1', method: 'POST', endpoint: '/login', schema: { name: 'api.yaml', action: 'block' } }] },
+        discovery: { available: false, reason: 'not_entitled' },
+        schemas: { available: true, items: [{ id: 'sch-1', name: 'api.yaml', validationEnabled: true }] },
+        validation: { defaultAction: 'block', override: null },
+        sessionIdentifiers: [{ type: 'header', name: 'x-api-client' }],
+      });
+      // Schema sources are not fetched: they can run to megabytes.
+      expect(cfCalls.find((call) => call.path.endsWith('/schema_validation/schemas'))).toBeDefined();
+      expect(JSON.stringify(apiShield)).not.toContain('openapi: 3.0.3');
+      expect((await call(row.token, 'get_client_side_security', { zone_id: 'zone-b' })).isError).toBe(true);
+      expect((await call(row.token, 'get_api_shield', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

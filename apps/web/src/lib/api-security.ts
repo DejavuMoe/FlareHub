@@ -577,3 +577,124 @@ export const leakedCredentialsApi = {
     api<{ detection: CredentialDetection }>(`${leakedPath(zoneId)}/detections/${encodeURIComponent(id)}`, { method: 'PUT', body: input }),
   remove: (zoneId: string, id: string) => api<{ deleted: string }>(`${leakedPath(zoneId)}/detections/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
+
+// ---- Client-side security (Page Shield) and API Shield -------------------------------------------------------
+
+/** A list, or why the zone does not have it: below the plan that has it, or not part of what the zone pays for. */
+export type ShieldList<T> =
+  | { available: true; items: T[]; total: number }
+  | { available: false; reason: 'plan'; minPlan: PlanId }
+  | { available: false; reason: 'not_entitled' };
+
+export interface ClientScript {
+  id: string;
+  url: string;
+  host: string;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  firstPageUrl: string | null;
+  pageCount: number;
+  /** Malicious categories (Advanced), or null when Cloudflare reports nothing. */
+  malicious: string[] | null;
+  /** Lowest 1–99 score (Advanced); lower is more suspicious. */
+  score: number | null;
+}
+
+export interface ClientConnection {
+  id: string;
+  url: string;
+  host: string;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  firstPageUrl: string | null;
+  pageCount: number;
+  malicious: string[] | null;
+}
+
+export interface ClientCookie {
+  id: string;
+  name: string;
+  host: string;
+  type: 'first_party' | 'unknown';
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  secure: boolean | null;
+  httpOnly: boolean | null;
+  sameSite: 'lax' | 'strict' | 'none' | null;
+  path: string | null;
+  domain: string | null;
+  maxAge: number | null;
+  expires: string | null;
+  pageCount: number;
+}
+
+export interface ClientPolicy {
+  id: string;
+  description: string;
+  action: string;
+  enabled: boolean;
+  expression: string;
+  value: string;
+}
+
+export interface ClientSecurityView {
+  zone: { name: string; plan: PlanId };
+  settings: { enabled: boolean; useCloudflareReportingEndpoint: boolean; useConnectionUrlPath: boolean; updatedAt: string | null } | null;
+  scripts: ShieldList<ClientScript>;
+  connections: ShieldList<ClientConnection>;
+  cookies: ShieldList<ClientCookie>;
+  policies: ShieldList<ClientPolicy>;
+}
+
+export type MitigationAction = 'none' | 'log' | 'block';
+
+export interface ApiOperation {
+  id: string;
+  method: string;
+  host: string;
+  endpoint: string;
+  lastUpdated: string | null;
+  schema: { name: string | null; action: MitigationAction | null } | null;
+}
+
+export interface DiscoveredOperation {
+  id: string;
+  method: string;
+  host: string;
+  endpoint: string;
+  lastUpdated: string | null;
+  origin: string[];
+  state: string;
+  traffic: { requests: number; periodSeconds: number } | null;
+}
+
+export interface ApiSchema {
+  id: string;
+  name: string;
+  kind: string;
+  validationEnabled: boolean;
+  createdAt: string | null;
+}
+
+export interface ApiShieldView {
+  zone: { name: string; plan: PlanId };
+  limits: { endpoints: number; schemas: number };
+  operations: ShieldList<ApiOperation>;
+  discovery: ShieldList<DiscoveredOperation>;
+  schemas: ShieldList<ApiSchema>;
+  validation: { defaultAction: MitigationAction; override: 'none' | null } | null;
+  sessionIdentifiers: Array<{ type: string; name: string }> | null;
+}
+
+export const clientSecurityKey = (zoneId: string) => ['zone', zoneId, 'client-security'] as const;
+export const apiShieldKey = (zoneId: string) => ['zone', zoneId, 'api-shield'] as const;
+
+export const clientSecurityApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<ClientSecurityView>(`${endpoint('/zones', zoneId)}/client-security`, { signal }),
+  setEnabled: (zoneId: string, enabled: boolean) => api<{ enabled: boolean; snapshotId: string | null; changed: boolean }>(
+    `${endpoint('/zones', zoneId)}/client-security/status`, { method: 'PUT', body: { enabled } }),
+};
+
+export const apiShieldApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<ApiShieldView>(`${endpoint('/zones', zoneId)}/api-shield`, { signal }),
+};
