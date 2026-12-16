@@ -116,6 +116,21 @@ docker compose up -d
 
 若使用外部密钥，在启动前恢复匹配的环境值或文件。启动后检查 `/api/health`，登录并使用一项现有 Cloudflare 凭证读取资产，以验证数据库和密钥配对正确。
 
+## 历史数据保留期
+
+为了让数据库不会无限增长，服务启动一分钟后以及此后每天会清理一次超过保留期的历史记录，并执行 `PRAGMA optimize`。保留期以天为单位，通过环境变量调整，设为 `0` 表示该类记录永久保留。
+
+| 环境变量 | 默认 | 清理对象 |
+| --- | --- | --- |
+| `FLAREHUB_RETENTION_AUDIT_DAYS` | 365 | 审计日志 |
+| `FLAREHUB_RETENTION_SNAPSHOT_DAYS` | 180 | 配置快照；每个域名最新的 20 份无论多旧都会保留，保证随时可以回滚 |
+| `FLAREHUB_RETENTION_DRIFT_RUN_DAYS` | 90 | 漂移检测记录；每个监控最近的一次始终保留 |
+| `FLAREHUB_RETENTION_APPROVAL_DAYS` | 180 | 已有结论的审批单；待审批的不会清理 |
+| `FLAREHUB_RETENTION_NOTIFICATION_DAYS` | 90 | 站内通知 |
+| `FLAREHUB_RETENTION_BULK_JOB_DAYS` | 180 | 已结束的批量任务及其明细 |
+
+有合规留存要求时，请在升级前把 `FLAREHUB_RETENTION_AUDIT_DAYS` 设为所需天数或 `0`。清理不可撤销，被删除的记录只能从备份恢复。
+
 ## 轮换主密钥
 
 先按上节停机并完成备份。保持应用停止，用同一个 Compose 服务的镜像、环境和挂载运行 CLI：

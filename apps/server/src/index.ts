@@ -6,6 +6,7 @@ import { createApp } from './app';
 import { startAnalyticsArchiver } from './services/analytics';
 import { startDnsIndexer } from './services/dns-index';
 import { startDriftScheduler } from './services/drift';
+import { startRetention } from './services/retention';
 import { drainBulkJobs, recoverInterruptedBulkJobs } from './services/power-tweaks';
 
 initDatabase();
@@ -42,6 +43,9 @@ const stopDrift = startDriftScheduler();
 // Keep every zone's DNS records in the local search index, not only zones whose DNS tab was opened.
 const stopDnsIndexer = startDnsIndexer();
 
+// Daily: delete history past its retention period and let SQLite refresh its statistics.
+const stopRetention = startRetention();
+
 let shuttingDown = false;
 function shutdown(signal: string) {
   if (shuttingDown) return;
@@ -49,6 +53,7 @@ function shutdown(signal: string) {
   console.log(`[flarehub] ${signal} received, shutting down`);
   stopDrift();
   stopDnsIndexer();
+  stopRetention();
   clearInterval(sweep);
   // Let in-flight requests finish, but never hang on long-lived streams (MCP, keep-alive).
   setTimeout(() => process.exit(0), 10_000).unref?.();
