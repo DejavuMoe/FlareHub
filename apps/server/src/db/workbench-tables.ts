@@ -273,7 +273,6 @@ export function initWorkbenchTables(sqlite: Database): void {
   retireBuiltinBlueprints(sqlite);
   initOpenApiCategories(sqlite);
   sqlite.run('CREATE INDEX IF NOT EXISTS idx_openapi_category ON openapi_operations(category)');
-  seedOpenApiIfEmpty(sqlite);
 }
 
 /**
@@ -291,7 +290,7 @@ export function retireBuiltinBlueprints(sqlite: Database): void {
 }
 
 /** Loads the bundled OpenAPI snapshot so the explorer works offline on first start. */
-function seedOpenApiIfEmpty(sqlite: Database): void {
+export function seedOpenApiIfEmpty(sqlite: Database): void {
   const row = sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM openapi_operations').get();
   if ((row?.n ?? 0) > 0) return;
   const file = seed as unknown as OpenApiSeedFile;

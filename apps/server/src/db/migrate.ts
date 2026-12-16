@@ -1,0 +1,81 @@
+import type { Database } from 'bun:sqlite';
+import { initCoreTables } from './core-tables';
+import { initDriftTables } from './drift-tables';
+import { initMcpTables } from './mcp-tables';
+import { initRuleTemplateTables } from './rule-template-tables';
+import { initWorkbenchTables } from './workbench-tables';
+
+export interface Migration {
+  /** Consecutive from 1. Stored in `PRAGMA user_version` once the migration has been applied. */
+  version: number;
+  name: string;
+  up(sqlite: Database): void;
+}
+
+/**
+ * Schema history, oldest first. Never edit or reorder an entry that has shipped: add a new one.
+ *
+ * Version 1 is the schema as of v0.3.3. Databases created before migrations existed report version 0 and already
+ * hold these tables, which is why every statement in it is `IF NOT EXISTS`. Later entries run exactly once, so they
+ * use plain `CREATE` / `ALTER` statements.
+ */
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'baseline (v0.3.3)',
+    up(sqlite) {
+      initCoreTables(sqlite);
+      initMcpTables(sqlite);
+      initWorkbenchTables(sqlite);
+      initDriftTables(sqlite);
+      initRuleTemplateTables(sqlite);
+    },
+  },
+  {
+    version: 2,
+    name: 'audit log filter indexes',
+    up(sqlite) {
+      // The audit page filters by actor, by action prefix and by target scope, always newest first.
+      sqlite.exec(`
+        CREATE INDEX idx_audit_actor_created ON audit_logs(actor_user_id, created_at);
+        CREATE INDEX idx_audit_action_created ON audit_logs(action, created_at);
+        CREATE INDEX idx_audit_scope_created ON audit_logs(target_scope, created_at);
+      `);
+    },
+  },
+];
+
+export function schemaVersion(sqlite: Database): number {
+  return sqlite.query<{ user_version: number }, []>('PRAGMA user_version').get()?.user_version ?? 0;
+}
+
+/**
+ * Applies every migration newer than the database's version, each in its own transaction together with the version
+ * bump, so a failure leaves the database at the last version that fully applied.
+ *
+ * Refuses a database written by a newer release: running old code against a newer schema corrupts data quietly.
+ */
+export function runMigrations(sqlite: Database, migrations: Migration[] = MIGRATIONS): number {
+  const latest = migrations.at(-1)?.version ?? 0;
+  const current = schemaVersion(sqlite);
+  if (current > latest) {
+    throw new Error(
+      `Database schema version ${current} is newer than this release supports (${latest}). ` +
+        'Start the release that last wrote this database, or restore a backup taken before the upgrade.'
+    );
+  }
+  for (const migration of migrations) {
+    if (migration.version <= current) continue;
+    try {
+      sqlite.transaction(() => {
+        migration.up(sqlite);
+        sqlite.run(`PRAGMA user_version = ${migration.version}`);
+      })();
+    } catch (error) {
+      throw new Error(`Database migration ${migration.version} (${migration.name}) failed: ${(error as Error).message}`, {
+        cause: error,
+      });
+    }
+  }
+  return latest;
+}
