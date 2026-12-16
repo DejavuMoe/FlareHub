@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { hasCapability } from '../auth/rbac';
 import { canAccessAccount, canAccessZone, resolveScopeFilter } from '../auth/scope';
-import { CloudflareApiError } from '../cloudflare/client';
+import { cfFetchAll, CloudflareApiError } from '../cloudflare/client';
 import { db, sqlite } from '../db';
 import { cfAccounts, cfZones } from '../db/schema';
 import { buildFtsQuery } from '../routes/assets';
@@ -16,6 +16,7 @@ import {
 } from '../routes/origin-pulls';
 import { serializeClientCertificate, type CfClientCertificate } from '../routes/client-certificates';
 import { serializeDnsSettings, type CfDnsSettings } from '../routes/dns-settings';
+import { ACCESS_RULES_PATH, mergeAccessRules } from '../services/access-rules';
 import { buildBotOverview } from '../services/bot-management';
 import { DDOS_PHASE, buildDdosOverview, ddosRulesetOf } from '../services/http-ddos';
 import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/managed-waf';
@@ -364,6 +365,29 @@ export function createMcpServer(identity: McpIdentity) {
       (auth) => readSecurityEvents({ zone, auth, plan, priority: 'interactive' }, { range, filters: parsed.data }));
     const note = eventsPlanNote(plan, overview);
     return { zone: zone.name, plan, ...overview, events: overview.events.slice(0, events), ...(note ? { note } : {}) };
+  }));
+  server.registerTool('list_access_rules', {
+    description: 'List the IP access rules that apply to a zone: each allows (whitelist), challenges (challenge, js_challenge, managed_challenge) or blocks requests from one IPv4 or IPv6 address, IP range, ASN or country (T1 = Tor). scope says where a rule lives: zone (this zone only), account (every zone of the account; included when this token can read the account) or user. Only the action and the notes of a rule can change. Blocking a country needs the Enterprise plan.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const withAccount = hasCapability(identity.principal, 'asset:read', { cfAccountId: zone.cfAccountId });
+    const rules = await guardRead(identity,
+      operationForZone(zone, { kind: 'zone_read', tool: 'list_access_rules', method: 'GET', path: `/zones/${zone_id}${ACCESS_RULES_PATH}` }),
+      async (auth) => {
+        const own = await cfFetchAll(auth, `/zones/${zone_id}${ACCESS_RULES_PATH}`, { priority: 'interactive' });
+        let account: unknown[] = [];
+        if (withAccount) {
+          try {
+            account = await cfFetchAll(auth, `/accounts/${zone.cfAccountId}${ACCESS_RULES_PATH}`, { priority: 'interactive' });
+          } catch (err) {
+            // A credential without account access still lists the zone's rules.
+            if (!(err instanceof CloudflareApiError)) throw err;
+          }
+        }
+        return mergeAccessRules(own, account);
+      });
+    return { zone: zone.name, plan: normalizePlan(zone.planId), rules };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

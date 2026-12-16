@@ -3,22 +3,15 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
 import {
-  BroadcastIcon, ChatCenteredTextIcon, FlaskIcon, PlusIcon, ShieldCheckIcon, TrashIcon,
+  BroadcastIcon, ChatCenteredTextIcon, FlaskIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
+import { ErrorNotice, Select } from '../../components/ui';
 import { Panel, Segmented } from '../../components/workbench-ui';
-import {
-  ACCESS_RULE_MODES, ACCESS_RULE_TARGETS, accessRulesApi, hasCapability, queryClient,
-  type AccessRule, type AccessRuleInput, type AccessRuleMode, type AccessRuleTarget,
-} from '../../lib/api';
 import { rulesApi, type DryRunEvaluation, type ProbeResult, type RuleExplanation } from '../../lib/api-rules';
-import { notify } from '../../lib/toast';
-import { deleteWithUndo } from '../../lib/undo';
 import { explainAction, explainExpression, langOf, type Lang } from '../../lib/wirefilter';
-import { usePrincipal } from '../auth';
 import { DataTable, tableColumns } from '../../components/data-table';
 
 function useLang(): Lang {
@@ -248,124 +241,5 @@ export function RuleTester({ zoneId, zoneName, phase, phaseLabel }: { zoneId: st
       {mode === 'dry' ? <DryRunForm key={phase} zoneId={zoneId} zoneName={zoneName} phase={phase} />
         : <ProbeForm zoneId={zoneId} zoneName={zoneName} />}
     </div>
-  </Panel>;
-}
-
-// ---- IP Access Rules ---------------------------------------------------------------------
-
-const accessRulesKey = (zoneId: string) => ['zone', zoneId, 'access-rules'] as const;
-
-const TARGET_PATTERNS: Record<AccessRuleTarget, RegExp> = {
-  ip: /^(\d{1,3}\.){3}\d{1,3}$/,
-  ip6: /^[0-9a-f:]+$/i,
-  ip_range: /^((\d{1,3}\.){3}\d{1,3}\/(16|24)|[0-9a-f:]+\/(32|48|64|128))$/i,
-  asn: /^(AS)?\d{1,10}$/i,
-  /** ISO 3166-1 alpha-2, or Cloudflare's T1 pseudo-country for Tor exit nodes. */
-  country: /^(?:[A-Z]{2}|T1)$/i,
-};
-
-function modeVariant(mode: string): BadgeVariant {
-  if (mode === 'block') return 'error';
-  if (mode === 'whitelist') return 'success';
-  return 'warning';
-}
-
-function regionLabel(code: string, lang: Lang) {
-  if (code.toUpperCase() === 'T1') return lang === 'zh' ? 'Tor 网络' : 'Tor network';
-  try {
-    return new Intl.DisplayNames([lang === 'zh' ? 'zh-CN' : 'en'], { type: 'region' }).of(code.toUpperCase()) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'rulesets:write');
-  const [mode, setMode] = useState<AccessRuleMode>('block');
-  const [target, setTarget] = useState<AccessRuleTarget>('ip');
-  const [value, setValue] = useState('');
-  const [notes, setNotes] = useState('');
-  const [pending, setPending] = useState<AccessRuleInput | null>(null);
-  const rules = useQuery({ queryKey: accessRulesKey(zoneId), queryFn: ({ signal }) => accessRulesApi.list(zoneId, signal), retry: false });
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: accessRulesKey(zoneId) });
-  const create = useMutation({
-    mutationFn: (input: AccessRuleInput) => accessRulesApi.create(zoneId, input),
-    onSuccess: () => {
-      setPending(null);
-      setValue('');
-      setNotes('');
-      notify.success(t('accessRuleAdded'));
-      return invalidate();
-    },
-  });
-  const remove = (rule: AccessRule, label: string) => deleteWithUndo<AccessRule[]>({
-    queryKey: accessRulesKey(zoneId),
-    hide: (data) => data.filter((item) => item.id !== rule.id),
-    commit: () => accessRulesApi.remove(zoneId, rule.id),
-    message: t('ux_deleted', { name: label }),
-  });
-  const trimmed = value.trim();
-  const normalized = target === 'country' ? trimmed.toUpperCase() : target === 'asn' ? trimmed.toUpperCase().replace(/^(?!AS)/, 'AS') : trimmed;
-  const valid = TARGET_PATTERNS[target].test(trimmed);
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!valid) return;
-    create.reset();
-    setPending({ mode, configuration: { target, value: normalized }, ...(notes.trim() ? { notes: notes.trim() } : {}) });
-  }
-
-  const targetText = (rule: { target: string; value: string }) => rule.target === 'country'
-    ? `${regionLabel(rule.value, lang)} (${rule.value})` : rule.value;
-  const list = rules.data ?? [];
-
-  return <Panel className="lg:col-span-2" title={<span className="inline-flex items-center gap-2"><ShieldCheckIcon size={16} aria-hidden />{t('ipAccessRules')}</span>}
-    description={t('ipAccessRulesDescription')}>
-    {canWrite && <form className="grid gap-2 border-b border-kumo-line p-3 sm:px-4 lg:grid-cols-[10rem_9rem_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end" onSubmit={submit}>
-      <Select size="sm" label={t('accessMode')} className="w-full" value={mode} onChange={(next) => setMode(next as AccessRuleMode)}
-        options={ACCESS_RULE_MODES.map((item) => ({ value: item, label: t('mode_' + item) }))} />
-      <Select size="sm" label={t('accessTarget')} className="w-full" value={target} onChange={(next) => setTarget(next as AccessRuleTarget)}
-        options={ACCESS_RULE_TARGETS.map((item) => ({ value: item, label: t('target_' + item) }))} />
-      <Input size="sm" label={t('value')} className="w-full font-mono" required value={value} placeholder={t('targetHint_' + target)}
-        onChange={(event) => setValue(event.target.value)} />
-      <Input size="sm" label={t('notesOptional')} className="w-full" maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} />
-      <Button size="sm" type="submit" variant="primary" icon={PlusIcon} disabled={!valid}>{t('addAccessRule')}</Button>
-      {trimmed && !valid && <p className="text-xs text-kumo-danger lg:col-span-5">{t('targetInvalid_' + target)}</p>}
-    </form>}
-    <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-      {!pending && <ErrorNotice error={create.error} />}
-    </div>
-    {rules.isPending ? <Loading /> : rules.isError ? <div className="p-3 sm:px-4">
-      <ErrorNotice error={rules.error} retry={() => void rules.refetch()} />
-    </div> : <DataTable label={t('ipAccessRules')} layout="auto" columns={tableColumns([t('accessMode'), t('accessTarget'), t('value'), t('notes'), t('created'), ''])} empty={list.length ? undefined : t('accessRulesEmpty')}>
-      {list.map((rule) => <Table.Row key={rule.id}>
-        <Table.Cell><Badge variant={modeVariant(rule.mode)}>{t('mode_' + rule.mode, { defaultValue: rule.mode })}</Badge></Table.Cell>
-        <Table.Cell className="text-kumo-subtle">{t('target_' + rule.configuration.target, { defaultValue: rule.configuration.target })}</Table.Cell>
-        <Table.Cell className="max-w-64"><span className="block truncate font-mono text-xs" title={targetText(rule.configuration)}>{targetText(rule.configuration)}</span></Table.Cell>
-        <Table.Cell className="max-w-64 text-kumo-subtle"><span className="block truncate" title={rule.notes || undefined}>{rule.notes || '—'}</span></Table.Cell>
-        <Table.Cell>{rule.created_on ? <DateValue value={Date.parse(rule.created_on)} /> : '—'}</Table.Cell>
-        <Table.Cell className="text-right">
-          {canWrite && <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')} title={t('delete')}
-            onClick={() => remove(rule, `${t('mode_' + rule.mode, { defaultValue: rule.mode })} · ${targetText(rule.configuration)}`)} />}
-        </Table.Cell>
-      </Table.Row>)}
-    </DataTable>}
-    {pending && <Confirm
-      variant={pending.mode === 'whitelist' ? 'primary' : 'destructive'}
-      title={t('confirmAccessRule')}
-      description={t('confirmAccessRulePrompt', {
-        mode: t('mode_' + pending.mode),
-        target: t('target_' + pending.configuration.target),
-        value: targetText(pending.configuration),
-      })}
-      action={t('addAccessRule')}
-      busy={create.isPending}
-      error={create.error}
-      onClose={() => setPending(null)}
-      onConfirm={() => create.mutate(pending)}
-    />}
   </Panel>;
 }

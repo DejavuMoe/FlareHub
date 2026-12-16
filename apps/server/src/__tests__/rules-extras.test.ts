@@ -30,12 +30,10 @@ const { auditZoneRulesets } = await import('../services/rule-templates');
 
 let app: ReturnType<typeof createApp>;
 const zone = '/api/zones/zone-a';
-const access = zone + '/firewall/access-rules';
 const lists = '/api/accounts/acc-a/rules/lists';
 const token = 'cf-rules-extras-test-token';
 const storedExpression = 'starts_with(http.request.uri.path, "/admin/") and not cf.client.bot';
 const mockRequest = { url: 'https://example.com/admin/entry?next=home', verifiedBot: false };
-const accessRule = { mode: 'block', configuration: { target: 'ip_range', value: '198.51.100.0/24' } };
 
 class Client {
   private cookie = '';
@@ -55,7 +53,6 @@ const reader = new Client();
 const anon = new Client();
 const calls: string[] = [];
 let dnssec: Record<string, unknown> = { status: 'disabled' };
-const ipRules = new Map<string, Record<string, unknown>>();
 const envelope = (result: unknown, result_info?: { total_pages: number }) =>
   Response.json({ success: true, result, result_info, errors: [], messages: [] });
 
@@ -86,16 +83,6 @@ beforeAll(async () => {
       case 'PATCH /zones/zone-a/dnssec':
         dnssec = { ...dnssec, ...body };
         return envelope(dnssec);
-      case 'GET /zones/zone-a/firewall/access_rules/rules':
-        return url.searchParams.get('page') === '1'
-          ? envelope([{ id: 'existing' }], { total_pages: 2 })
-          : envelope([...ipRules.values()], { total_pages: 2 });
-      case 'POST /zones/zone-a/firewall/access_rules/rules':
-        ipRules.set('acl-1', { id: 'acl-1', ...body });
-        return envelope(ipRules.get('acl-1'));
-      case 'DELETE /zones/zone-a/firewall/access_rules/rules/acl-1':
-        ipRules.delete('acl-1');
-        return envelope({ id: 'acl-1' });
       case 'GET /accounts/acc-a/rules/lists':
         return envelope([{ id: 'list-1', name: 'site_moves', kind: 'redirect' }]);
       case 'GET /zones/zone-a/rulesets/phases/http_request_firewall_custom/entrypoint':
@@ -302,22 +289,6 @@ describe('Cloudflare zone and account extras', () => {
     });
     expect((await reader.request('GET', path)).json.dnssec.status).toBe('active');
     expect(auditEntries('dnssec.update')).toEqual([{ status: 'ok', target_scope: 'zone:zone-a' }]);
-  });
-
-  test('lists, creates and deletes IP access rules with scoped RBAC and write audits', async () => {
-    expect((await reader.request('GET', access)).json).toEqual({ rules: [{ id: 'existing' }] });
-    const mark = calls.length;
-    expect((await reader.request('POST', access, accessRule)).status).toBe(403);
-    expect((await reader.request('DELETE', access + '/acl-1')).status).toBe(403);
-    expect((await owner.request('POST', access, { ...accessRule, configuration: { target: 'ip', value: 'AS1' } })).status).toBe(400);
-    expect(calls).toHaveLength(mark);
-    const created = await owner.request('POST', access, accessRule);
-    expect(created).toEqual({ status: 201, json: { rule: { id: 'acl-1', ...accessRule } } });
-    expect((await reader.request('GET', access)).json.rules).toHaveLength(2);
-    expect((await owner.request('DELETE', access + '/acl-1')).json).toEqual({ deleted: true, id: 'acl-1' });
-    expect((await reader.request('GET', access)).json.rules).toHaveLength(1);
-    expect(auditEntries('firewall.access_rule.create')).toEqual([{ status: 'ok', target_scope: 'zone:zone-a' }]);
-    expect(auditEntries('firewall.access_rule.delete')).toEqual([{ status: 'ok', target_scope: 'zone:zone-a' }]);
   });
 
   test('lists bulk redirects for an account and rejects a zone-only binding', async () => {

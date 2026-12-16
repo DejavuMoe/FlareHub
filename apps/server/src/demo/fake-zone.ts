@@ -352,19 +352,25 @@ function botSettings(zone: DemoZone): Record<string, unknown> {
   };
 }
 
-function accessRule(zone: DemoZone, seed: string, mode: string, target: string, value: string, notes: string, ageDays: number): Record<string, unknown> {
+type RuleOwner = { id: string; name: string; type: 'zone' | 'organization' };
+
+function accessRule(owner: RuleOwner, seed: string, mode: string, target: string, value: string, notes: string, ageDays: number): Record<string, unknown> {
   return {
-    id: hex(`access-rule:${zone.id}:${seed}`),
+    id: hex(`access-rule:${owner.id}:${seed}`),
     paused: false,
     mode,
     allowed_modes: ['whitelist', 'block', 'challenge', 'js_challenge', 'managed_challenge'],
     notes,
     configuration: { target, value },
-    scope: { id: zone.id, name: zone.name, type: 'zone' },
+    // Account rules carry the account as an `organization` scope, as on Cloudflare's older answers.
+    scope: { id: owner.id, name: owner.name, type: owner.type },
     created_on: daysAgo(ageDays),
     modified_on: daysAgo(Math.max(ageDays - 3, 0)),
   };
 }
+
+const zoneOwner = (zone: DemoZone): RuleOwner => ({ id: zone.id, name: zone.name, type: 'zone' });
+const accountOwner = (account: DemoAccount): RuleOwner => ({ id: account.id, name: account.name, type: 'organization' });
 
 const ACCESS_RULE_SEEDS: Record<string, Array<[mode: string, target: string, value: string, notes: string, ageDays: number]>> = {
   'northwind.example': [
@@ -388,6 +394,28 @@ const ACCESS_RULE_SEEDS: Record<string, Array<[mode: string, target: string, val
   'kitelabs.example': [['whitelist', 'ip_range', '203.0.113.0/24', 'Field gateways', 150]],
 };
 
+/** Rules on every zone of an account (Kite Labs has none). */
+const ACCOUNT_ACCESS_RULE_SEEDS: Record<string, Array<[mode: string, target: string, value: string, notes: string, ageDays: number]>> = {
+  northwind: [
+    ['whitelist', 'ip', '203.0.113.10', 'Uptime monitor for every Northwind site', 540],
+    ['block', 'asn', 'AS64500', 'Bulletproof hosting, blocked on all zones (SEC-0981)', 120],
+    ['js_challenge', 'ip_range', '198.18.0.0/16', 'Load-test range: challenge unless the test is announced', 16],
+  ],
+  aurora: [['block', 'ip', '192.0.2.200', 'Scraper that walks every Aurora site', 9]],
+};
+
+const accountRulesStore = new Map<string, Array<Record<string, unknown>>>();
+
+function accountRulesOf(account: DemoAccount): Array<Record<string, unknown>> {
+  let rules = accountRulesStore.get(account.id);
+  if (!rules) {
+    rules = (ACCOUNT_ACCESS_RULE_SEEDS[account.key] ?? []).map(([mode, target, value, notes, age], i) =>
+      accessRule(accountOwner(account), String(i), mode, target, value, notes, age));
+    accountRulesStore.set(account.id, rules);
+  }
+  return rules;
+}
+
 function extrasOf(zone: DemoZone): ZoneExtras {
   let extras = extrasStore.get(zone.id);
   if (!extras) {
@@ -400,7 +428,7 @@ function extrasOf(zone: DemoZone): ZoneExtras {
       tieredCache: { value: paid && !sloppy ? 'on' : 'off', modified_on: paid ? daysAgo(randInt(`tiered:${zone.id}`, 20, 300)) : null },
       smartTieredCache: { value: zone.plan === 'enterprise' || zone.plan === 'business' ? 'on' : 'off', modified_on: null },
       leakedCredentialChecks: { enabled: ['northwind.example', 'northwind-shop.example', 'flaky.example'].includes(zone.name) },
-      accessRules: (ACCESS_RULE_SEEDS[zone.name] ?? []).map(([mode, target, value, notes, age], i) => accessRule(zone, String(i), mode, target, value, notes, age)),
+      accessRules: (ACCESS_RULE_SEEDS[zone.name] ?? []).map(([mode, target, value, notes, age], i) => accessRule(zoneOwner(zone), String(i), mode, target, value, notes, age)),
     };
     extrasStore.set(zone.id, extras);
   }
@@ -483,41 +511,68 @@ function registerToggleRoutes(): void {
 // ---------------------------------------------------------------------------------------
 
 function registerFirewallRoutes(): void {
-  const base = '/zones/:zoneId/firewall/access_rules/rules';
-  route('GET', base, (req) => page(clone(extrasOf(req.zone).accessRules), req.query));
-  route('POST', base, (req) => {
-    const zone = req.zone;
-    const rules = extrasOf(zone).accessRules;
-    const target = String(req.body?.configuration?.target ?? '');
-    const value = String(req.body?.configuration?.value ?? '');
-    const mode = String(req.body?.mode ?? '');
-    if (!target || !value || !mode) fail(400, 10009, 'firewallaccessrules.api.validation_error: mode and configuration are required');
-    if (rules.some((r) => (r.configuration as { target: string; value: string }).target === target && (r.configuration as { value: string }).value === value)) {
-      fail(400, 10009, 'firewallaccessrules.api.duplicate_of_existing');
-    }
+  type Rule = Record<string, unknown>;
+  const configOf = (rule: Rule) => rule.configuration as { target: string; value: string };
+  const MODES = ['block', 'challenge', 'whitelist', 'js_challenge', 'managed_challenge'];
+  // "Country block is only available on Enterprise plans."
+  const countryBlock = (mode: unknown, target: string, plan?: DemoPlan) => mode === 'block' && target === 'country' && plan !== undefined && plan !== 'enterprise';
+  const refuseCountryBlock = () => fail(400, 10009, 'firewallaccessrules.api.country_block_not_entitled: country block is only available on Enterprise plans');
+
+  function create(rules: Rule[], owner: RuleOwner, body: Record<string, any> | undefined, plan?: DemoPlan) {
+    const target = String(body?.configuration?.target ?? '');
+    const value = String(body?.configuration?.value ?? '');
+    const mode = String(body?.mode ?? '');
+    if (!target || !value || !MODES.includes(mode)) fail(400, 10009, 'firewallaccessrules.api.validation_error: mode and configuration are required');
+    if (rules.some((r) => configOf(r).target === target && configOf(r).value === value)) fail(400, 10009, 'firewallaccessrules.api.duplicate_of_existing');
+    if (countryBlock(mode, target, plan)) refuseCountryBlock();
     const rule = {
-      ...accessRule(zone, newId('access-rule'), mode, target, value, typeof req.body?.notes === 'string' ? req.body.notes : '', 0),
+      ...accessRule(owner, newId('access-rule'), mode, target, value, typeof body?.notes === 'string' ? body.notes : '', 0),
       created_on: nowIso(),
       modified_on: nowIso(),
     };
     rules.unshift(rule);
     return clone(rule);
-  });
-  route('PATCH', `${base}/:ruleId`, (req) => {
-    const rule = extrasOf(req.zone).accessRules.find((r) => r.id === req.params.ruleId);
+  }
+
+  function update(rules: Rule[], id: string | undefined, body: Record<string, any> | undefined, plan?: DemoPlan) {
+    const rule = rules.find((r) => r.id === id);
     if (!rule) notFound('Access rule');
-    if (typeof req.body?.mode === 'string') rule.mode = req.body.mode;
-    if (typeof req.body?.notes === 'string') rule.notes = req.body.notes;
+    if (body?.mode !== undefined && !MODES.includes(body.mode)) fail(400, 10009, 'firewallaccessrules.api.validation_error: invalid mode');
+    if (countryBlock(body?.mode, configOf(rule).target, plan)) refuseCountryBlock();
+    if (typeof body?.mode === 'string') rule.mode = body.mode;
+    if (typeof body?.notes === 'string') rule.notes = body.notes;
     rule.modified_on = nowIso();
     return clone(rule);
-  });
-  route('DELETE', `${base}/:ruleId`, (req) => {
-    const rules = extrasOf(req.zone).accessRules;
-    const index = rules.findIndex((r) => r.id === req.params.ruleId);
+  }
+
+  function remove(rules: Rule[], id: string | undefined) {
+    const index = rules.findIndex((r) => r.id === id);
     if (index < 0) notFound('Access rule');
     rules.splice(index, 1);
-    return { id: req.params.ruleId };
+    return { id };
+  }
+
+  // A zone's list also reports the account's rules, which apply to it as well.
+  const zoneBase = '/zones/:zoneId/firewall/access_rules/rules';
+  route('GET', zoneBase, (req) => {
+    if (req.zone.flaky) upstreamFailure();
+    const account = accountById(req.zone.accountId);
+    return page(clone([...extrasOf(req.zone).accessRules, ...(account ? accountRulesOf(account) : [])]), req.query);
   });
+  route('POST', zoneBase, (req) => create(extrasOf(req.zone).accessRules, zoneOwner(req.zone), req.body, req.zone.plan));
+  route('PATCH', `${zoneBase}/:ruleId`, (req) => update(extrasOf(req.zone).accessRules, req.params.ruleId, req.body, req.zone.plan));
+  route('DELETE', `${zoneBase}/:ruleId`, (req) => remove(extrasOf(req.zone).accessRules, req.params.ruleId));
+
+  const accountBase = '/accounts/:accountId/firewall/access_rules/rules';
+  route('GET', accountBase, (req) => page(clone(accountRulesOf(req.account)), req.query));
+  route('POST', accountBase, (req) => create(accountRulesOf(req.account), accountOwner(req.account), req.body));
+  route('GET', `${accountBase}/:ruleId`, (req) => {
+    const rule = accountRulesOf(req.account).find((r) => r.id === req.params.ruleId);
+    if (!rule) notFound('Access rule');
+    return clone(rule);
+  });
+  route('PATCH', `${accountBase}/:ruleId`, (req) => update(accountRulesOf(req.account), req.params.ruleId, req.body));
+  route('DELETE', `${accountBase}/:ruleId`, (req) => remove(accountRulesOf(req.account), req.params.ruleId));
 
   route('GET', '/accounts/:accountId/rules/lists', (req) => listsOf(req.account).map(({ items: _items, ...list }) => clone(list)));
   route('GET', '/accounts/:accountId/rules/lists/:listId', (req) => {
