@@ -193,7 +193,7 @@ export function DnsReverseSearchPage() {
       <EmptyState icon={ListMagnifyingGlassIcon} title={t('ux_reverseEmptyTitle')} description={t('ux_reverseEmptyHint')}
         action={EXAMPLES.map((example) => <button key={example} type="button" className="fh-chip font-mono" onClick={() => run(example, 'contains')}>{example}</button>)} />
     </section>}
-    {q && (results.isPending ? <section className="panel overflow-hidden"><SkeletonRows rows={6} columns={6} /></section>
+    {q && (results.isPending ? <section className="panel overflow-clip"><SkeletonRows rows={6} columns={6} /></section>
       : results.isError ? <section className="panel"><PanelError error={results.error} retry={() => void results.refetch()} /></section>
         : !rows.length ? <section className="panel">
           <EmptyState icon={MagnifyingGlassIcon} title={t('ux_reverseNoMatchTitle', { query: q })} description={noMatchHint(t, results.data.coverage)}

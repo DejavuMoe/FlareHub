@@ -15,7 +15,7 @@ import {
   TypedConfirm,
 } from '../components/layout';
 import { AccountPage, IsoDate } from '../components/platform-ui';
-import { Bytes, CodeField, DURATION_FACTORS, DurationInput, LoadMore, SelectAll, Truncate, byteLength, fromLocalInput, parseJsonObject, toLocalInput, triggerDownload, useCanWriteStorage, useDebounced, type DurationUnit } from '../components/storage-ui';
+import { Bytes, CodeField, DURATION_FACTORS, DurationInput, SelectAll, Truncate, byteLength, fromLocalInput, parseJsonObject, toLocalInput, triggerDownload, useCanWriteStorage, useDebounced, type DurationUnit } from '../components/storage-ui';
 import { ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton, JsonView, Segmented } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
@@ -26,7 +26,7 @@ import {
 import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
 import { Table } from '@cloudflare/kumo/components/table';
-import { DataTable } from '../components/data-table';
+import { DataTable, LoadMore } from '../components/data-table';
 
 const route = getRouteApi('/_app/kv');
 const KEY_PAGE_SIZE = 100;
@@ -491,7 +491,7 @@ function KvConsole({ accountId, creating, onCreating }: { accountId: string; cre
     {namespaces.isPending ? <SplitView list={<SkeletonBlock className="h-72 rounded-xl" />}><SkeletonBlock className="h-24 rounded-xl" /><SkeletonBlock className="h-96 rounded-xl" /></SplitView>
       : namespaces.isError ? <ErrorNotice error={namespaces.error} retry={() => void namespaces.refetch()} />
         : !list.length ? <div className="panel"><EmptyState primary icon={TreeStructureIcon} title={t('sto_kvNoNamespaces')} description={t('sto_kvNoNamespacesHint')} action={createButton} /></div>
-          : <SplitView list={<div className="panel overflow-hidden">
+          : <SplitView list={<div className="panel overflow-clip">
             <div className="border-b border-kumo-hairline p-2.5">
               <SearchField className="w-full" value={filter} onChange={setFilter} placeholder={t('sto_kvSearchNamespaces')} />
             </div>

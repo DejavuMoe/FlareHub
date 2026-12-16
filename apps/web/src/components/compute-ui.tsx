@@ -5,7 +5,6 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
-import { Pagination } from '@cloudflare/kumo/components/pagination';
 import { TagInput } from '@cloudflare/kumo/components/tag-input';
 import { DownloadSimpleIcon, LockKeyIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMemo, type ReactNode } from 'react';
@@ -38,25 +37,6 @@ export function Trunc({ children, title, mono, className = '' }: { children: Rea
   return <span className={'block truncate ' + (mono ? 'fh-mono ' : '') + className} title={title ?? (typeof children === 'string' ? children : undefined)}>
     {children}
   </span>;
-}
-
-/** Page footer for numbered Cloudflare lists (`total_count` known). */
-export function PageFooter({ page, perPage, totalCount, onPage }: {
-  page: number;
-  perPage: number;
-  totalCount: number;
-  onPage: (page: number) => void;
-}) {
-  const { t } = useTranslation();
-  if (totalCount <= perPage) return null;
-  return <div className="flex items-center justify-end border-t border-kumo-hairline px-4 py-2.5">
-    <Pagination page={page} setPage={onPage} perPage={perPage} totalCount={totalCount}
-      labels={{ previousPage: t('previous'), nextPage: t('next'), firstPage: t('cmp_firstPage'), lastPage: t('cmp_lastPage'), pageNumber: t('cmp_pageNumber') }}>
-      <Pagination.Info>{({ pageShowingRange }) => <span className="tabular text-xs text-kumo-subtle">
-        {t('cmp_showingRange', { range: pageShowingRange, total: totalCount })}</span>}</Pagination.Info>
-      <Pagination.Controls />
-    </Pagination>
-  </div>;
 }
 
 // =======================================================================================

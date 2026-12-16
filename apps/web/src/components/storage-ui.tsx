@@ -1,11 +1,10 @@
 /**
  * Widgets shared by the KV, D1 and R2 consoles (storage feature).
  */
-import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Field } from '@cloudflare/kumo/components/field';
 import { Input } from '@cloudflare/kumo/components/input';
-import { ArrowsClockwiseIcon, CaretRightIcon, DatabaseIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, DatabaseIcon } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasCapability } from '../lib/api';
@@ -58,21 +57,6 @@ export function Num({ value }: { value: number | null | undefined }) {
   const { i18n } = useTranslation();
   if (value == null) return <span className="text-kumo-subtle">—</span>;
   return <span className="tabular-nums">{new Intl.NumberFormat(i18n.resolvedLanguage).format(value)}</span>;
-}
-
-/** "Load more" footer for cursor-paginated lists; keeps its height while loading. */
-export function LoadMore({ hasMore, loading, onLoad, summary }: {
-  hasMore: boolean;
-  loading: boolean;
-  onLoad: () => void;
-  summary?: ReactNode;
-}) {
-  const { t } = useTranslation();
-  if (!hasMore && !summary) return null;
-  return <div className="flex min-h-12 items-center justify-between gap-3 border-t border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle">
-    <span className="tabular-nums">{summary}</span>
-    {hasMore && <Button size="sm" icon={ArrowsClockwiseIcon} loading={loading} onClick={onLoad}>{t('loadMore')}</Button>}
-  </div>;
 }
 
 /** Starts a browser download of a same-origin URL (server answers with Content-Disposition: attachment). */

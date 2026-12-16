@@ -68,7 +68,6 @@ export const enV4 = {
   au_total_one: "{{count}} entry",
   au_total_other: "{{count}} entries",
   au_actionFilter: "Filter by action, e.g. dns. or zone.delete",
-  au_pageOf: "Page {{page}} of {{total}}",
   au_empty: "Nothing has been recorded yet.",
   cr_edit: "Rename or rotate secret",
   cr_editTitle: "Edit credential",

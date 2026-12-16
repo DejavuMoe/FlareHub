@@ -207,7 +207,7 @@ export function D1TablesTab({ accountId, databaseId, selected, onSelect, onQuery
       action={<Button icon={CodeIcon} onClick={() => onQuery('CREATE TABLE example (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL\n);')}>{t('sto_d1OpenConsole')}</Button>} /></div>;
   }
   return <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-    <div className="panel overflow-hidden">
+    <div className="panel overflow-clip">
       <div className="border-b border-kumo-hairline p-2.5">
         <SearchField className="w-full" value={filter} onChange={setFilter} placeholder={t('sto_d1SearchTables')} />
       </div>

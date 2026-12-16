@@ -23,6 +23,7 @@ import {
 import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
 import { DataTable, tableColumns } from '../components/data-table';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 
 type EgressAddresses = { ipv4: string | null; ipv6: string | null };
 const egressQuery = {
@@ -210,7 +211,8 @@ function EditCredentialDialog({ credential, onClose }: { credential: Credential;
 }
 
 export function CredentialsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [sort, toggleSort] = useUrlSort();
   const list = useQuery({ ...credentialsQuery, refetchInterval: 30_000 });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Credential>();
@@ -245,7 +247,13 @@ export function CredentialsPage() {
       ]);
     },
   });
-  const credentials = list.data?.credentials ?? [];
+  const credentials = sortRows(list.data?.credentials ?? [], sort, {
+    name: (credential) => credential.name,
+    assets: (credential) => credential.zoneCount ?? null,
+    status: (credential) => credential.status,
+    verified: (credential) => credential.lastVerifiedAt,
+    rate: (credential) => (credential.rateLimit ? credential.rateLimit.used / Math.max(1, credential.rateLimit.limit) : null),
+  }, i18n.resolvedLanguage);
   const busyId = update.isPending ? update.variables?.id : undefined;
 
   return <>
@@ -256,11 +264,13 @@ export function CredentialsPage() {
     />
     <Egress />
     {incompleteSync && <Banner variant="alert" description={t('initialSyncFailed')} />}
-    <section className="panel overflow-hidden">
+    <section className="panel overflow-clip">
       {list.isPending ? <SkeletonRows rows={3} columns={5} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
         : !credentials.length ? <EmptyState primary icon={KeyIcon} title={t('cr_emptyTitle')} description={t('credentialEmpty')}
           action={<Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setAdding(true)}>{t('addCredential')}</Button>} />
-          : <DataTable label={t('credentials')} minWidth="64rem" columns={tableColumns([t('name'), t('cr_assets'), t('status'), t('lastVerified'), t('rateLimit'), <span className="sr-only">{t('actions')}</span>], ['', '11rem', '7rem', '11rem', '11rem', '8rem'])}>
+          : <DataTable label={t('credentials')} minWidth="64rem" sort={sort} onSort={toggleSort}
+            columns={tableColumns([t('name'), t('cr_assets'), t('status'), t('lastVerified'), t('rateLimit'), <span className="sr-only">{t('actions')}</span>],
+              ['', '11rem', '7rem', '11rem', '11rem', '8rem'], ['name', 'assets', 'status', 'verified', 'rate'])}>
             {credentials.map((credential) => {
               const rate = credential.rateLimit;
               return <Table.Row key={credential.id}>
