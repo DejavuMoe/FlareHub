@@ -5,7 +5,7 @@ import type { AuthPrincipal } from '../auth/rbac';
 import { hasCapability } from '../auth/rbac';
 import { resolveScopeFilter } from '../auth/scope';
 import { CF_API_BASE, CloudflareApiError, assertCloudflareApiUrl, cfFetch, type CfAuth } from '../cloudflare/client';
-import { sanitizeUpstreamMessage } from '../cloudflare/redact';
+import { sanitizeUpstreamMessage, withholdPrivateKeys } from '../cloudflare/redact';
 import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
 import { ApiError } from '../lib/errors';
 import { buildFtsQuery } from '../routes/assets';
@@ -515,7 +515,7 @@ export async function executePlan(
     return {
       ok: true as const,
       status: 200,
-      result: res.result,
+      result: withholdPrivateKeys(res.result),
       resultInfo: res.result_info ?? null,
       messages: res.messages,
       snapshotId: snapshot.snapshotId,
