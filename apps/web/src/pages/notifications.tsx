@@ -11,7 +11,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
-import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Modal, Select, formText } from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, FormActions, Modal, Select, formText } from '../components/ui';
 import { CopyButton, Panel, Segmented } from '../components/workbench-ui';
 import {
   APPROVAL_EVENT, ApiError, CHANNEL_TYPES, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
@@ -20,6 +20,7 @@ import {
 import { optimistic } from '../lib/optimistic';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const channelsKey = ['notifications', 'channels'] as const;
 const EVENT_LABELS: Record<NotificationEvent, string> = {
@@ -215,8 +216,7 @@ function Channels() {
     actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addChannel')}</Button>}>
     {channels.isPending ? <SkeletonRows rows={3} columns={5} /> : channels.isError ? <PanelError error={channels.error} retry={() => void channels.refetch()} />
       : !list.length ? <EmptyState icon={ChatsCircleIcon} title={t('channelsEmpty')} description={t('ux_channelsEmptyHint')} />
-      : <DataTable title={t('notificationChannels')} minWidth="60rem" columns={['w-[20%]', 'w-28', 'w-[22%]', '', 'w-20', 'w-36']}
-        headers={[t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), <span className="sr-only">{t('actions')}</span>]}>
+      : <DataTable label={t('notificationChannels')} minWidth="60rem" columns={tableColumns([t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), <span className="sr-only">{t('actions')}</span>], ['20%', '7rem', '22%', '', '5rem', '9rem'])}>
         {list.map((channel) => {
           const callback = channel.type === 'telegram' || channel.type === 'feishu' ? `${origin}/api/webhooks/${channel.type}/${channel.id}` : '';
           return <Table.Row key={channel.id}>
@@ -281,8 +281,7 @@ function Bindings() {
     actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => { create.reset(); setAdding(true); }}>{t('addBinding')}</Button>}>
     {bindings.isPending ? <SkeletonRows rows={3} columns={5} /> : bindings.isError ? <PanelError error={bindings.error} retry={() => void bindings.refetch()} />
       : !list.length ? <EmptyState icon={UserCircleIcon} title={t('bindingsEmpty')} />
-      : <DataTable title={t('imBindings')} minWidth="52rem" columns={['w-28', 'w-[20%]', 'w-[18%]', '', 'w-40', 'w-14']}
-        headers={[t('platform'), t('externalUserId'), t('label'), t('flarehubUser'), t('created'), <span className="sr-only">{t('actions')}</span>]}>
+      : <DataTable label={t('imBindings')} minWidth="52rem" columns={tableColumns([t('platform'), t('externalUserId'), t('label'), t('flarehubUser'), t('created'), <span className="sr-only">{t('actions')}</span>], ['7rem', '20%', '18%', '', '10rem', '3.5rem'])}>
         {list.map((binding) => <Table.Row key={binding.id}>
           <Table.Cell><Badge variant="outline">{t('ch_' + binding.platform)}</Badge></Table.Cell>
           <Table.Cell><code className="block truncate text-xs" title={binding.externalUserId}>{binding.externalUserId}</code></Table.Cell>

@@ -10,7 +10,7 @@ import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ClampedCode, EmptyState, PageHeader, PanelError, SkeletonRows, Stat } from '../components/layout';
-import { DataTable, DateValue, ErrorNotice } from '../components/ui';
+import { DateValue, ErrorNotice } from '../components/ui';
 import { JobStatusBadge, Panel, Segmented } from '../components/workbench-ui';
 import {
   accountsQuery, dnsApi, hasCapability, queryClient, snapshotsApi, type BulkReplaceExecution, type BulkReplacePreview, type DnsIndexCoverage,
@@ -22,6 +22,7 @@ import { describeError } from '../lib/optimistic';
 import { notify } from '../lib/toast';
 import { notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const route = getRouteApi('/_app/dns/reverse-search');
 const SEARCH_TYPES = ['A', 'AAAA', 'CNAME', 'TXT', 'MX', 'NS', 'SRV', 'CAA'];
@@ -214,16 +215,11 @@ export function DnsReverseSearchPage() {
                 <SwapIcon size={15} aria-hidden />{t('ux_replaceHint')}
               </span>}
             </div>
-            <DataTable
-              title={t('searchResults')}
-              minWidth="60rem"
-              columns={['w-11', 'w-[14%]', 'w-[16%]', 'w-24', 'w-[22%]', '', 'w-20']}
-              headers={[
+            <DataTable label={t('searchResults')} minWidth="60rem" columns={tableColumns([
                 <Checkbox key="all" aria-label={t('selectAll')} checked={allSelected} indeterminate={selected.size > 0 && !allSelected}
                   onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => key(row.cfZoneId, row.record.id))) : new Set())} />,
                 t('account'), t('zone'), t('recordType'), t('recordName'), t('recordContent'), t('proxied'),
-              ]}
-            >
+              ], ['2.75rem', '14%', '16%', '6rem', '22%', '', '5rem'])}>
               {rows.map((row) => {
                 const id = key(row.cfZoneId, row.record.id);
                 return <Table.Row key={id} data-selected={selected.has(id) || undefined}>
@@ -279,8 +275,7 @@ export function DnsReverseSearchPage() {
         <span className="text-kumo-danger">{t('st_failed')}: <strong>{result.report.failed}</strong></span>
         <span className="text-kumo-subtle">{t('jobId')}: <code className="text-xs">{result.jobId}</code></span>
       </div>
-      <DataTable title={t('bulkResult')} minWidth="56rem" columns={['w-[16%]', 'w-28', '', '', 'w-36', 'w-32']}
-        headers={[t('zone'), t('recordId'), t('before'), t('after'), t('status'), t('rollbackSnapshot')]}>
+      <DataTable label={t('bulkResult')} minWidth="56rem" columns={tableColumns([t('zone'), t('recordId'), t('before'), t('after'), t('status'), t('rollbackSnapshot')], ['16%', '7rem', '', '', '9rem', '8rem'])}>
         {result.items.map((item) => <Table.Row key={item.cfZoneId + item.recordId}>
           <Table.Cell><Link to="/zones/$zoneId" params={{ zoneId: item.cfZoneId }} search={{ tab: 'snapshots' }} className="text-kumo-link">{item.zoneName}</Link></Table.Cell>
           <Table.Cell><code className="text-xs">{item.recordId.slice(0, 12)}</code></Table.Cell>

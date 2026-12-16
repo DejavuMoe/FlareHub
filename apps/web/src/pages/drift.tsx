@@ -16,7 +16,7 @@ import { Fragment, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ToneBadge } from '../components/platform-ui';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows, Stat } from '../components/layout';
-import { Confirm, DataTable, DateValue, ErrorNotice, FormActions, Loading, Modal, Select, formText } from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, FormActions, Loading, Modal, Select, formText } from '../components/ui';
 import { Panel, formatValue } from '../components/workbench-ui';
 import {
   blueprintsApi, driftApi, findZoneByCfId, hasCapability, queryClient, zonesQuery,
@@ -25,6 +25,7 @@ import {
 import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const monitorsKey = ['drift', 'monitors'] as const;
 const runsKey = (id: string) => ['drift', 'monitors', id, 'runs'] as const;
@@ -237,9 +238,7 @@ export function DriftPage() {
       {monitors.isPending ? <SkeletonRows rows={4} columns={6} /> : monitors.isError ? <PanelError error={monitors.error} retry={() => void monitors.refetch()} />
         : !list.length ? <EmptyState primary icon={PulseIcon} title={t('noDriftMonitors')} description={t('dr_emptyHint')}
           action={canWrite ? <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button> : undefined} />
-        : <DataTable title={t('driftMonitors')} minWidth="64rem"
-          columns={['w-11', '', 'w-[18%]', 'w-28', 'w-36', 'w-40', 'w-20', 'w-40']}
-          headers={[<span className="sr-only">{t('runHistory')}</span>, t('name'), t('zone'), t('interval'), t('status'), t('lastChecked'), t('enabled'), <span className="sr-only">{t('actions')}</span>]}>
+        : <DataTable label={t('driftMonitors')} minWidth="64rem" columns={tableColumns([<span className="sr-only">{t('runHistory')}</span>, t('name'), t('zone'), t('interval'), t('status'), t('lastChecked'), t('enabled'), <span className="sr-only">{t('actions')}</span>], ['2.75rem', '', '18%', '7rem', '9rem', '10rem', '5rem', '10rem'])}>
           {list.map((monitor) => {
             const open = expanded.has(monitor.id);
             return <Fragment key={monitor.id}>

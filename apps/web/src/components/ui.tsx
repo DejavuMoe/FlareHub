@@ -4,11 +4,9 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Dialog } from '@cloudflare/kumo/components/dialog';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Select as KumoSelect } from '@cloudflare/kumo/components/select';
-import { Table } from '@cloudflare/kumo/components/table';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../lib/api';
-import { useDensity } from '../lib/preferences';
 
 /** Page title block. Same markup as `PageHeader` in components/layout (kept here for existing pages). */
 export function PageHeading({ title, description, actions, meta }: {
@@ -74,42 +72,6 @@ export function Loading({ className = 'min-h-32' }: { className?: string }) {
   return <div role="status" aria-label={t('loading')} className={'grid content-start gap-3 p-4 ' + className}>
     {[68, 92, 54].map((width, index) => <span key={index} className="fh-skeleton h-3.5" style={{ width: `${width}%` }} />)}
   </div>;
-}
-
-/**
- * Table with the app's table styling. Pass `columns` (one width class per column, `''` = flexible) for a fixed
- * column plan: cells then never grow with their content, long values truncate instead of blowing up rows.
- */
-export function DataTable({ title, headers, children, empty, columns, minWidth = '48rem' }: {
-  title: string;
-  headers: ReactNode[];
-  children?: ReactNode;
-  empty?: string;
-  columns?: string[];
-  minWidth?: string;
-}) {
-  const { density } = useDensity();
-  return (
-    <div className="overflow-x-auto">
-      <Table className={'data-table text-sm' + (columns ? ' table-fixed' : '')} aria-label={title}
-        style={columns ? { minWidth } : undefined}>
-        {columns && <colgroup>{columns.map((width, index) => <col key={index} className={width || undefined} />)}</colgroup>}
-        <Table.Header variant={density === 'compact' ? 'compact' : 'default'}>
-          <Table.Row>
-            {headers.map((header, index) => <Table.Head key={index}>{header}</Table.Head>)}
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {children}
-          {empty && <Table.Row>
-            <Table.Cell colSpan={headers.length} className="py-10 text-center text-kumo-subtle">
-              {empty}
-            </Table.Cell>
-          </Table.Row>}
-        </Table.Body>
-      </Table>
-    </div>
-  );
 }
 
 const statusLabels: Record<string, [string, 'success' | 'warning' | 'error' | 'neutral']> = {

@@ -10,12 +10,11 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
-import {
-  Confirm, DataTable, DateValue, ErrorNotice, FormActions, Modal, TotpInput, formText,
-} from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, FormActions, Modal, TotpInput, formText } from '../components/ui';
 import { ApiError, api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const passkeysKey = ['auth', 'passkeys'];
 
@@ -182,8 +181,7 @@ export function SecurityPage() {
       <div className="border-t border-kumo-hairline">
         {passkeys.isPending ? <SkeletonRows rows={2} columns={3} /> : passkeys.isError ? <PanelError error={passkeys.error} retry={() => void passkeys.refetch()} />
           : !list.length ? <EmptyState icon={FingerprintIcon} title={t('emptyPasskeys')} compact />
-            : <DataTable title={t('passkeys')} minWidth="32rem" columns={['', 'w-48', 'w-14']}
-              headers={[t('name'), t('created'), <span className="sr-only">{t('actions')}</span>]}>
+            : <DataTable label={t('passkeys')} minWidth="32rem" columns={tableColumns([t('name'), t('created'), <span className="sr-only">{t('actions')}</span>], ['', '12rem', '3.5rem'])}>
               {list.map((passkey) => <Table.Row key={passkey.id}>
                 <Table.Cell><span className="block truncate font-medium">{passkey.name}</span></Table.Cell>
                 <Table.Cell className="text-kumo-subtle"><DateValue value={passkey.createdAt} /></Table.Cell>

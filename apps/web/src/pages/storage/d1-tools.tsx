@@ -16,9 +16,7 @@ import {
   DetailList, EmptyState, ListItem, Panel, PanelError, SearchField, Section, SkeletonBlock, SkeletonRows, Toolbar, TypedConfirm,
 } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
-import {
-  CodeField, FixedTable, ResultGrid, Truncate, fromLocalInput, toLocalInput, useCanWriteStorage,
-} from '../../components/storage-ui';
+import { CodeField, ResultGrid, Truncate, fromLocalInput, toLocalInput, useCanWriteStorage } from '../../components/storage-ui';
 import { Confirm, ErrorNotice, Select } from '../../components/ui';
 import { CopyButton, JsonView, Segmented } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
@@ -26,6 +24,8 @@ import {
   D1_READ_ONLY_LEADS, storageApi, storageKeys, type D1Meta, type D1Statement, type D1Table,
 } from '../../lib/api-storage';
 import { notify } from '../../lib/toast';
+import { Table } from '@cloudflare/kumo/components/table';
+import { DataTable } from '../../components/data-table';
 
 export function quoteIdent(name: string) {
   return '"' + name.replace(/"/g, '""') + '"';
@@ -124,47 +124,47 @@ function TableSchema({ accountId, databaseId, table }: { accountId: string; data
   return <div className="grid gap-6 p-4">
     <Section title={t('sto_d1Columns')}>
       <div className="overflow-hidden rounded-lg border border-kumo-hairline">
-        <FixedTable label={t('sto_d1Columns')} minWidth="36rem" columns={[
+        <DataTable label={t('sto_d1Columns')} minWidth="36rem" columns={[
           { header: t('name') }, { header: t('sto_type'), width: '22%' }, { header: t('sto_d1PrimaryKey'), width: '7rem' },
           { header: t('sto_d1NotNull'), width: '7rem' }, { header: t('sto_d1Default'), width: '22%' },
         ]}>
-          {data.columns.map((column) => <tr key={column.name}>
-            <td><Truncate mono text={column.name} /></td>
-            <td><Truncate mono text={column.type || '—'} className="text-kumo-subtle" /></td>
-            <td>{column.primaryKey ? <Badge variant="info">PK{data.columns.filter((c) => c.primaryKey).length > 1 ? ` ${column.primaryKey}` : ''}</Badge> : null}</td>
-            <td>{column.notNull ? yes : null}</td>
-            <td>{column.defaultValue != null ? <Truncate mono text={column.defaultValue} /> : <span className="text-kumo-subtle">—</span>}</td>
-          </tr>)}
-        </FixedTable>
+          {data.columns.map((column) => <Table.Row key={column.name}>
+            <Table.Cell><Truncate mono text={column.name} /></Table.Cell>
+            <Table.Cell><Truncate mono text={column.type || '—'} className="text-kumo-subtle" /></Table.Cell>
+            <Table.Cell>{column.primaryKey ? <Badge variant="info">PK{data.columns.filter((c) => c.primaryKey).length > 1 ? ` ${column.primaryKey}` : ''}</Badge> : null}</Table.Cell>
+            <Table.Cell>{column.notNull ? yes : null}</Table.Cell>
+            <Table.Cell>{column.defaultValue != null ? <Truncate mono text={column.defaultValue} /> : <span className="text-kumo-subtle">—</span>}</Table.Cell>
+          </Table.Row>)}
+        </DataTable>
       </div>
     </Section>
     <Section title={t('sto_d1Indexes')}>
       {data.indexes.length ? <div className="overflow-hidden rounded-lg border border-kumo-hairline">
-        <FixedTable label={t('sto_d1Indexes')} minWidth="36rem" columns={[
+        <DataTable label={t('sto_d1Indexes')} minWidth="36rem" columns={[
           { header: t('name') }, { header: t('sto_d1Columns'), width: '30%' }, { header: t('sto_d1Unique'), width: '6.5rem' },
           { header: t('sto_d1Origin'), width: '9rem' },
         ]}>
-          {data.indexes.map((index) => <tr key={index.name}>
-            <td><Truncate mono text={index.name} /></td>
-            <td><Truncate mono text={index.columns.join(', ') || '—'} /></td>
-            <td>{index.unique ? yes : null}</td>
-            <td className="text-kumo-subtle">{t('sto_d1Origin_' + (index.origin ?? 'c'), { defaultValue: index.origin ?? '—' })}{index.partial ? ` · ${t('sto_d1Partial')}` : ''}</td>
-          </tr>)}
-        </FixedTable>
+          {data.indexes.map((index) => <Table.Row key={index.name}>
+            <Table.Cell><Truncate mono text={index.name} /></Table.Cell>
+            <Table.Cell><Truncate mono text={index.columns.join(', ') || '—'} /></Table.Cell>
+            <Table.Cell>{index.unique ? yes : null}</Table.Cell>
+            <Table.Cell className="text-kumo-subtle">{t('sto_d1Origin_' + (index.origin ?? 'c'), { defaultValue: index.origin ?? '—' })}{index.partial ? ` · ${t('sto_d1Partial')}` : ''}</Table.Cell>
+          </Table.Row>)}
+        </DataTable>
       </div> : <p className="text-sm text-kumo-subtle">{t('sto_d1NoIndexes')}</p>}
     </Section>
     {data.foreignKeys.length > 0 && <Section title={t('sto_d1ForeignKeys')}>
       <div className="overflow-hidden rounded-lg border border-kumo-hairline">
-        <FixedTable label={t('sto_d1ForeignKeys')} minWidth="36rem" columns={[
+        <DataTable label={t('sto_d1ForeignKeys')} minWidth="36rem" columns={[
           { header: t('sto_d1FkColumn') }, { header: t('sto_d1FkReferences') }, { header: t('sto_d1FkOnUpdate'), width: '8rem' }, { header: t('sto_d1FkOnDelete'), width: '8rem' },
         ]}>
-          {data.foreignKeys.map((fk, index) => <tr key={index}>
-            <td><Truncate mono text={fk.from} /></td>
-            <td><Truncate mono text={`${fk.table}(${fk.to ?? 'rowid'})`} /></td>
-            <td className="text-xs">{fk.onUpdate ?? '—'}</td>
-            <td className="text-xs">{fk.onDelete ?? '—'}</td>
-          </tr>)}
-        </FixedTable>
+          {data.foreignKeys.map((fk, index) => <Table.Row key={index}>
+            <Table.Cell><Truncate mono text={fk.from} /></Table.Cell>
+            <Table.Cell><Truncate mono text={`${fk.table}(${fk.to ?? 'rowid'})`} /></Table.Cell>
+            <Table.Cell className="text-xs">{fk.onUpdate ?? '—'}</Table.Cell>
+            <Table.Cell className="text-xs">{fk.onDelete ?? '—'}</Table.Cell>
+          </Table.Row>)}
+        </DataTable>
       </div>
     </Section>}
     {data.sql && <Section title={t('sto_d1CreateStatement')} actions={<CopyButton text={data.sql} size="xs" />}>

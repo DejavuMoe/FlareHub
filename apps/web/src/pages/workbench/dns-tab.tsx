@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent }
 import { useTranslation } from 'react-i18next';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import { ClampedCode, EmptyState, PanelError, SearchField, SkeletonRows, Toolbar } from '../../components/layout';
-import { DataTable, DateValue, Select } from '../../components/ui';
+import { DateValue, Select } from '../../components/ui';
 import { Panel, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, dnsApi, hasCapability, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput,
@@ -27,6 +27,7 @@ import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
 import { ImportDialog } from './dns-import';
+import { DataTable, tableColumns } from '../../components/data-table';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
@@ -383,12 +384,7 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
       <SuccessNote>{notice}</SuccessNote>
       {writeError && <PanelError error={writeError} />}
       {list.isPending ? <SkeletonRows rows={8} columns={6} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
-        : (filtered.length > 0 || editing === 'new') && <DataTable
-        title={t('dnsRecords')}
-        headers={headers}
-        minWidth="60rem"
-        columns={[...(canWrite ? ['w-11'] : []), 'w-24', 'w-[24%]', '', 'w-24', 'w-24', 'w-[13%]', ...(canWrite ? ['w-24'] : [])]}
-      >
+        : (filtered.length > 0 || editing === 'new') && <DataTable label={t('dnsRecords')} minWidth="60rem" columns={tableColumns(headers, [...(canWrite ? ['2.75rem'] : []), '6rem', '24%', '', '6rem', '6rem', '13%', ...(canWrite ? ['6rem'] : [])])}>
         {editing === 'new' && <EditRow isNew draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
           onSave={() => save.mutate()} onCancel={() => setEditing(null)} />}
         {filtered.map((record) => editing === record.id

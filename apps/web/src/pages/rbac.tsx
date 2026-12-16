@@ -15,15 +15,14 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SearchField, SkeletonRows, Toolbar } from '../components/layout';
-import {
-  Confirm, DataTable, ErrorNotice, FormActions, Modal, Select, StatusBadge, formText,
-} from '../components/ui';
+import { Confirm, ErrorNotice, FormActions, Modal, Select, StatusBadge, formText } from '../components/ui';
 import {
   accountsQuery, api, ApiError, authQuery, endpoint, queryClient, zonesQuery, type Binding, type Role, type User,
 } from '../lib/api';
 import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
+import { DataTable, tableColumns } from '../components/data-table';
 
 const roleKeys: Record<string, string> = {
   [BUILTIN_ROLE_IDS.OWNER]: 'owner',
@@ -272,8 +271,7 @@ export function RbacPage() {
       {roles.isError && <PanelError error={roles.error} retry={() => void roles.refetch()} />}
       {users.isPending ? <SkeletonRows rows={4} columns={4} /> : users.isError ? <PanelError error={users.error} retry={() => void users.refetch()} />
         : !userList.length ? <EmptyState icon={UsersIcon} title={t(needle ? 'noMatches' : 'emptyUsers')} />
-          : <DataTable title={t('users')} minWidth="52rem" columns={['w-[30%]', 'w-28', '', 'w-36']}
-            headers={[t('name'), t('status'), t('bindings'), <span className="sr-only">{t('actions')}</span>]}>
+          : <DataTable label={t('users')} minWidth="52rem" columns={tableColumns([t('name'), t('status'), t('bindings'), <span className="sr-only">{t('actions')}</span>], ['30%', '7rem', '', '9rem'])}>
             {userList.map((user) => <Table.Row key={user.id}>
               <Table.Cell>
                 <div className="flex min-w-0 items-center gap-2">
@@ -312,9 +310,7 @@ export function RbacPage() {
         <span className="text-sm text-kumo-subtle">{t('rb_rolesHint')}</span>
       </Toolbar>
       {roles.isPending ? <SkeletonRows rows={4} columns={3} /> : roles.isError ? <PanelError error={roles.error} retry={() => void roles.refetch()} />
-        : <DataTable title={t('roles')} minWidth="52rem" columns={['w-[30%]', '', 'w-24', 'w-14']}
-          headers={[t('role'), t('capabilities'), t('users'), <span className="sr-only">{t('actions')}</span>]}
-          empty={roles.data.roles.length ? undefined : t('emptyRoles')}>
+        : <DataTable label={t('roles')} minWidth="52rem" columns={tableColumns([t('role'), t('capabilities'), t('users'), <span className="sr-only">{t('actions')}</span>], ['30%', '', '6rem', '3.5rem'])} empty={roles.data.roles.length ? undefined : t('emptyRoles')}>
           {roles.data.roles.map((role) => <Table.Row key={role.id}>
             <Table.Cell>
               <div className="flex min-w-0 items-center gap-2 font-medium">

@@ -8,7 +8,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
+import { Confirm, DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
 import { Panel, Segmented } from '../../components/workbench-ui';
 import {
   ACCESS_RULE_MODES, ACCESS_RULE_TARGETS, accessRulesApi, hasCapability, queryClient,
@@ -18,6 +18,7 @@ import { rulesApi, type DryRunEvaluation, type ProbeResult, type RuleExplanation
 import { notify } from '../../lib/toast';
 import { explainAction, explainExpression, langOf, type Lang } from '../../lib/wirefilter';
 import { usePrincipal } from '../auth';
+import { DataTable, tableColumns } from '../../components/data-table';
 
 function useLang(): Lang {
   const { i18n } = useTranslation();
@@ -137,8 +138,7 @@ function DryRunForm({ zoneId, zoneName, phase }: { zoneId: string; zoneName: str
         <Badge variant={actionVariant(result.finalAction)}>{result.finalAction ? t('act_' + result.finalAction, { defaultValue: result.finalAction }) : t('noActionAllowed')}</Badge>
         {result.stoppedAtRuleId && <span className="text-xs text-kumo-subtle">{t('stoppedAtRule')} <code>{result.stoppedAtRuleId}</code></span>}
       </div>
-      <DataTable title={t('dryRunBreakdown')} headers={['#', t('ruleDescription'), t('evalResult'), t('ruleAction'), t('explanation')]}
-        empty={result.evaluations.length ? undefined : t('rulesEmpty')}>
+      <DataTable label={t('dryRunBreakdown')} layout="auto" columns={tableColumns(['#', t('ruleDescription'), t('evalResult'), t('ruleAction'), t('explanation')])} empty={result.evaluations.length ? undefined : t('rulesEmpty')}>
         {result.evaluations.map((evaluation, index) => {
           const stopped = !!result.stoppedAtRuleId && evaluation.ruleId === result.stoppedAtRuleId;
           // Mirrors the server: disabled rules, and every rule after the terminating one, are skipped.
@@ -342,9 +342,7 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
     </div>
     {rules.isPending ? <Loading /> : rules.isError ? <div className="p-3 sm:px-4">
       <ErrorNotice error={rules.error} retry={() => void rules.refetch()} />
-    </div> : <DataTable title={t('ipAccessRules')}
-      headers={[t('accessMode'), t('accessTarget'), t('value'), t('notes'), t('created'), '']}
-      empty={list.length ? undefined : t('accessRulesEmpty')}>
+    </div> : <DataTable label={t('ipAccessRules')} layout="auto" columns={tableColumns([t('accessMode'), t('accessTarget'), t('value'), t('notes'), t('created'), ''])} empty={list.length ? undefined : t('accessRulesEmpty')}>
       {list.map((rule) => <Table.Row key={rule.id}>
         <Table.Cell><Badge variant={modeVariant(rule.mode)}>{t('mode_' + rule.mode, { defaultValue: rule.mode })}</Badge></Table.Cell>
         <Table.Cell className="text-kumo-subtle">{t('target_' + rule.configuration.target, { defaultValue: rule.configuration.target })}</Table.Cell>

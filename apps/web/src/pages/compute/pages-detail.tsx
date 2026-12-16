@@ -12,7 +12,7 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DetailHeader, FixedTable, PageFooter, sourceLabel, Trunc, useCanWriteCompute } from '../../components/compute-ui';
+import { DetailHeader, PageFooter, sourceLabel, Trunc, useCanWriteCompute } from '../../components/compute-ui';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows, Toolbar, TypedConfirm } from '../../components/layout';
 import { IsoDate, ToneBadge } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, FormActions, Modal } from '../../components/ui';
@@ -24,6 +24,7 @@ import {
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
 import { PagesSettingsTab } from './pages-settings';
+import { DataTable } from '../../components/data-table';
 
 export type PagesView = 'deployments' | 'domains' | 'settings';
 
@@ -172,7 +173,7 @@ function DeploymentsTab({ accountId, project }: { accountId: string; project: Pa
     </Toolbar>
     {deployments.isPending ? <SkeletonRows rows={6} columns={5} />
       : deployments.isError ? <PanelError error={deployments.error} retry={() => void deployments.refetch()} />
-        : <FixedTable label={t('cmp_tabDeployments')} columns={columns} minWidth="58rem"
+        : <DataTable label={t('cmp_tabDeployments')} columns={columns} minWidth="58rem"
           empty={list.length ? undefined : <span className="grid gap-1">{t('cmp_noDeployments')}
             {!project.source?.type && <span className="text-xs">{t('cmp_directUploadHelp')}</span>}</span>}>
           {list.map((d) => {
@@ -211,7 +212,7 @@ function DeploymentsTab({ accountId, project }: { accountId: string; project: Pa
               </Table.Cell>
             </Table.Row>;
           })}
-        </FixedTable>}
+        </DataTable>}
     {deployments.isSuccess && <PageFooter page={page} perPage={PAGES_DEPLOYMENTS_PAGE_SIZE} totalCount={total} onPage={setPage} />}
     {logFor && <BuildLogDialog accountId={accountId} project={project.name} deployment={logFor} onClose={() => setLogFor(null)} />}
     {deleting && <DeleteDeploymentDialog accountId={accountId} project={project.name} deployment={deleting} onClose={() => setDeleting(null)} />}
@@ -314,7 +315,7 @@ function DomainsTab({ accountId, project }: { accountId: string; project: PagesP
     actions={canWrite && <Button size="sm" icon={PlusIcon} onClick={() => setAdding(true)}>{t('cmp_addCustomDomain')}</Button>}>
     {domains.isPending ? <SkeletonRows rows={3} columns={4} />
       : domains.isError ? <PanelError error={domains.error} retry={() => void domains.refetch()} />
-        : <FixedTable label={t('cmp_customDomains')} minWidth="48rem" columns={[
+        : <DataTable label={t('cmp_customDomains')} minWidth="48rem" columns={[
           { header: t('cmp_domain') },
           { header: t('status'), width: '9rem' },
           { header: t('cmp_validation'), width: '12rem' },
@@ -340,7 +341,7 @@ function DomainsTab({ accountId, project }: { accountId: string; project: PagesP
               ]} />
             </Table.Cell>
           </Table.Row>)}
-        </FixedTable>}
+        </DataTable>}
     {domains.isSuccess && <PageFooter page={page} perPage={PAGES_DOMAINS_PAGE_SIZE} totalCount={total} onPage={setPage} />}
     {adding && <AddPagesDomainDialog accountId={accountId} project={project} onClose={() => setAdding(false)} />}
     {instructions && <DomainInstructionsDialog project={project} domain={instructions} onClose={() => setInstructions(null)} />}

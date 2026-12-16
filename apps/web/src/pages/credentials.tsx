@@ -15,16 +15,14 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
 import { QuotaBar } from '../components/rules-ui';
-import {
-  Confirm, DataTable, DateValue, ErrorNotice, FormActions,
-  Modal, StatusBadge, formText,
-} from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, FormActions, Modal, StatusBadge, formText } from '../components/ui';
 import { CopyButton, Segmented } from '../components/workbench-ui';
 import {
   api, ApiError, credentialsQuery, endpoint, queryClient, refreshAssets, type Credential,
 } from '../lib/api';
 import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
+import { DataTable, tableColumns } from '../components/data-table';
 
 type EgressAddresses = { ipv4: string | null; ipv6: string | null };
 const egressQuery = {
@@ -262,12 +260,7 @@ export function CredentialsPage() {
       {list.isPending ? <SkeletonRows rows={3} columns={5} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
         : !credentials.length ? <EmptyState primary icon={KeyIcon} title={t('cr_emptyTitle')} description={t('credentialEmpty')}
           action={<Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setAdding(true)}>{t('addCredential')}</Button>} />
-          : <DataTable
-            title={t('credentials')}
-            minWidth="64rem"
-            columns={['', 'w-44', 'w-28', 'w-44', 'w-44', 'w-32']}
-            headers={[t('name'), t('cr_assets'), t('status'), t('lastVerified'), t('rateLimit'), <span className="sr-only">{t('actions')}</span>]}
-          >
+          : <DataTable label={t('credentials')} minWidth="64rem" columns={tableColumns([t('name'), t('cr_assets'), t('status'), t('lastVerified'), t('rateLimit'), <span className="sr-only">{t('actions')}</span>], ['', '11rem', '7rem', '11rem', '11rem', '8rem'])}>
             {credentials.map((credential) => {
               const rate = credential.rateLimit;
               return <Table.Row key={credential.id}>
