@@ -440,6 +440,64 @@ function deleteRecord(zone: DemoZone, id: string): FakeDnsRecord {
   return current;
 }
 
+// --- Record scan ----------------------------------------------------------------------------
+
+interface ScannedEntry {
+  record: FakeDnsRecord;
+  /** When the background scan "finds" it (epoch ms). */
+  visibleAt: number;
+}
+
+const SCAN_STEP_MS = 1500;
+const scanStore = new Map<string, ScannedEntry[]>();
+
+/** Common names a scan finds for a zone: some already in the zone, one clashing with it, the rest new. */
+function scanCandidates(zone: DemoZone): FakeDnsRecord[] {
+  const apex = dnsRecordsOf(zone).find((r) => r.type === 'A' && r.name === zone.name)?.content ?? '198.51.100.20';
+  const seeds: Seed[] = [
+    ['A', '@', apex],
+    ['CNAME', 'www', 'sites.hosting.example'],
+    ['A', 'ftp', apex],
+    ['A', 'cpanel', apex],
+    ['CNAME', 'autodiscover', 'autodiscover.mailhost.example'],
+    ['MX', '@', 'mx1.mailhost.example', { priority: 10 }],
+    ['MX', '@', 'mx2.mailhost.example', { priority: 20 }],
+    ['TXT', '@', txt('v=spf1 include:_spf.mailhost.example ~all')],
+    ['TXT', '_dmarc', txt('v=DMARC1; p=none')],
+  ];
+  return seeds.map(([type, name, content, options = {}]) => ({
+    ...buildRecord(zone, { type, name, content, ttl: 3600, priority: options.priority }),
+    meta: { auto_added: true, managed_by_apps: false, managed_by_argo_tunnel: false },
+  }));
+}
+
+/** Scan results of a zone; the newly added `northwind-launch.example` starts with some waiting for review. */
+function scanOf(zone: DemoZone): ScannedEntry[] {
+  let entries = scanStore.get(zone.id);
+  if (!entries) {
+    // Apex A (already in the zone), www CNAME (clashes with the zone's), ftp and autodiscover (new).
+    const candidates = zone.name === 'northwind-launch.example' ? scanCandidates(zone) : [];
+    entries = [0, 1, 2, 4].flatMap((i) => (candidates[i] ? [{ record: candidates[i], visibleAt: 0 }] : []));
+    scanStore.set(zone.id, entries);
+  }
+  return entries;
+}
+
+function visibleScan(zone: DemoZone): ScannedEntry[] {
+  const now = Date.now();
+  return scanOf(zone).filter((p) => p.visibleAt <= now);
+}
+
+function dropScanned(zone: DemoZone, entry: ScannedEntry): void {
+  const entries = scanOf(zone);
+  const index = entries.indexOf(entry);
+  if (index >= 0) entries.splice(index, 1);
+}
+
+function sameRecord(a: FakeDnsRecord, b: FakeDnsRecord): boolean {
+  return a.type === b.type && a.name === b.name && a.content === b.content;
+}
+
 function matchesFilters(record: FakeDnsRecord, query: URLSearchParams): boolean {
   const lower = (v: string | null) => v?.toLowerCase() ?? null;
   const type = query.get('type');
@@ -479,7 +537,10 @@ function bindExport(zone: DemoZone): string {
 }
 
 export function registerDnsRoutes(): void {
-  onZoneDeleted((zone) => store.delete(zone.id));
+  onZoneDeleted((zone) => {
+    store.delete(zone.id);
+    scanStore.delete(zone.id);
+  });
 
   route('GET', '/zones/:zoneId/dns_records', (req) => {
     const order = req.query.get('order') ?? 'name';
@@ -521,8 +582,52 @@ export function registerDnsRoutes(): void {
   route('PATCH', '/zones/:zoneId/dns_records/:recordId', (req) => apiRecord(req.zone, replaceRecord(req.zone, req.params.recordId ?? '', req.body, true)));
   route('DELETE', '/zones/:zoneId/dns_records/:recordId', (req) => ({ id: deleteRecord(req.zone, req.params.recordId ?? '').id }));
 
-  // Quick scan after adding a zone: nothing to import for a made-up domain.
+  // Deprecated synchronous quick scan: nothing to import for a made-up domain.
   route('POST', '/zones/:zoneId/dns_records/scan', () => ok({ recs_added: 0, total_records_parsed: 0 }));
+
+  // --- Record scan --------------------------------------------------------------------------
+  route('POST', '/zones/:zoneId/dns_records/scan/trigger', (req) => {
+    const pending = scanOf(req.zone);
+    const started = Date.now();
+    let fresh = 0;
+    for (const record of scanCandidates(req.zone)) {
+      if (pending.some((p) => sameRecord(p.record, record))) continue;
+      // The scan runs in the background: a few records at once, the rest over the next seconds.
+      pending.push({ record, visibleAt: started + Math.max(0, fresh - 2) * SCAN_STEP_MS });
+      fresh += 1;
+    }
+    return ok(null);
+  });
+  route('GET', '/zones/:zoneId/dns_records/scan/review', (req) =>
+    ok(visibleScan(req.zone).map((p) => apiRecord(req.zone, p.record))));
+  route('POST', '/zones/:zoneId/dns_records/scan/review', (req) => {
+    const zone = req.zone;
+    const body = (req.body ?? {}) as { accepts?: unknown[]; rejects?: Array<{ id?: unknown }> };
+    const visible = visibleScan(zone);
+    // All or nothing, like the batch endpoint.
+    const backup = { records: clone(dnsRecordsOf(zone)), scan: clone(scanOf(zone)) };
+    try {
+      const rejects = (body.rejects ?? []).map((item) => {
+        const id = String(item?.id ?? '');
+        const found = visible.find((p) => p.record.id === id);
+        if (!found) fail(404, 81044, 'Record does not exist.');
+        dropScanned(zone, found);
+        return id;
+      });
+      const accepts = (body.accepts ?? []).map((item) => {
+        const wanted = buildRecord(zone, item);
+        const found = visible.find((p) => sameRecord(p.record, wanted) && scanOf(zone).includes(p));
+        if (!found) fail(400, 1004, `${wanted.type} ${wanted.name} is not among the scanned records.`);
+        dropScanned(zone, found);
+        return apiRecord(zone, createRecord(zone, item));
+      });
+      return { accepts, rejects };
+    } catch (err) {
+      store.set(zone.id, backup.records);
+      scanStore.set(zone.id, backup.scan);
+      throw err;
+    }
+  });
 
   // --- DNSSEC -------------------------------------------------------------------------------
   route('GET', '/zones/:zoneId/dnssec', (req) => clone(dnssecOf(req.zone)));

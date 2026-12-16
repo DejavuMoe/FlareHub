@@ -31,11 +31,13 @@ function rowsOf(preview: DnsImportPreview): Row[] {
   ];
 }
 
-export function ImportDialog({ zoneId, canWrite, onClose, onApplied }: {
+export function ImportDialog({ zoneId, canWrite, onClose, onApplied, onScan }: {
   zoneId: string;
   canWrite: boolean;
   onClose: () => void;
   onApplied: (message: string) => void;
+  /** Switches to Cloudflare's record scan, for a zone without a zone file at hand. */
+  onScan?: () => void;
 }) {
   const { t } = useTranslation();
   const [format, setFormat] = useState<DnsFormat>('bind');
@@ -79,6 +81,10 @@ export function ImportDialog({ zoneId, canWrite, onClose, onApplied }: {
           {t('chooseFile')}
           <input type="file" className="sr-only" accept=".zone,.txt,.db,.json,text/plain,application/json" onChange={(e) => void loadFile(e)} />
         </label>
+        {onScan && <span className="ml-auto text-sm text-kumo-subtle">
+          {t('dscan_importHint')}{' '}
+          <button type="button" className="cursor-pointer text-kumo-link underline" onClick={onScan}>{t('dscan_importLink')}</button>
+        </span>}
       </div>
       <textarea className="code-input" aria-label={t('importContent')} spellCheck={false} value={content}
         placeholder={format === 'bind' ? '$ORIGIN example.com.\nwww 300 IN A 192.0.2.10' : '[{"type":"A","name":"www","content":"192.0.2.10","ttl":300}]'}

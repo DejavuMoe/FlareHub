@@ -262,6 +262,52 @@ export async function executeDnsChange(
 }
 
 /**
+ * Runs a write that creates DNS records through an endpoint other than the batch API (accepting
+ * scanned records), guarded like `executeDnsChange`: a `dns_records` snapshot in which every created
+ * record is null, so a rollback deletes them again, and an audit entry. `run` returns what it created.
+ * A failed call created nothing, so its snapshot is dropped.
+ */
+export async function executeDnsCreation<T extends { created: DnsRecord[] }>(
+  ctx: ZoneContext,
+  opts: ChangeOptions,
+  run: () => Promise<T>
+): Promise<{ snapshotId: string; auditId: string; result: T }> {
+  const auditId = randomUUID();
+  const started = Date.now();
+  const payload: SnapshotPayload = { ref: { type: 'dns_records', key: null }, state: {} };
+  const snapshotId = captureSnapshot(ctx.zone.cfZoneId, 'dns_records', opts.summary, payload, auditId, opts.actor.userId);
+  const entry = {
+    id: auditId,
+    actorUserId: opts.actor.userId,
+    actorMcpTokenId: opts.actor.mcpTokenId ?? null,
+    action: opts.action,
+    targetScope: `zone:${ctx.zone.cfZoneId}`,
+    ip: opts.actor.ip ?? null,
+  };
+  try {
+    const result = await run();
+    updateSnapshotState(snapshotId, { ...payload, state: Object.fromEntries(result.created.map((r) => [r.id, null])) });
+    await recordAudit({
+      ...entry,
+      summary: `${opts.summary} (${ctx.zone.name}; snapshot ${snapshotId})`,
+      status: 'ok',
+      durationMs: Date.now() - started,
+    });
+    return { snapshotId, auditId, result };
+  } catch (err) {
+    deleteSnapshot(snapshotId);
+    await recordAudit({
+      ...entry,
+      summary: `${opts.summary} failed (${ctx.zone.name}): ${sanitizeUpstreamMessage(err, [ctx.auth.secret])}`,
+      status: 'error',
+      cfStatusCode: errorStatus(err),
+      durationMs: Date.now() - started,
+    });
+    throw err;
+  }
+}
+
+/**
  * A failed (possibly partially applied) DNS change. Carries the kept pre-write snapshot and
  * per-record outcomes; maps to 429 for rate-limit exhaustion and 502 for upstream failures.
  */
