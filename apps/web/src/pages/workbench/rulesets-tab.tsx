@@ -20,6 +20,7 @@ import { notify } from '../../lib/toast';
 import { commitPending, deleteWithUndo } from '../../lib/undo';
 import { ruleFromTemplate, templateRuleFrom } from './rule-templates';
 import { RuleTester } from './rules-tools';
+import { SnippetsListItem, SnippetsPanel } from './rules/snippets-panel';
 import { PhaseJsonEditor } from './rules/phase-json-editor';
 import { phaseDescription, phaseLabel } from './rules/phases';
 import { RuleDetail, RuleEditor } from './rules/rule-editor';
@@ -41,7 +42,8 @@ const ruleName = (rule: RulesetRule, fallback: string) =>
 /**
  * Zone "Rules" tab: phase list with quotas, rule-level management (create, edit, enable, reorder,
  * duplicate, delete) through structured forms, user-managed templates, whole-phase JSON as an
- * advanced mode, the rule tester and IP access rules. `view` = phase, `item` = rule id (or `new`).
+ * advanced mode and the rule tester. `view` = phase, `item` = rule id (or `new`); `view=snippets` shows the
+ * zone's snippets instead (see `SnippetsPanel`).
  */
 export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
@@ -58,6 +60,7 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
 
   const data = overview.data;
   const phases = data?.phases ?? [];
+  const snippetsView = view === 'snippets';
   const current = phases.find((phase) => phase.phase === view) ?? phases[0];
   const label = (phase: PhaseState) => phaseLabel(t, phase.phase, phase.label);
 
@@ -179,63 +182,68 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
 
   const phaseList = <Panel title={t('rul_phases')} actions={<PlanBadge id={plan} />}>
     <nav className="fh-list" aria-label={t('rul_phases')}>
-      {phases.map((phase) => <ListItem key={phase.phase} selected={phase.phase === current.phase}
+      {phases.map((phase) => <ListItem key={phase.phase} selected={!snippetsView && phase.phase === current.phase}
         onSelect={() => { setFilter(''); setSearch({ view: phase.phase, item: undefined }); }}
         title={label(phase)}
         trailing={phase.error
           ? <span className="inline-flex text-kumo-warning" title={phase.error}><WarningIcon size={14} aria-hidden /><span className="sr-only">{t('error')}</span></span>
           : <QuotaCount used={phase.used} limit={phase.limit} />}
         meta={<span className="mt-1 block pr-1"><QuotaBar used={phase.used ?? 0} limit={phase.limit} label={t('rul_quotaOf', { phase: label(phase) })} /></span>} />)}
+      <SnippetsListItem zoneId={zoneId} plan={plan} selected={snippetsView}
+        onSelect={() => { settlePending(); setSearch({ view: 'snippets', item: undefined }); }} />
     </nav>
   </Panel>;
 
   return <div className="grid gap-4">
     <SplitView listWidth="17rem" list={phaseList}>
-      <Panel
-        title={label(current)}
-        description={phaseDescription(t, current.phase)}
-        actions={<>
-          <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} title={t('refresh')}
-            loading={overview.isFetching} onClick={() => void overview.refetch()} />
-          <Button size="sm" icon={BooksIcon} onClick={() => setLibraryOpen(true)}>{t('rul_templates')}</Button>
-          {canWrite && !current.error && <Button size="sm" icon={BracketsCurlyIcon} onClick={() => { settlePending(); setJsonOpen(true); }}>{t('rul_editJson')}</Button>}
-          {canWrite && !current.error && <Button size="sm" variant="primary" icon={PlusIcon} disabled={atQuota}
-            title={atQuota ? t('rul_quotaReached', { limit: current.limit }) : undefined}
-            onClick={() => { settlePending(); setSeed(undefined); setSearch({ view: current.phase, item: 'new' }, false); }}>{t('rul_addRule')}</Button>}
-        </>}
-      >
-        {current.error ? <div className="p-4"><Banner variant="error" size="sm" description={current.error} /></div> : <>
-          <Toolbar end={<span className="inline-flex items-center gap-2">
-            <span className="text-xs text-kumo-subtle">{t('rul_quota')}</span>
-            <span className="w-24"><QuotaBar used={current.used ?? 0} limit={current.limit} label={t('rul_quotaOf', { phase: label(current) })} /></span>
-            <QuotaCount used={current.used} limit={current.limit} />
-          </span>}>
-            <SearchField value={filter} onChange={setFilter} placeholder={t('rul_filterRules')} />
-          </Toolbar>
-          {regexRules > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
-            <Banner variant="alert" size="sm" description={t('rul_regexRulesNotice', { count: regexRules })} />
-          </div>}
-          {current.rules.length === 0
-            ? <EmptyState icon={ShieldCheckIcon} title={t('rul_emptyTitle')} description={t(canWrite ? 'rul_emptyDescription' : 'rul_emptyReadOnly')} />
-            : rows.length === 0
-              ? <EmptyState compact icon={MagnifyingGlassIcon} title={t('noMatches')} description={t('rul_filterEmpty')} />
-              : <RulesTable rows={rows} total={current.rules.length} regexAllowed={regexAllowed} canWrite={canWrite} busyRuleId={busyRuleId}
-                onOpen={openRule}
-                onToggle={(rule, enabled) => rule.id && toggle.mutate({ phase: current.phase, rule, enabled })}
-                onAction={onAction} />}
-        </>}
-      </Panel>
-      <RuleTester zoneId={zoneId} zoneName={data.zone.name} phase={current.phase} phaseLabel={label(current)} />
+      {snippetsView ? <SnippetsPanel zoneId={zoneId} plan={plan} regexAllowed={regexAllowed} item={item}
+        onItem={(next) => setSearch({ view: 'snippets', item: next }, next !== undefined)} /> : <>
+        <Panel
+          title={label(current)}
+          description={phaseDescription(t, current.phase)}
+          actions={<>
+            <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} title={t('refresh')}
+              loading={overview.isFetching} onClick={() => void overview.refetch()} />
+            <Button size="sm" icon={BooksIcon} onClick={() => setLibraryOpen(true)}>{t('rul_templates')}</Button>
+            {canWrite && !current.error && <Button size="sm" icon={BracketsCurlyIcon} onClick={() => { settlePending(); setJsonOpen(true); }}>{t('rul_editJson')}</Button>}
+            {canWrite && !current.error && <Button size="sm" variant="primary" icon={PlusIcon} disabled={atQuota}
+              title={atQuota ? t('rul_quotaReached', { limit: current.limit }) : undefined}
+              onClick={() => { settlePending(); setSeed(undefined); setSearch({ view: current.phase, item: 'new' }, false); }}>{t('rul_addRule')}</Button>}
+          </>}
+        >
+          {current.error ? <div className="p-4"><Banner variant="error" size="sm" description={current.error} /></div> : <>
+            <Toolbar end={<span className="inline-flex items-center gap-2">
+              <span className="text-xs text-kumo-subtle">{t('rul_quota')}</span>
+              <span className="w-24"><QuotaBar used={current.used ?? 0} limit={current.limit} label={t('rul_quotaOf', { phase: label(current) })} /></span>
+              <QuotaCount used={current.used} limit={current.limit} />
+            </span>}>
+              <SearchField value={filter} onChange={setFilter} placeholder={t('rul_filterRules')} />
+            </Toolbar>
+            {regexRules > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
+              <Banner variant="alert" size="sm" description={t('rul_regexRulesNotice', { count: regexRules })} />
+            </div>}
+            {current.rules.length === 0
+              ? <EmptyState icon={ShieldCheckIcon} title={t('rul_emptyTitle')} description={t(canWrite ? 'rul_emptyDescription' : 'rul_emptyReadOnly')} />
+              : rows.length === 0
+                ? <EmptyState compact icon={MagnifyingGlassIcon} title={t('noMatches')} description={t('rul_filterEmpty')} />
+                : <RulesTable rows={rows} total={current.rules.length} regexAllowed={regexAllowed} canWrite={canWrite} busyRuleId={busyRuleId}
+                  onOpen={openRule}
+                  onToggle={(rule, enabled) => rule.id && toggle.mutate({ phase: current.phase, rule, enabled })}
+                  onAction={onAction} />}
+          </>}
+        </Panel>
+        <RuleTester zoneId={zoneId} zoneName={data.zone.name} phase={current.phase} phaseLabel={label(current)} />
+      </>}
     </SplitView>
 
-    {item === 'new' && canWrite && !current.error && <RuleEditor key={'new:' + current.phase} zoneId={zoneId} phase={current} plan={plan}
+    {!snippetsView && item === 'new' && canWrite && !current.error && <RuleEditor key={'new:' + current.phase} zoneId={zoneId} phase={current} plan={plan}
       regexAllowed={regexAllowed} target={{ kind: 'create', seed }} onClose={closeEditor}
       onSaved={(result) => {
         applyResult(result);
         notify.success(t('rul_ruleCreated'), result.rule ? ruleName(result.rule, t('rul_untitled')) : undefined);
         closeEditor();
       }} />}
-    {editing >= 0 && (canWrite
+    {!snippetsView && editing >= 0 && (canWrite
       ? <RuleEditor key={'edit:' + item} zoneId={zoneId} phase={current} plan={plan} regexAllowed={regexAllowed}
         target={{ kind: 'edit', rule: current.rules[editing]! }} onClose={closeEditor}
         onSaved={(result) => {

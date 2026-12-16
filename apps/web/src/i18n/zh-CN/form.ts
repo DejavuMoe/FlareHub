@@ -68,6 +68,8 @@ export const zhCNForm = {
   fv_wrongPassword: "当前密码不正确",
   fv_taken: "此名称已被占用",
   fv_duplicate: "此值重复出现",
+  fv_tooBig: "超出大小上限",
+  fv_quota: "已达到套餐上限",
   fv_duplicateLine: "与第 {{line}} 行的值相同",
   fv_noSuchList: "没有此名称的列表",
   fv_notRedirectList: "请选择重定向列表",

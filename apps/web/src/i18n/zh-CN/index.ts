@@ -12,6 +12,7 @@ import { zhCNRules } from './rules';
 import { zhCNSecurity } from './security';
 import { zhCNForm } from './form';
 import { zhCNShield } from './shield';
+import { zhCNSnippets } from './snippets';
 import { zhCNStorage } from './storage';
 import { zhCNUx } from './ux';
 import { zhCNV1 } from './v1';
@@ -21,5 +22,5 @@ import { zhCNV4 } from './v4';
 
 export default {
   ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNForm, ...zhCNStorage, ...zhCNUx,
+  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNUx,
 };
