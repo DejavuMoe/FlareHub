@@ -13,6 +13,7 @@ export const tabLoaders: Record<WorkbenchTab, () => Promise<{ default: TabPanel 
   ssl: () => import('./ssl-cache-tab').then((m) => ({ default: m.SslCacheTab })),
   settings: () => import('./settings-tab').then((m) => ({ default: m.SettingsTab })),
   rulesets: () => import('./rulesets-tab').then((m) => ({ default: m.RulesetsTab })),
+  security: () => import('./security-tab').then((m) => ({ default: m.SecurityTab })),
   tweaks: () => import('./tweaks-tab').then((m) => ({ default: m.TweaksTab })),
   analytics: () => import('./analytics-tab').then((m) => ({ default: m.AnalyticsTab })),
   snapshots: () => import('./snapshots-tab').then((m) => ({ default: m.SnapshotsTab })),

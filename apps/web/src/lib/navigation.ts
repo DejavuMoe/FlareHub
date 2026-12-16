@@ -1,12 +1,12 @@
 import {
   ArchiveIcon, BellIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
-  ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, SlidersHorizontalIcon,
+  ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, ShieldCheckeredIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
 
-export const WORKBENCH_TABS = ['dns', 'ssl', 'settings', 'rulesets', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
+export const WORKBENCH_TABS = ['dns', 'ssl', 'settings', 'rulesets', 'security', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
 
 export function parseWorkbenchTab(value: unknown): WorkbenchTab | undefined {
@@ -18,6 +18,7 @@ export const WORKBENCH_TAB_ICONS: Record<WorkbenchTab, Icon> = {
   ssl: LockKeyIcon,
   settings: GearSixIcon,
   rulesets: ShieldCheckIcon,
+  security: ShieldCheckeredIcon,
   tweaks: SlidersHorizontalIcon,
   analytics: ChartLineIcon,
   snapshots: ClockCounterClockwiseIcon,
