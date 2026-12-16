@@ -104,6 +104,9 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         : path.endsWith('/bot_management') ? { fight_mode: true, enable_js: true, ai_bots_protection: 'block', using_latest_model: true,
             stale_zone_configuration: { sbfm_definitely_automated: 'block', optimize_wordpress: null } }
         : path.endsWith('/settings/max_upload') ? { id: 'max_upload', value: 100, editable: false }
+        : path.endsWith('/firewall/access_rules/rules') ? [
+            { id: 'acl-zone', mode: 'block', notes: 'Scraper', configuration: { target: 'ip', value: '192.0.2.9' }, scope: { id: 'zone-a', type: 'zone' }, created_on: '2026-12-01T00:00:00Z' },
+            { id: 'acl-account', mode: 'whitelist', configuration: { target: 'asn', value: 'AS64496' }, scope: { id: 'account-a', type: 'organization' } }]
         : { id: 'record', name: 'www.a.example.test', type: 'A', content: '192.0.2.1' };
       return Response.json({ success: true, result });
     });
@@ -198,7 +201,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(22);
+      expect((await discovered.json() as any).result.tools).toHaveLength(23);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -279,6 +282,16 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(sqlite.query("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'mcp.get_security_events' AND status = 'ok'").get()).toEqual({ n: 1 });
       expect((await call(row.token, 'get_security_events', { zone_id: 'zone-a', filters: { country: 'Atlantis' } })).isError).toBe(true);
       expect((await call(row.token, 'get_security_events', { zone_id: 'zone-b' })).isError).toBe(true);
+      // A zone-scoped token sees the rules the zone's list reports, account ones included, but never reads the account.
+      const aclMark = cfCalls.length;
+      expect((await call(row.token, 'list_access_rules', { zone_id: 'zone-a' })).structuredContent).toEqual({
+        zone: 'a.example.test', plan: 'free', rules: [
+          { id: 'acl-zone', mode: 'block', target: 'ip', value: '192.0.2.9', notes: 'Scraper', scope: 'zone', createdOn: '2026-12-01T00:00:00Z', modifiedOn: null },
+          { id: 'acl-account', mode: 'whitelist', target: 'asn', value: 'AS64496', notes: '', scope: 'account', createdOn: null, modifiedOn: null },
+        ],
+      });
+      expect(cfCalls.slice(aclMark).map((call) => call.path)).toEqual(['/zones/zone-a/firewall/access_rules/rules']);
+      expect((await call(row.token, 'list_access_rules', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

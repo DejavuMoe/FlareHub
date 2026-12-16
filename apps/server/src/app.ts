@@ -17,6 +17,7 @@ import { originCaRoutes } from './routes/origin-ca';
 import { customCertificateRoutes } from './routes/custom-certificates';
 import { originPullRoutes } from './routes/origin-pulls';
 import { clientCertificateRoutes } from './routes/client-certificates';
+import { accountAccessRuleRoutes, zoneAccessRuleRoutes } from './routes/access-rules';
 import { dnsAccountRoutes } from './routes/dns-account';
 import { dnsSettingsRoutes } from './routes/dns-settings';
 import { rulesetRoutes } from './routes/rulesets';
@@ -168,6 +169,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/ddos', ddosRoutes)
     .route('/api/zones/:zoneId/bots', botRoutes)
     .route('/api/zones/:zoneId/security-events', securityEventRoutes)
+    .route('/api/zones/:zoneId/firewall/access-rules', zoneAccessRuleRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
     .route('/api/zones/:zoneId/settings', zoneSettingRoutes)
@@ -180,6 +182,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId', storageAccountRoutes)
     .route('/api/accounts/:accountId', networkAccountRoutes)
     .route('/api/accounts/:accountId/dns', dnsAccountRoutes)
+    .route('/api/accounts/:accountId/firewall/access-rules', accountAccessRuleRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)

@@ -3,7 +3,7 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
-const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events']);
+const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events', 'firewall/access-rules']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -61,7 +61,9 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(typeof dnsSettings?.settings?.flattenAllCnames === 'boolean' && Array.isArray(dnsSettings?.nameServers), `${zone.name}: DNS settings`, JSON.stringify(dnsSettings).slice(0, 160));
     const transfers = await read('dns-settings/transfers');
     ctx.check(transfers && 'incoming' in transfers && 'outgoing' in transfers && !JSON.stringify(transfers).includes('secret'), `${zone.name}: zone transfers without TSIG secrets`, JSON.stringify(transfers).slice(0, 160));
-    await read('firewall/access-rules');
+    const accessRules = await read('firewall/access-rules');
+    if (!flaky) ctx.check(Array.isArray(accessRules?.rules) && accessRules.rules.every((rule: any) => ['zone', 'account', 'user'].includes(rule.scope)),
+      `${zone.name}: IP access rules`, JSON.stringify(accessRules).slice(0, 160));
     const waf = await read('waf/managed');
     if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
     const bots = await read('bots');
@@ -606,11 +608,37 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     await ctx.send('PATCH', `${base}/dnssec`, { status: wasActive ? 'active' : 'disabled' });
   }
 
-  // IP access rules.
-  const access = await ctx.send('POST', `${base}/firewall/access-rules`, { mode: 'block', configuration: { target: 'ip', value: '198.51.100.77' }, notes: 'verify' }, { expect: [200, 201] });
-  const accessId = access?.rule?.id ?? access?.result?.id ?? access?.id;
-  ctx.check(accessId, 'IP access rule create returns an id', JSON.stringify(access).slice(0, 200));
-  if (accessId) await ctx.send('DELETE', `${base}/firewall/access-rules/${accessId}`);
+  // IP access rules: a zone rule and an account rule are created, edited and deleted; blocking a country is
+  // refused below Enterprise.
+  const accessPath = `${base}/firewall/access-rules`;
+  const access = await ctx.send('POST', accessPath, { mode: 'block', configuration: { target: 'ip', value: '198.51.100.77' }, notes: 'verify' }, { expect: 201 });
+  const accessId = access?.rule?.id;
+  ctx.check(accessId && access.rule.scope === 'zone', 'IP access rule create returns a zone rule', JSON.stringify(access).slice(0, 200));
+  if (accessId) {
+    const edited = await ctx.send('PATCH', `${accessPath}/${accessId}`, { mode: 'managed_challenge', notes: 'verify (edited)' });
+    ctx.check(edited?.rule?.mode === 'managed_challenge' && edited.rule.notes === 'verify (edited)', 'IP access rule edit changes action and notes', JSON.stringify(edited).slice(0, 200));
+    await ctx.send('PATCH', `${accessPath}/${accessId}`, {}, { expect: 400 });
+    await ctx.send('DELETE', `${accessPath}/${accessId}`);
+  }
+  await ctx.send('POST', accessPath, { mode: 'block', configuration: { target: 'country', value: 'CN' } }, { expect: 400 });
+  const accessList = await ctx.get(accessPath);
+  ctx.check(accessList?.account?.canWrite === true && accessList.rules.some((rule: any) => rule.scope === 'account') && !accessList.rules.some((rule: any) => rule.id === accessId),
+    'IP access rules list the account rules, without the deleted one', JSON.stringify(accessList).slice(0, 200));
+  if (accessList?.account?.id) {
+    const accountPath = `/api/accounts/${accessList.account.id}/firewall/access-rules`;
+    const created = await ctx.send('POST', accountPath, { mode: 'challenge', configuration: { target: 'asn', value: 'as64499' }, notes: 'verify account' }, { expect: 201 });
+    const accountRuleId = created?.rule?.id;
+    ctx.check(accountRuleId && created.rule.scope === 'account' && created.rule.value === 'AS64499', 'account IP access rule create', JSON.stringify(created).slice(0, 200));
+    if (accountRuleId) {
+      const shown = await ctx.get(accessPath);
+      ctx.check(shown?.rules?.filter((rule: any) => rule.id === accountRuleId).length === 1, 'an account rule shows once on the zone', JSON.stringify(shown).slice(0, 200));
+      const edited = await ctx.send('PATCH', `${accountPath}/${accountRuleId}`, { mode: 'block' });
+      ctx.check(edited?.rule?.mode === 'block' && edited.rule.notes === 'verify account', 'account IP access rule edit keeps the notes', JSON.stringify(edited).slice(0, 200));
+      await ctx.send('DELETE', `${accountPath}/${accountRuleId}`);
+    }
+    const remaining = await ctx.get(accountPath);
+    ctx.check(Array.isArray(remaining?.rules) && !remaining.rules.some((rule: any) => rule.id === accountRuleId), 'account IP access rule delete', JSON.stringify(remaining).slice(0, 200));
+  }
 
   // Rules: create, edit, duplicate, delete; explain and dry run.
   const phase = 'http_request_firewall_custom';

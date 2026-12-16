@@ -1,4 +1,4 @@
-/** v0.3 strings (brand footer, rules UX: NL summary / templates / builder / tester, DNSSEC, IP access rules, OpenAPI categories). Chinese strings live in ../zh-CN/v3.ts with the same keys. */
+/** v0.3 strings (brand footer, rules UX: NL summary / templates / builder / tester, DNSSEC, OpenAPI categories). Chinese strings live in ../zh-CN/v3.ts with the same keys. */
 export const enV3 = {
   poweredBy: "Powered by",
 
@@ -59,39 +59,6 @@ export const enV3 = {
   httpStatus: "HTTP status",
   latency: "Latency",
   responseHeader: "Response header",
-
-  // IP access rules
-  ipAccessRules: "IP Access Rules",
-  ipAccessRulesDescription: "Block, challenge or allow an IP, CIDR range, ASN or country across the whole zone. Available on every plan.",
-  accessMode: "Action",
-  accessTarget: "Target",
-  notes: "Notes",
-  notesOptional: "Notes (optional)",
-  addAccessRule: "Add rule",
-  accessRulesEmpty: "No IP access rules yet.",
-  accessRuleAdded: "IP access rule added.",
-  confirmAccessRule: "Add IP access rule?",
-  confirmAccessRulePrompt: "{{mode}} all requests from {{target}} {{value}} on this zone. It takes effect within seconds.",
-  mode_block: "Block",
-  mode_challenge: "Interactive Challenge",
-  mode_managed_challenge: "Managed Challenge",
-  mode_js_challenge: "JS Challenge",
-  mode_whitelist: "Allow",
-  target_ip: "IPv4 address",
-  target_ip6: "IPv6 address",
-  target_ip_range: "IP range (CIDR)",
-  target_asn: "ASN",
-  target_country: "Country",
-  targetHint_ip: "198.51.100.4",
-  targetHint_ip6: "2001:db8::1",
-  targetHint_ip_range: "198.51.100.0/24",
-  targetHint_asn: "AS13335",
-  targetHint_country: "CN",
-  targetInvalid_ip: "Enter a valid IPv4 address.",
-  targetInvalid_ip6: "Enter a valid IPv6 address.",
-  targetInvalid_ip_range: "Use an IPv4 /16 or /24, or an IPv6 /32, /48, /64 or /128 range.",
-  targetInvalid_asn: "Enter an AS number, e.g. AS13335.",
-  targetInvalid_country: "Enter a two-letter country code (e.g. CN), or T1 for Tor.",
 
   // DNSSEC
   dnssec: "DNSSEC",
