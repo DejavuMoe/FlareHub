@@ -5,7 +5,7 @@ import { Switch } from '@cloudflare/kumo/components/switch';
 import { BroomIcon, SealCheckIcon, WarningIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
 import { CopyButton, Panel, Segmented, SettingRow, SuccessNote, ttlLabel } from '../../components/workbench-ui';
@@ -15,6 +15,7 @@ import {
 } from '../../lib/api';
 import { usePrincipal } from '../auth';
 import { CertificatesPanel } from './certificates-panel';
+import { CLIENT_CERTIFICATE_ITEMS, ClientCertificatesPanel } from './client-certificates-panel';
 import { CustomCertificatesPanel } from './custom-certificates-panel';
 import { OriginCaPanel } from './origin-ca-panel';
 import { ORIGIN_PULL_ITEMS, OriginPullsPanel } from './origin-pulls-panel';
@@ -350,26 +351,34 @@ function DnssecPanel({ zoneId }: { zoneId: string }) {
   </Panel>;
 }
 
-const SSL_VIEWS = ['settings', 'edge', 'origin'] as const;
+const SSL_VIEWS = ['settings', 'edge', 'origin', 'client'] as const;
 type SslView = (typeof SSL_VIEWS)[number];
 
 /** The section a link points at: its `view`, or, for links that name only a dialog (`item`), the section that dialog lives in. */
 function sslViewOf(view: string | undefined, item: string | undefined): SslView {
   if (SSL_VIEWS.includes(view as SslView)) return view as SslView;
   if (item === 'origin-new' || ORIGIN_PULL_ITEMS.includes(item ?? '')) return 'origin';
+  if (CLIENT_CERTIFICATE_ITEMS.includes(item ?? '')) return 'client';
   return item ? 'edge' : 'settings';
 }
 
-/** `view` = section (settings, edge certificates, origin), `item` = the dialog open within it. */
+/** `view` = section (settings, edge certificates, origin, client certificates), `item` = the dialog open within it. */
 export function SslCacheTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const search = route.useSearch();
   const navigate = useNavigate();
   const view = sslViewOf(search.view, search.item);
   const setView = (next: SslView) => void navigate({
-    to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'ssl' as const, view: next === 'settings' ? undefined : next, item: undefined }),
+    to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'ssl' as const, view: next === 'settings' ? undefined : next, item: undefined, status: undefined }),
     replace: true,
   });
+  // A link that names only a dialog lands in that dialog's section; write the section into the URL at once, or
+  // closing the dialog (which drops `item`) would fall back to Settings and unmount the panel, taking along
+  // whatever the panel still holds, such as a private key shown once.
+  const pinView = !search.view && view !== 'settings';
+  useEffect(() => {
+    if (pinView) void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'ssl' as const, view }), replace: true });
+  }, [pinView, view, zoneId, navigate]);
 
   return <div className="grid gap-4">
     <Segmented label={t('ssl_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
@@ -385,6 +394,7 @@ export function SslCacheTab({ zoneId }: { zoneId: string }) {
       <CertificatesPanel zoneId={zoneId} />
       <CustomCertificatesPanel zoneId={zoneId} />
     </>}
+    {view === 'client' && <ClientCertificatesPanel zoneId={zoneId} />}
     {view === 'origin' && <>
       <OriginCaPanel zoneId={zoneId} />
       <OriginPullsPanel zoneId={zoneId} onOpenSettings={() => setView('settings')} />
