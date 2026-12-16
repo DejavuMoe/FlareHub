@@ -56,6 +56,29 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'DNS cache rows remember their search row',
+    up(sqlite) {
+      // One pass over the search index to pair existing rows up; from here on deletes go by rowid.
+      sqlite.exec(`
+        ALTER TABLE cf_dns_records_cache ADD COLUMN fts_rowid INTEGER;
+        CREATE TEMP TABLE fts_dns_map AS
+          SELECT rowid AS fts_rowid, cf_zone_id, asset_id FROM cf_assets_fts WHERE asset_type = 'dns';
+        CREATE INDEX temp.idx_fts_dns_map ON fts_dns_map(cf_zone_id, asset_id);
+        UPDATE cf_dns_records_cache SET fts_rowid = (
+          SELECT MAX(m.fts_rowid) FROM fts_dns_map m
+          WHERE m.cf_zone_id = cf_dns_records_cache.cf_zone_id AND m.asset_id = cf_dns_records_cache.cf_record_id
+        );
+        -- Search rows no cached record points at (duplicates, records gone from the cache) would never be cleaned up.
+        DELETE FROM cf_assets_fts WHERE rowid IN (
+          SELECT fts_rowid FROM fts_dns_map
+          WHERE fts_rowid NOT IN (SELECT fts_rowid FROM cf_dns_records_cache WHERE fts_rowid IS NOT NULL)
+        );
+        DROP TABLE fts_dns_map;
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {

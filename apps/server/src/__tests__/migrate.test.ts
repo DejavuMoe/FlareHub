@@ -54,6 +54,36 @@ describe('database migrations', () => {
     expect(indexes(db, 'audit_logs')).toContain('idx_audit_scope_created');
   });
 
+  test('existing DNS cache rows are paired with their search rows, and stray search rows go', () => {
+    const db = new Database(':memory:');
+    runMigrations(db, MIGRATIONS.filter((migration) => migration.version <= 3));
+    const cache = `INSERT INTO cf_dns_records_cache (id, cf_zone_id, cf_record_id, type, name, content, raw_json, synced_at) VALUES (?, 'zone-1', ?, 'A', ?, '192.0.2.1', '{}', 1)`;
+    db.run(cache, ['r1', 'rec-1', 'www.alpha.com']);
+    db.run(cache, ['r2', 'rec-2', 'api.alpha.com']);
+    const fts = `INSERT INTO cf_assets_fts (asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle, content) VALUES (?, ?, 'acc', 'zone-1', ?, '', ?)`;
+    db.run(fts, ['dns', 'rec-1', 'www.alpha.com', 'www.alpha.com A 192.0.2.1']);
+    db.run(fts, ['dns', 'rec-2', 'api.alpha.com', 'old duplicate']);
+    db.run(fts, ['dns', 'rec-2', 'api.alpha.com', 'api.alpha.com A 192.0.2.1']);
+    db.run(fts, ['dns', 'rec-gone', 'gone.alpha.com', 'gone.alpha.com A 192.0.2.9']);
+    db.run(fts, ['zone', 'z1', 'alpha.com', 'alpha.com']);
+
+    runMigrations(db);
+
+    const paired = db.query<{ cf_record_id: string; title: string }, []>(
+      `SELECT c.cf_record_id, f.title FROM cf_dns_records_cache c JOIN cf_assets_fts f ON f.rowid = c.fts_rowid ORDER BY c.cf_record_id`
+    ).all();
+    expect(paired).toEqual([{ cf_record_id: 'rec-1', title: 'www.alpha.com' }, { cf_record_id: 'rec-2', title: 'api.alpha.com' }]);
+    const left = db.query<{ asset_type: string; asset_id: string; content: string }, []>(
+      `SELECT asset_type, asset_id, content FROM cf_assets_fts ORDER BY asset_type, asset_id`
+    ).all();
+    // The newer of the two rec-2 rows stays; the zone row is not a DNS row and is left alone.
+    expect(left).toEqual([
+      { asset_type: 'dns', asset_id: 'rec-1', content: 'www.alpha.com A 192.0.2.1' },
+      { asset_type: 'dns', asset_id: 'rec-2', content: 'api.alpha.com A 192.0.2.1' },
+      { asset_type: 'zone', asset_id: 'z1', content: 'alpha.com' },
+    ]);
+  });
+
   test('a failing migration rolls back and leaves the version where it was', () => {
     const db = new Database(':memory:');
     const broken: Migration[] = [

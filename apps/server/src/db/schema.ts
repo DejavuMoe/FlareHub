@@ -138,6 +138,8 @@ export const cfDnsRecordsCache = sqliteTable(
     comment: text('comment'),
     rawJson: text('raw_json').notNull(),
     syncedAt: integer('synced_at').notNull(),
+    /** rowid of this record's row in `cf_assets_fts`, so it can be deleted without scanning the index. */
+    ftsRowid: integer('fts_rowid'),
   },
   (t) => [
     uniqueIndex('uidx_zone_dns_rec').on(t.cfZoneId, t.cfRecordId),
