@@ -104,3 +104,4 @@ export * from './snippets';
 export * from './custom-errors';
 export * from './rule-settings';
 export * from './page-rules';
+export * from './account-waf';

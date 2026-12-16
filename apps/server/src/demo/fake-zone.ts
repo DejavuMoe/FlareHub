@@ -9,6 +9,7 @@ import { registerSnippetRoutes } from './fake-snippets';
 import { registerCustomErrorRoutes } from './fake-custom-errors';
 import { registerRuleSettingRoutes } from './fake-rule-settings';
 import { registerPageRuleRoutes } from './fake-page-rules';
+import { WAF_PHASE, registerAccountRulesetRoutes, wafEntrypoint } from './fake-account-rulesets';
 import { fail, notFound, ok, page, route, upstreamFailure } from './router';
 import { clone, daysAgo, hex, hoursAgo, minutesAgo, newId, nowIso, randInt } from './util';
 
@@ -584,6 +585,7 @@ function registerFirewallRoutes(): void {
   registerCustomErrorRoutes();
   registerRuleSettingRoutes();
   registerPageRuleRoutes();
+  registerAccountRulesetRoutes();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -775,7 +777,8 @@ function references(account: DemoAccount, list: Pick<RuleList, 'kind' | 'name' |
 function registerBulkRedirectRoutes(): void {
   const path = '/accounts/:accountId/rulesets/phases/:phase/entrypoint';
   route('GET', path, (req) => {
-    const entrypoint = req.params.phase === REDIRECT_PHASE ? redirectEntrypoint(req.account) : null;
+    const phase = req.params.phase;
+    const entrypoint = phase === REDIRECT_PHASE ? redirectEntrypoint(req.account) : phase === WAF_PHASE ? wafEntrypoint(req.account) : null;
     if (!entrypoint) notFound('Ruleset');
     return clone(entrypoint);
   });

@@ -1,7 +1,7 @@
 import {
   ArchiveIcon, ArrowsSplitIcon, BellIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
-  ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, ShieldCheckeredIcon, SlidersHorizontalIcon,
+  ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, ShieldCheckeredIcon, ShieldStarIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
@@ -44,6 +44,7 @@ export const NAV_ICONS = {
   emailRouting: EnvelopeSimpleIcon,
   lists: ListChecksIcon,
   bulkRedirects: ArrowsSplitIcon,
+  accountWaf: ShieldStarIcon,
   openapi: TerminalWindowIcon,
   mcp: PlugIcon,
   notifications: BellIcon,
@@ -84,7 +85,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },
-  { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists'), item('bulkRedirects', '/bulk-redirects')] },
+  { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists'), item('bulkRedirects', '/bulk-redirects'), item('accountWaf', '/account-waf')] },
   {
     id: 'integrations', label: 'navg_integrations', items: [
       item('openapi', '/openapi', { capability: 'openapi:read' }), item('mcp', '/integrations/mcp'), item('notifications', '/notifications'),
