@@ -69,3 +69,29 @@ export const ERROR_CONTENT_TEMPLATES: Record<ErrorContentType, string> = {
   'application/json': '{"error": "unavailable", "ray_id": "::RAY_ID::"}\n',
   'text/xml': '<?xml version="1.0" encoding="UTF-8"?>\n<error><message>unavailable</message><ray_id>::RAY_ID::</ray_id></error>\n',
 };
+
+/**
+ * Error Pages (`/zones/{zone_id}/custom_pages/{identifier}`): the pages Cloudflare itself serves for its errors,
+ * challenges and blocks, each either Cloudflare's default or a page fetched from a URL. In display order.
+ */
+export const ERROR_PAGE_IDS = [
+  '500_errors', '1000_errors', 'waf_block', 'ip_block', 'ratelimit_block',
+  'managed_challenge', 'basic_challenge', 'waf_challenge', 'country_challenge', 'under_attack',
+] as const;
+export type ErrorPageId = (typeof ERROR_PAGE_IDS)[number];
+
+export const isErrorPageId = (value: string): value is ErrorPageId => (ERROR_PAGE_IDS as readonly string[]).includes(value);
+
+/** Origin statuses Error Pages are never served for; custom error rules can still replace them. */
+export const ERROR_PAGE_SKIPPED_STATUSES = [500, 501, 503, 505] as const;
+
+/** Cloudflare's default page, or the page at `url` (fetched again on every save). */
+export const UpdateErrorPageSchema = z.object({
+  state: z.enum(['default', 'customized']),
+  url: z.string().trim().max(2048).default(''),
+}).strict().superRefine((value, ctx) => {
+  if (value.state === 'customized' && !isWebUrl(value.url)) {
+    ctx.addIssue({ code: 'custom', path: ['url'], message: 'Enter an http:// or https:// URL', ...keyed('webUrl') });
+  }
+});
+export type UpdateErrorPageInput = z.input<typeof UpdateErrorPageSchema>;

@@ -89,6 +89,11 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     if (!flaky) ctx.check(errorAssets?.limit === snippetLimit && Array.isArray(errorAssets.assets) && Array.isArray(errorAssets.uses)
       && errorAssets.assets.length <= errorAssets.limit && errorAssets.uses.every((use: any) => errorAssets.assets.some((asset: any) => asset.name === use.asset)),
       `${zone.name}: custom error assets`, JSON.stringify(errorAssets).slice(0, 160));
+    const errorPages = await read('error-pages');
+    if (!flaky) ctx.check(errorPages?.available === (errorPages?.plan !== 'free') && Array.isArray(errorPages.pages)
+      && errorPages.pages.length === (errorPages.available ? 10 : 0)
+      && errorPages.pages.every((page: any) => ['default', 'customized'].includes(page.state) && Array.isArray(page.required_tokens)),
+      `${zone.name}: error pages`, JSON.stringify(errorPages).slice(0, 160));
     const clientSide = await read('client-security');
     const listOk = (list: any) => list?.available === true ? Array.isArray(list.items) && list.total >= list.items.length
       : ['plan', 'not_entitled'].includes(list?.reason);
@@ -831,6 +836,24 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   ctx.check(assetsAfter?.assets?.length === assetsBefore?.assets?.length && !assetsAfter.assets.some((asset: any) => asset.name === 'verify_page')
     && !assetsAfter.uses.some((use: any) => use.asset === 'verify_page'), 'custom error asset delete', `${assetsBefore?.assets?.length} -> ${assetsAfter?.assets?.length}`);
   await ctx.send('PUT', `${cerZone}/error-assets/verify_page`, { description: '', url: pageUrl }, { expect: 404 });
+
+  // Error Pages: refused on the Free scratch zone; on the Pro zone the WAF block page uses a custom page, is fetched
+  // again, then returns to Cloudflare's default page.
+  const blockedUrl = 'https://northwind-cdn.example/errors/verify-blocked.html';
+  await ctx.send('PUT', `${base}/error-pages/waf_block`, { state: 'customized', url: blockedUrl }, { expect: 422 });
+  await ctx.send('PUT', `${cerZone}/error-pages/teapot`, { state: 'customized', url: blockedUrl }, { expect: 404 });
+  await ctx.send('PUT', `${cerZone}/error-pages/waf_block`, { state: 'customized', url: '' }, { expect: 400 });
+  await ctx.send('PUT', `${cerZone}/error-pages/waf_block`, { state: 'customized', url: 'https://gone.invalid/blocked.html' }, { expect: 422 });
+  const pageBefore = (await ctx.get(`${cerZone}/error-pages`))?.pages?.find((page: any) => page.id === 'waf_block');
+  ctx.check(pageBefore?.state === 'default', 'the WAF block page starts on the default', JSON.stringify(pageBefore ?? null).slice(0, 200));
+  const customPage = await ctx.send('PUT', `${cerZone}/error-pages/waf_block`, { state: 'customized', url: blockedUrl });
+  ctx.check(customPage?.page?.state === 'customized' && customPage.page.url === blockedUrl && customPage.page.required_tokens?.length > 0,
+    'error page uses a custom page', JSON.stringify(customPage).slice(0, 200));
+  await ctx.send('PUT', `${cerZone}/error-pages/waf_block`, { state: 'customized', url: blockedUrl });
+  const defaultPage = await ctx.send('PUT', `${cerZone}/error-pages/waf_block`, { state: 'default' });
+  ctx.check(defaultPage?.page?.state === 'default' && defaultPage.changed === true, 'error page returns to the default page', JSON.stringify(defaultPage).slice(0, 200));
+  const unchanged = await ctx.send('PUT', `${cerZone}/error-pages/waf_block`, { state: 'default' });
+  ctx.check(unchanged?.changed === false, 'returning a default page to the default changes nothing', JSON.stringify(unchanged).slice(0, 200));
 
   // Client-side security: switched on on the Free scratch zone (off in the demo), then rolled back from its snapshot.
   const clientPath = `${base}/client-security`;

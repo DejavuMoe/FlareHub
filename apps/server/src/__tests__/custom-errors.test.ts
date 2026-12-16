@@ -36,6 +36,7 @@ const pro = zoneByName('northwind-cdn.example');
 const free = zoneByName('northwind-labs.example');
 const assets = (zoneId: string, name = '') => `/api/zones/${zoneId}/error-assets${name ? '/' + name : ''}`;
 const rules = (zoneId: string) => `/api/zones/${zoneId}/rulesets/http_custom_errors/rules`;
+const pages = (zoneId: string, id = '') => `/api/zones/${zoneId}/error-pages${id ? '/' + id : ''}`;
 
 let app: ReturnType<typeof createApp>;
 const calls: string[] = [];
@@ -206,5 +207,63 @@ describe('custom error rules', () => {
     const pointed = await owner.request('PATCH', `${rules(enterprise.id)}/${served.json.rule.id}`, { rule: { action_parameters: { asset_name: 'gone_page', content_type: 'text/html' } } });
     expect(pointed.status).toBe(422);
     expect((await owner.request('DELETE', `${rules(enterprise.id)}/${served.json.rule.id}`)).status).toBe(200);
+  });
+});
+
+describe('error pages', () => {
+  test('list the pages in display order with their state and required token; Free zones ask nothing', async () => {
+    const res = await viewer.request('GET', pages(enterprise.id));
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ plan: 'enterprise', available: true });
+    expect(res.json.pages.map((p: any) => p.id)).toEqual([
+      '500_errors', '1000_errors', 'waf_block', 'ip_block', 'ratelimit_block',
+      'managed_challenge', 'basic_challenge', 'waf_challenge', 'country_challenge', 'under_attack',
+    ]);
+    expect(res.json.pages[0]).toMatchObject({
+      state: 'customized', url: 'https://northwind.example/errors/cloudflare-5xx.html', required_tokens: ['::CLOUDFLARE_ERROR_500S_BOX::'],
+    });
+    expect(res.json.pages.find((p: any) => p.id === 'under_attack')).toMatchObject({ state: 'default', required_tokens: ['::IM_UNDER_ATTACK_BOX::'] });
+
+    calls.length = 0;
+    expect((await viewer.request('GET', pages(free.id))).json).toEqual({ plan: 'free', available: false, pages: [] });
+    expect(calls.filter((call) => call.includes('custom_pages'))).toEqual([]);
+  });
+
+  test('writes need rights, a paid plan, a known page and a web URL for a custom page', async () => {
+    const custom = { state: 'customized', url: 'https://northwind-cdn.example/errors/blocked.html' };
+    expect((await viewer.request('PUT', pages(pro.id, 'waf_block'), custom)).status).toBe(403);
+    const onFree = await owner.request('PUT', pages(free.id, 'waf_block'), custom);
+    expect([onFree.status, onFree.json.code]).toEqual([422, 'plan_required']);
+    expect((await owner.request('PUT', pages(pro.id, 'teapot'), custom)).status).toBe(404);
+    expect(issuesOf((await owner.request('PUT', pages(pro.id, 'waf_block'), { state: 'customized', url: '' })).json)).toEqual([['url', 'webUrl']]);
+    expect(issuesOf((await owner.request('PUT', pages(pro.id, 'waf_block'), { state: 'customized', url: 'ftp://x/y' })).json)).toEqual([['url', 'webUrl']]);
+    expect(audits('error_page.update')).toEqual([]);
+  });
+
+  test('use a custom page, fetch it again, point it elsewhere and return to the default page', async () => {
+    const url = 'https://northwind-cdn.example/errors/blocked.html';
+    const used = await owner.request('PUT', pages(pro.id, 'waf_block'), { state: 'customized', url });
+    expect([used.status, used.json.changed, used.json.page.state, used.json.page.url]).toEqual([200, true, 'customized', url]);
+    expect((await owner.request('PUT', pages(pro.id, 'waf_block'), { state: 'customized', url })).status).toBe(200);
+    expect((await owner.request('PUT', pages(pro.id, 'waf_block'), { state: 'customized', url: url + '?v=2' })).status).toBe(200);
+    const unreachable = await owner.request('PUT', pages(pro.id, 'ip_block'), { state: 'customized', url: 'https://pages.invalid/x.html' });
+    expect([unreachable.status, unreachable.json.code]).toEqual([422, 'page_fetch_failed']);
+
+    calls.length = 0;
+    const reset = await owner.request('PUT', pages(pro.id, 'waf_block'), { state: 'default' });
+    expect([reset.status, reset.json.page.state, reset.json.page.url]).toEqual([200, 'default', url + '?v=2']);
+    expect(calls).toContain(`PUT /zones/${pro.id}/custom_pages/waf_block`);
+    calls.length = 0;
+    const again = await owner.request('PUT', pages(pro.id, 'waf_block'), { state: 'default' });
+    expect([again.status, again.json.changed]).toEqual([200, false]);
+    expect(calls.filter((call) => !call.startsWith('GET'))).toEqual([]);
+
+    expect(audits('error_page.update').map((a) => [a.status, a.summary.replace(/: Cloudflare could not use the page.*/, '')])).toEqual([
+      ['ok', `Use the custom waf_block page from ${url} on northwind-cdn.example`],
+      ['ok', `Fetch the custom waf_block page on northwind-cdn.example again from ${url}`],
+      ['ok', `Point the custom waf_block page on northwind-cdn.example at ${url}?v=2 (was ${url})`],
+      ['error', 'Use the custom ip_block page from https://pages.invalid/x.html on northwind-cdn.example failed'],
+      ['ok', "Restore Cloudflare's default waf_block page on northwind-cdn.example"],
+    ]);
   });
 });
