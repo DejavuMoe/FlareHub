@@ -16,6 +16,7 @@ import {
 } from '../routes/origin-pulls';
 import { serializeClientCertificate, type CfClientCertificate } from '../routes/client-certificates';
 import { serializeDnsSettings, type CfDnsSettings } from '../routes/dns-settings';
+import { DDOS_PHASE, buildDdosOverview, ddosRulesetOf } from '../services/http-ddos';
 import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/managed-waf';
 import { normalizePlan } from '../services/zone-context';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
@@ -305,6 +306,32 @@ export function createMcpServer(identity: McpIdentity) {
       rulesets: overview.rulesets.map(({ id, name, available, deprecated }) => ({ id, name, available, deprecated })),
       deployments: overview.deployments.map(({ ruleId: _ruleId, ...deployment }) => deployment),
       exceptions: overview.exceptions.map(({ ruleId: _ruleId, ...exception }) => exception),
+      otherRules: overview.otherRules,
+    };
+  }));
+  server.registerTool('get_http_ddos', {
+    description: 'Read a zone\'s HTTP DDoS Attack Protection overrides. Protection is always on; each override sets a sensitivity level (default = high, medium, low, eoff = essentially off) and an action for the whole ruleset, for tags and for single rules (rule beats tag beats ruleset). Without Enterprise and Advanced DDoS Protection a zone has at most one override, for all requests.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const read = (path: string) => guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool: 'get_http_ddos', method: 'GET', path }));
+    type Entrypoint = { id?: string; rules?: Array<Record<string, unknown>> };
+    let entrypoint: Entrypoint | null = null;
+    try {
+      entrypoint = (await read(`/zones/${zone_id}/rulesets/phases/${DDOS_PHASE}/entrypoint`)).result as Entrypoint;
+    } catch (err) {
+      // No entry point yet: Cloudflare's defaults apply.
+      if (!(err instanceof CloudflareApiError && err.status === 404)) throw err;
+    }
+    const plan = normalizePlan(zone.planId);
+    const managed = ddosRulesetOf((await read(`/zones/${zone_id}/rulesets`)).result);
+    const overview = buildDdosOverview(plan, { id: entrypoint?.id ?? null, rules: Array.isArray(entrypoint?.rules) ? entrypoint.rules : [] }, managed);
+    return {
+      zone: zone.name,
+      plan,
+      ruleset: { id: overview.managed.id, name: overview.managed.name },
+      maxOverrides: overview.maxOverrides,
+      overrides: overview.overrides.map(({ ruleId: _ruleId, ...override }) => override),
       otherRules: overview.otherRules,
     };
   }));
