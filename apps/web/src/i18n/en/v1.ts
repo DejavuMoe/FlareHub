@@ -224,7 +224,7 @@ export const enV1 = {
   tweak_tiered_cache: "Tiered Cache",
   tweakDesc_tiered_cache: "Routes cache misses through upper-tier data centers, sharply reducing origin load.",
   tweak_leaked_credential_check: "Leaked credential checks",
-  tweakDesc_leaked_credential_check: "Detects logins that use credentials known to be leaked. Hidden in the dashboard until triggered; the API can query and enable it directly.",
+  tweakDesc_leaked_credential_check: "Detects logins that use credentials known to be leaked. Security → Settings also lists the fields it sets for rules and, on Enterprise, custom detection locations.",
   tweak_http3: "HTTP/3 (QUIC)",
   tweakDesc_http3: "Serve HTTP/3 to capable clients.",
   tweak_0rtt: "0-RTT connection resumption",

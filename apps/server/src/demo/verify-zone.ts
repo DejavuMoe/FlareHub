@@ -76,6 +76,10 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const securityTxt = await read('security-txt');
     if (!flaky) ctx.check(securityTxt?.url === `https://${zone.name}/.well-known/security.txt` && (securityTxt.securityTxt === null || securityTxt.securityTxt.contact.length > 0),
       `${zone.name}: security.txt`, JSON.stringify(securityTxt).slice(0, 160));
+    const leaked = await read('leaked-credentials');
+    ctx.check(typeof leaked?.enabled === 'boolean' && leaked.customAvailable === (leaked.zone?.plan === 'enterprise') && leaked.fields?.length === 5
+      && (leaked.customAvailable ? Array.isArray(leaked.detections) : leaked.detections === null),
+      `${zone.name}: leaked credentials detection`, JSON.stringify(leaked).slice(0, 160));
     const waf = await read('waf/managed');
     if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
     const bots = await read('bots');
@@ -712,6 +716,32 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   await ctx.send('PATCH', holdPath, { includeSubdomains: true }, { expect: 409 });
   const restored = await ctx.send('POST', holdPath, { includeSubdomains: true });
   ctx.check(restored?.hold?.state === 'on' && restored.hold.includeSubdomains === true, 'zone hold enable', JSON.stringify(restored).slice(0, 200));
+
+  // Leaked credentials detection: turned on and off again on the Free scratch zone, which refuses custom locations;
+  // a custom location added, changed and removed on the Enterprise zone.
+  const leakedPath = `${base}/leaked-credentials`;
+  const leakedOn = await ctx.send('PUT', `${leakedPath}/status`, { enabled: true });
+  ctx.check(leakedOn?.enabled === true && typeof leakedOn.snapshotId === 'string', 'leaked credentials detection on (snapshotted)', JSON.stringify(leakedOn).slice(0, 200));
+  await ctx.send('PUT', `${leakedPath}/status`, { enabled: false });
+  ctx.check((await ctx.get(leakedPath))?.enabled === false, 'leaked credentials detection off', '');
+  await ctx.send('POST', `${leakedPath}/detections`, { username: 'lookup_json_string(http.request.body.raw, "login")' }, { expect: 400 });
+  const customPath = `/api/zones/${ctx.zone('northwind.example').cfZoneId}/leaked-credentials`;
+  const customBefore: any[] = (await ctx.get(customPath))?.detections ?? [];
+  await ctx.send('POST', `${customPath}/detections`, { username: 'a\nb' }, { expect: 400 });
+  const location = { username: 'lookup_json_string(http.request.body.raw, "login")', password: 'lookup_json_string(http.request.body.raw, "pass")' };
+  const addedLocation = await ctx.send('POST', `${customPath}/detections`, location, { expect: 201 });
+  const detectionId = addedLocation?.detection?.id;
+  ctx.check(detectionId && addedLocation.detection.username === location.username && addedLocation.detection.password === location.password,
+    'leaked credentials detection create', JSON.stringify(addedLocation).slice(0, 200));
+  if (detectionId) {
+    const changed = await ctx.send('PUT', `${customPath}/detections/${detectionId}`, { username: 'http.request.body.form["login"][0]' });
+    ctx.check(changed?.detection?.username === 'http.request.body.form["login"][0]' && changed.detection.password === null,
+      'leaked credentials detection edit drops the password location', JSON.stringify(changed).slice(0, 200));
+    await ctx.send('DELETE', `${customPath}/detections/${detectionId}`);
+  }
+  const customAfter: any[] = (await ctx.get(customPath))?.detections ?? [];
+  ctx.check(customAfter.length === customBefore.length && !customAfter.some((item) => item.id === detectionId), 'leaked credentials detection delete',
+    `${customBefore.length} -> ${customAfter.length}`);
 
   // Rules: create, edit, duplicate, delete; explain and dry run.
   const phase = 'http_request_firewall_custom';

@@ -1,3 +1,4 @@
+import { planAllows } from '@flarehub/shared';
 import { isIP } from 'node:net';
 import { desc } from 'drizzle-orm';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -26,6 +27,7 @@ import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/man
 import { EVENT_FILTERS, EVENT_RANGES, EventFiltersSchema, eventsPlanNote, readSecurityEvents, type EventRange } from '../services/security-events';
 import { normalizePlan } from '../services/zone-context';
 import { HOLD_PATH, SECURITY_TXT_PATH, serializeHold, serializeSecurityTxt } from '../services/zone-protection';
+import { CHECKS_PATH, DETECTIONS_PATH, DETECTION_FIELDS, customDetectionsAvailable, serializeDetection, type Detection } from '../services/leaked-credentials';
 import { findDnsRecords, guardOperation, guardRead, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -441,6 +443,39 @@ export function createMcpServer(identity: McpIdentity) {
       zone: zone.name,
       url: `https://${zone.name}/.well-known/security.txt`,
       securityTxt: file && { ...file, expired: Date.parse(file.expires) <= Date.now() },
+    };
+  }));
+  server.registerTool('get_leaked_credential_checks', {
+    description: 'Read leaked credentials detection: whether Cloudflare checks login credentials against known breaches, the request fields it sets for rules (with the plan each needs and whether this zone has it), and the custom detection locations (Enterprise): ruleset expressions that find the username in a request (password expressions are withheld, like every value under a key that names a password). detections is null where custom locations are not available.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const plan = normalizePlan(zone.planId);
+    const { result } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'get_leaked_credential_checks', method: 'GET', path: `/zones/${zone_id}${CHECKS_PATH}`,
+    }));
+    // MCP reads redact every key that names a password, so only the username expression of a detection comes through.
+    let detections: Array<{ id: string; username: string }> | null = null;
+    if (customDetectionsAvailable(plan)) {
+      try {
+        const list = await guardOperation(identity, operationForZone(zone, {
+          kind: 'zone_read', tool: 'get_leaked_credential_checks', method: 'GET', path: `/zones/${zone_id}${DETECTIONS_PATH}`,
+        }));
+        detections = (Array.isArray(list.result) ? list.result : []).map(serializeDetection)
+          .filter((item): item is Detection => item !== null)
+          .map((item) => ({ id: item.id, username: item.username }));
+      } catch (err) {
+        // An Enterprise zone without the entitlement answers 403: the switch still reads.
+        if (!(err instanceof CloudflareApiError && (err.status === 403 || err.status === 404))) throw err;
+      }
+    }
+    return {
+      zone: zone.name,
+      plan,
+      enabled: Boolean((result as { enabled?: boolean } | null)?.enabled),
+      fields: DETECTION_FIELDS.map((item) => ({ ...item, available: planAllows(plan, item.minPlan) })),
+      customAvailable: customDetectionsAvailable(plan),
+      detections,
     };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',

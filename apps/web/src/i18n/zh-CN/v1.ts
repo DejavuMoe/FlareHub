@@ -219,7 +219,7 @@ export const zhCNV1 = {
   tweak_tiered_cache: "分层缓存（Tiered Cache）",
   tweakDesc_tiered_cache: "缓存未命中时经由上层数据中心回源，显著降低源站压力。",
   tweak_leaked_credential_check: "凭据泄露检测",
-  tweakDesc_leaked_credential_check: "检测使用已泄露凭据的登录请求。面板中在触发前默认隐藏，API 可直接查询与开启。",
+  tweakDesc_leaked_credential_check: "检测使用已泄露凭据的登录请求。“安全 → 设置”中还列出了它为规则设置的字段，企业版可添加自定义检测位置。",
   tweak_http3: "HTTP/3（QUIC）",
   tweakDesc_http3: "向支持的客户端提供 HTTP/3。",
   tweak_0rtt: "0-RTT 连接恢复",

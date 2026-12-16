@@ -115,6 +115,10 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         : path.endsWith('/hold') ? { hold: false, hold_after: '2099-01-01T00:00:00Z', include_subdomains: true }
         : path.endsWith('/security-center/securitytxt') ? { enabled: true, contact: ['mailto:security@a.example.test'], expires: '2020-01-01T00:00:00Z',
             policy: ['https://a.example.test/policy'], preferred_languages: 'en' }
+        : path.endsWith('/leaked-credential-checks') ? { enabled: true }
+        : path.endsWith('/leaked-credential-checks/detections') ? [
+            { id: 'detect-1', username: 'lookup_json_string(http.request.body.raw, "email")', password: '' }, { username: 'no id' },
+            { id: 'detect-2', username: 'http.request.body.form["user"][0]', password: 'http.request.body.form["pass"][0]' }]
         : { id: 'record', name: 'www.a.example.test', type: 'A', content: '192.0.2.1' };
       return Response.json({ success: true, result });
     });
@@ -209,7 +213,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(27);
+      expect((await discovered.json() as any).result.tools).toHaveLength(28);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -321,6 +325,25 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
           canonical: [], policy: ['https://a.example.test/policy'], hiring: [], preferredLanguages: 'en', expired: true },
       });
       expect((await call(row.token, 'get_security_txt', { zone_id: 'zone-b' })).isError).toBe(true);
+      // A Free zone reads the switch and the fields it has; custom detection locations are not even asked for.
+      const leakedMark = cfCalls.length;
+      const leaked = (await call(row.token, 'get_leaked_credential_checks', { zone_id: 'zone-a' })).structuredContent;
+      expect(leaked).toMatchObject({ zone: 'a.example.test', plan: 'free', enabled: true, customAvailable: false, detections: null });
+      expect(leaked.fields.map((item: { available: boolean }) => item.available)).toEqual([true, false, false, false, false]);
+      expect(cfCalls.slice(leakedMark).map((call) => call.path)).toEqual(['/zones/zone-a/leaked-credential-checks']);
+      sqlite.run("UPDATE cf_zones SET plan_id = 'enterprise' WHERE cf_zone_id = 'zone-a'");
+      try {
+        const custom = (await call(row.token, 'get_leaked_credential_checks', { zone_id: 'zone-a' })).structuredContent;
+        // Password expressions stay behind the MCP read redaction.
+        expect(custom).toMatchObject({ plan: 'enterprise', customAvailable: true, detections: [
+          { id: 'detect-1', username: 'lookup_json_string(http.request.body.raw, "email")' },
+          { id: 'detect-2', username: 'http.request.body.form["user"][0]' }] });
+        expect(JSON.stringify(custom)).not.toContain('pass"][0]');
+        expect(custom.fields.every((item: { available: boolean }) => item.available)).toBe(true);
+      } finally {
+        sqlite.run("UPDATE cf_zones SET plan_id = 'free' WHERE cf_zone_id = 'zone-a'");
+      }
+      expect((await call(row.token, 'get_leaked_credential_checks', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);
