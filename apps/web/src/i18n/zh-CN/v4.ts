@@ -14,6 +14,7 @@ export const zhCNV4 = {
   nav_tunnels: "隧道",
   nav_emailRouting: "电子邮件路由",
   nav_lists: "列表",
+  nav_bulkRedirects: "批量重定向",
   nav_openapi: "API 浏览器",
   nav_mcp: "MCP 与审批",
   nav_notifications: "通知",

@@ -1,5 +1,5 @@
 import {
-  ArchiveIcon, BellIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
+  ArchiveIcon, ArrowsSplitIcon, BellIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
   ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, ShieldCheckeredIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
@@ -43,6 +43,7 @@ export const NAV_ICONS = {
   tunnels: PathIcon,
   emailRouting: EnvelopeSimpleIcon,
   lists: ListChecksIcon,
+  bulkRedirects: ArrowsSplitIcon,
   openapi: TerminalWindowIcon,
   mcp: PlugIcon,
   notifications: BellIcon,
@@ -83,7 +84,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },
-  { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists')] },
+  { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists'), item('bulkRedirects', '/bulk-redirects')] },
   {
     id: 'integrations', label: 'navg_integrations', items: [
       item('openapi', '/openapi', { capability: 'openapi:read' }), item('mcp', '/integrations/mcp'), item('notifications', '/notifications'),

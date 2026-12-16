@@ -12,6 +12,7 @@ export const enV4 = {
   nav_tunnels: "Tunnels",
   nav_emailRouting: "Email Routing",
   nav_lists: "Lists",
+  nav_bulkRedirects: "Bulk Redirects",
   nav_openapi: "API explorer",
   nav_mcp: "MCP & approvals",
   nav_notifications: "Notifications",

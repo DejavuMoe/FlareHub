@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { checked, isIpOrCidr, pattern } from './validation';
+import { checked, formatted, isIpOrCidr, keyed, pattern } from './validation';
 import type { PlanTier } from './zone-settings';
 
 /**
@@ -142,3 +142,39 @@ export function listItemKey(item: Partial<{ ip: string; hostname: { url_hostname
   if (item.redirect) return item.redirect.source_url;
   return '';
 }
+
+// ---------------------------------------------------------------------------------------
+// Bulk Redirects: rules in the account's `http_request_redirect` entry point ruleset, each sending requests that
+// match a redirect list's source URLs to their targets. The first enabled rule whose list matches wins.
+// ---------------------------------------------------------------------------------------
+
+export const BULK_REDIRECT_PHASE = 'http_request_redirect';
+/** The request field a bulk redirect rule looks up in its list. */
+export const BULK_REDIRECT_KEY = 'http.request.full_uri';
+
+/** Bulk Redirect rules per account, by its best plan. */
+export const BULK_REDIRECT_RULE_LIMITS: Record<PlanTier, number> = { free: 15, pro: 15, business: 15, enterprise: 50 };
+
+/** The expression Cloudflare's dashboard writes for a rule that uses `list`. */
+export function bulkRedirectExpression(list: string): string {
+  return `${BULK_REDIRECT_KEY} in $${list}`;
+}
+
+const ruleList = z.string().trim().min(1).max(50).regex(...pattern('listName'));
+const ruleDescription = z.string().trim().max(500);
+
+export const CreateBulkRedirectSchema = z.object({
+  description: ruleDescription.default(''),
+  list: ruleList,
+  enabled: z.boolean().default(true),
+}).strict();
+export type CreateBulkRedirectInput = z.input<typeof CreateBulkRedirectSchema>;
+
+export const UpdateBulkRedirectSchema = z.object({
+  description: ruleDescription.optional(),
+  list: ruleList.optional(),
+  enabled: z.boolean().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update', ...keyed('nothingToUpdate') });
+
+/** Every rule of the entry point, in the order they should run. */
+export const ReorderBulkRedirectsSchema = z.object({ ids: z.array(formatted('cfId')).min(1).max(50) }).strict();
