@@ -150,52 +150,138 @@ function describeErrors(errors: CfApiMessage[], fallback: string): string {
   return text.length > MAX_UPSTREAM_MESSAGE_LENGTH ? `${text.slice(0, MAX_UPSTREAM_MESSAGE_LENGTH - 1)}…` : text;
 }
 
+export interface CfSendOptions {
+  method?: string;
+  query?: CfFetchOptions['query'];
+  body?: BodyInit;
+  /** Extra request headers. Credentials are added last and cannot be overridden. */
+  headers?: Record<string, string>;
+  priority?: RequestPriority;
+  timeoutMs?: number;
+  /** Prefix of the error raised when the request never got an answer. */
+  failureLabel?: string;
+}
+
+export interface CfRetryPolicy {
+  /** Extra attempts after the first one. 0 turns retrying off. */
+  retries: number;
+  /** Delay before the first retry; doubles on each further one, with up to 50% jitter added. */
+  baseDelayMs: number;
+}
+
+const DEFAULT_RETRY: CfRetryPolicy = { retries: 2, baseDelayMs: 250 };
+let retryPolicy: CfRetryPolicy = DEFAULT_RETRY;
+
+/** Changes how reads are retried (tests and the offline demo turn it off or shorten it). */
+export function setCloudflareRetry(policy?: Partial<CfRetryPolicy>): void {
+  retryPolicy = { ...DEFAULT_RETRY, ...policy };
+}
+
+/** Gateway failures: the request did not reach, or did not get an answer from, the API itself. */
+const RETRYABLE_STATUS = new Set([502, 503, 504]);
+
+const isTimeout = (err: unknown) => err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+
 /**
- * Authenticated Cloudflare REST v4 call. Enforces the per-identity rate limiter, parses the
- * standard `{ success, errors, messages, result }` envelope and throws CloudflareApiError on
- * failure.
+ * The one place a request leaves for Cloudflare. Every caller gets the same guarantees:
+ * - counted against the identity's rate-limit bucket, once per attempt;
+ * - the URL is checked to still be the Cloudflare API;
+ * - redirects are refused, so credentials are never replayed elsewhere;
+ * - a 429 blocks the identity for the time Cloudflare asks for;
+ * - a GET that fails in transit (connection error, 502, 503, 504) is tried again with backoff. Writes are never
+ *   retried: a write that timed out may still have been applied. Timeouts are not retried either, so a slow
+ *   upstream cannot hold a request for several timeout periods.
+ *
+ * Returns the response whatever its status; callers decide how to read an error body.
+ */
+export async function cfSend(auth: CfAuth, path: string, opts: CfSendOptions = {}): Promise<Response> {
+  const key = rateLimitKeyFor(auth);
+  const method = (opts.method ?? 'GET').toUpperCase();
+  const url = buildUrl(path, opts.query);
+  const headers = { ...opts.headers, ...buildAuthHeaders(auth) };
+  const attempts = method === 'GET' ? retryPolicy.retries + 1 : 1;
+
+  let last: { res: Response } | { err: unknown } | undefined;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      cfRateLimiter.consume(key, opts.priority ?? 'interactive');
+    } catch (limited) {
+      // Out of budget before a retry: report the failure that was being retried, not the limiter.
+      if (!last) throw limited;
+      break;
+    }
+    if (attempt > 1) {
+      const delay = retryPolicy.baseDelayMs * 2 ** (attempt - 2);
+      await new Promise((resolve) => setTimeout(resolve, delay + Math.random() * delay * 0.5));
+    }
+    try {
+      const res = await fetchImpl(url, {
+        method,
+        headers,
+        body: opts.body,
+        signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+        // Never follow redirects: a redirected request would forward Cloudflare credentials.
+        redirect: 'manual',
+      });
+      assertNotRedirect(res);
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('retry-after'));
+        cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
+      }
+      last = { res };
+      if (!RETRYABLE_STATUS.has(res.status)) break;
+    } catch (err) {
+      if (err instanceof CloudflareApiError) throw err;
+      last = { err };
+      if (isTimeout(err)) break;
+    }
+  }
+  if (last && 'res' in last) return last.res;
+  throw new CloudflareApiError(
+    `${opts.failureLabel ?? 'Cloudflare request failed'}: ${sanitizeUpstreamMessage(last?.err, [auth.secret])}`,
+    0
+  );
+}
+
+/**
+ * `cfSend` for bodies that are not a JSON envelope (KV values, R2 objects, script content): returns the response
+ * when it succeeded and raises CloudflareApiError, with sanitized upstream errors, when it did not.
+ */
+export async function cfSendOk(auth: CfAuth, path: string, opts: CfSendOptions = {}): Promise<Response> {
+  const res = await cfSend(auth, path, opts);
+  if (res.ok) return res;
+  let errors: CfApiMessage[] = [];
+  try {
+    errors = sanitizeErrors(((await res.json()) as { errors?: unknown })?.errors, [auth.secret]);
+  } catch {
+    // non-JSON error body
+  }
+  throw new CloudflareApiError(describeErrors(errors, `HTTP ${res.status}`), res.status, errors);
+}
+
+/**
+ * Authenticated Cloudflare REST v4 call. Parses the standard `{ success, errors, messages, result }` envelope and
+ * throws CloudflareApiError on failure. See `cfSend` for the transport guarantees.
  */
 export async function cfFetch<T = unknown>(
   auth: CfAuth,
   path: string,
   opts: CfFetchOptions = {}
 ): Promise<CfEnvelope<T>> {
-  const key = rateLimitKeyFor(auth);
-  cfRateLimiter.consume(key, opts.priority ?? 'interactive');
+  const res = await cfSend(auth, path, {
+    method: opts.method,
+    query: opts.query,
+    priority: opts.priority,
+    timeoutMs: opts.timeoutMs,
+    headers: opts.body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  });
 
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...buildAuthHeaders(auth),
-  };
-  let body: string | undefined;
-  if (opts.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(opts.body);
-  }
+  return readEnvelope<T>(res, auth);
+}
 
-  let res: Response;
-  try {
-    res = await fetchImpl(buildUrl(path, opts.query), {
-      method: opts.method ?? 'GET',
-      headers,
-      body,
-      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-      // Never follow redirects: a redirected request would forward Cloudflare credentials.
-      redirect: 'manual',
-    });
-  } catch (err) {
-    throw new CloudflareApiError(
-      `Cloudflare request failed: ${sanitizeUpstreamMessage(err, [auth.secret])}`,
-      0
-    );
-  }
-  assertNotRedirect(res);
-
-  if (res.status === 429) {
-    const retryAfter = Number(res.headers.get('retry-after'));
-    cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
-  }
-
+/** Reads a REST v4 `{ success, errors, messages, result }` reply; raises CloudflareApiError when it reports failure. */
+export async function readEnvelope<T>(res: Response, auth: CfAuth): Promise<CfEnvelope<T>> {
   let envelope: CfEnvelope<T> | null = null;
   try {
     envelope = (await res.json()) as CfEnvelope<T>;
@@ -371,27 +457,14 @@ export async function cfGraphql<T = unknown>(
   variables: Record<string, unknown> = {},
   opts: CfGraphqlOptions = {}
 ): Promise<T> {
-  const key = rateLimitKeyFor(auth);
-  cfRateLimiter.consume(key, opts.priority ?? 'interactive');
-
-  let res: Response;
-  try {
-    res = await fetchImpl(assertCloudflareApiUrl(`${CF_API_BASE}/graphql`).toString(), {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...buildAuthHeaders(auth) },
-      body: JSON.stringify({ query, variables }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-      redirect: 'manual',
-    });
-  } catch (err) {
-    throw new CloudflareApiError(`Cloudflare GraphQL request failed: ${sanitizeUpstreamMessage(err, [auth.secret])}`, 0);
-  }
-  assertNotRedirect(res);
-
-  if (res.status === 429) {
-    const retryAfter = Number(res.headers.get('retry-after'));
-    cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
-  }
+  const res = await cfSend(auth, '/graphql', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+    priority: opts.priority,
+    timeoutMs: opts.timeoutMs,
+    failureLabel: 'Cloudflare GraphQL request failed',
+  });
 
   type GraphqlPayload = { data?: T | null; errors?: Array<{ message?: unknown }> | null };
   let payload: GraphqlPayload | null = null;

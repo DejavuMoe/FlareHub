@@ -2,23 +2,10 @@ import type { Context } from 'hono';
 import type { Capability } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, type AuthPrincipal } from '../auth/rbac';
-import {
-  assertCloudflareApiUrl,
-  assertNotRedirect,
-  buildAuthHeaders,
-  CF_API_BASE,
-  cfFetch,
-  cfFetchAll,
-  CloudflareApiError,
-  rateLimitKeyFor,
-  type CfApiMessage,
-  type CfAuth,
-  type CfResultInfo,
-  type FetchLike,
-} from '../cloudflare/client';
+import { cfFetch, cfFetchAll, cfSendOk, CloudflareApiError, type CfAuth, type CfResultInfo } from '../cloudflare/client';
 import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
-import { cfRateLimiter, type RequestPriority } from '../cloudflare/rate-limiter';
-import { MAX_UPSTREAM_MESSAGE_LENGTH, sanitizeUpstreamMessage } from '../cloudflare/redact';
+import type { RequestPriority } from '../cloudflare/rate-limiter';
+import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { sqlite } from '../db';
 import { ApiError } from '../lib/errors';
 import type { AppEnv } from '../lib/http';
@@ -199,16 +186,6 @@ export function pageInfo(info: CfResultInfo | undefined) {
 // Raw transport (KV values are not JSON envelopes)
 // =======================================================================================
 
-let rawFetch: FetchLike = (input, init) => fetch(input, init);
-
-/**
- * Overrides the transport used for Cloudflare calls whose body is not a JSON envelope
- * (KV value reads/writes). Tests point it at the same fake as `setCloudflareFetch`.
- */
-export function setDevPlatformFetch(impl?: FetchLike): void {
-  rawFetch = impl ?? ((input, init) => fetch(input, init));
-}
-
 export interface RawRequest {
   method: string;
   query?: Record<string, string | number | undefined>;
@@ -217,52 +194,17 @@ export interface RawRequest {
 }
 
 /**
- * Authenticated raw Cloudflare call with the same guarantees as `cfFetch`: rate limiting,
- * strict API URL check, no redirects and sanitized errors.
+ * Authenticated Cloudflare call whose body is not a JSON envelope (KV values, script content), in an account
+ * context. Same transport as `cfFetch`.
  */
-export async function cfRaw(ctx: AccountContext, path: string, req: RawRequest): Promise<Response> {
-  const key = rateLimitKeyFor(ctx.auth);
-  cfRateLimiter.consume(key, ctx.priority);
-  const url = new URL(`${CF_API_BASE}${path}`);
-  for (const [k, v] of Object.entries(req.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
-  assertCloudflareApiUrl(url);
-
-  const headers: Record<string, string> = { ...buildAuthHeaders(ctx.auth) };
-  if (req.contentType) headers['Content-Type'] = req.contentType;
-  let res: Response;
-  try {
-    res = await rawFetch(url.toString(), {
-      method: req.method,
-      headers,
-      body: req.body,
-      signal: AbortSignal.timeout(20_000),
-      redirect: 'manual',
-    });
-  } catch (err) {
-    throw new CloudflareApiError(`Cloudflare request failed: ${sanitizeUpstreamMessage(err, [ctx.auth.secret])}`, 0);
-  }
-  assertNotRedirect(res);
-  if (res.status === 429) {
-    const retryAfter = Number(res.headers.get('retry-after'));
-    cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
-  }
-  if (!res.ok) {
-    let errors: CfApiMessage[] = [];
-    try {
-      const body = (await res.json()) as { errors?: unknown };
-      if (Array.isArray(body?.errors)) {
-        errors = body.errors.slice(0, 5).map((e: any) => ({
-          code: typeof e?.code === 'number' ? e.code : 0,
-          message: sanitizeUpstreamMessage(typeof e?.message === 'string' ? e.message : 'Unknown error', [ctx.auth.secret]),
-        }));
-      }
-    } catch {
-      // non-JSON error body
-    }
-    const text = errors.length ? errors.map((e) => `${e.code}: ${e.message}`).join('; ') : `HTTP ${res.status}`;
-    throw new CloudflareApiError(text.slice(0, MAX_UPSTREAM_MESSAGE_LENGTH), res.status, errors);
-  }
-  return res;
+export function cfRaw(ctx: AccountContext, path: string, req: RawRequest): Promise<Response> {
+  return cfSendOk(ctx.auth, path, {
+    method: req.method,
+    query: req.query,
+    body: req.body,
+    headers: req.contentType ? { 'Content-Type': req.contentType } : undefined,
+    priority: ctx.priority,
+  });
 }
 
 /** Reads at most `limit` bytes of a body; reports whether more bytes were available. */

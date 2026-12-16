@@ -29,8 +29,7 @@ const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
 const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
 const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
-const { setDevPlatformFetch } = await import('../services/dev-platform');
-const { setStorageFetch, quoteIdent, R2_UPLOAD_LIMIT_BYTES } = await import('../services/storage');
+const { quoteIdent, R2_UPLOAD_LIMIT_BYTES } = await import('../services/storage');
 
 cfRateLimiter.reset();
 const app = createApp();
@@ -464,8 +463,6 @@ async function fakeCloudflare(input: string, init?: RequestInit): Promise<Respon
 }
 
 setCloudflareFetch(fakeCloudflare);
-setDevPlatformFetch(fakeCloudflare);
-setStorageFetch(fakeCloudflare);
 
 const owner = new Client();
 const viewer = new Client();
@@ -484,8 +481,6 @@ function auditRows(action: string) {
 
 afterAll(() => {
   setCloudflareFetch();
-  setDevPlatformFetch();
-  setStorageFetch();
   try {
     dbModule.sqlite.close();
   } catch {
