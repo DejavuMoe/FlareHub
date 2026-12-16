@@ -288,7 +288,7 @@ FLAREHUB_DEMO_ORIGIN=http://localhost:5173 pnpm --filter @flarehub/server demo  
 FLAREHUB_API=http://127.0.0.1:3466 pnpm --filter @flarehub/web dev
 ```
 
-Sign in as `riley@northwind.example` / `flarehub-demo-2026` (Owner). The demo data has 3 accounts and 12 zones, plus sample Workers, Pages, KV, D1, R2, tunnels and Email Routing. `Kite Labs` shows empty states and `flaky.example` shows upstream errors. Run `bun src/demo/verify.ts` to check every endpoint against the running demo.
+Sign in as `riley@northwind.example` / `flarehub-demo-2026` (Owner). The demo data has 3 accounts and 12 zones, plus sample Workers, Pages, KV, D1, R2, tunnels and Email Routing. `Kite Labs` shows empty states and `flaky.example` shows upstream errors. Run `bun src/demo/verify.ts` to check every endpoint against the running demo. The fake answers only methods and paths that Cloudflare's official API schema lists: a test checks its routes against `apps/server/src/data/cloudflare-api-routes.json`, which `pnpm --filter @flarehub/server api:routes` refreshes from [cloudflare/api-schemas](https://github.com/cloudflare/api-schemas).
 
 ### Project layout
 
