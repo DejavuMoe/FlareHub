@@ -1,3 +1,4 @@
+import { pattern } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -7,7 +8,7 @@ import { ApiError } from '../lib/errors';
 import { jsonBody, type AppEnv } from '../lib/http';
 import { seg } from '../services/dev-platform';
 import { actorFrom, zoneFromRequest, type ZoneContext } from '../services/zone-context';
-import { HOSTNAME, audited, foreignHosts } from './certificates';
+import { audited, foreignHosts } from './certificates';
 
 /**
  * Origin CA certificates: free certificates signed by Cloudflare, trusted only by Cloudflare, for the connection
@@ -48,7 +49,7 @@ export const ORIGIN_VALIDITY_DAYS = [7, 30, 90, 365, 730, 1095, 5475] as const;
 
 const CreateSchema = z
   .object({
-    hostnames: z.array(z.string().trim().toLowerCase().regex(HOSTNAME, 'Enter hostnames such as example.com or *.example.com')).min(1).max(100),
+    hostnames: z.array(z.string().trim().toLowerCase().regex(...pattern('wildcardHostname'))).min(1).max(100),
     keyType: z.enum(['rsa', 'ecc']).default('rsa'),
     validityDays: z.union(ORIGIN_VALIDITY_DAYS.map((days) => z.literal(days))).default(5475),
   })

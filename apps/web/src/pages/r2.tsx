@@ -2,6 +2,7 @@
  * R2 console: bucket list (per jurisdiction, name search, cursor pagination) and bucket detail with object browser,
  * public access, CORS, lifecycle, bucket lock, event notifications and settings.
  */
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
@@ -18,7 +19,7 @@ import { ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
 import {
-  R2_BUCKET_PATTERN, R2_JURISDICTIONS, R2_LOCATION_HINTS, R2_STORAGE_CLASSES, decodeBucketRef, encodeBucketRef, storageApi, storageKeys,
+  R2_JURISDICTIONS, R2_LOCATION_HINTS, R2_STORAGE_CLASSES, decodeBucketRef, encodeBucketRef, storageApi, storageKeys,
   type BucketRef, type R2Bucket, type R2Jurisdiction,
 } from '../lib/api-storage';
 import { notify } from '../lib/toast';
@@ -53,7 +54,7 @@ function CreateBucketDialog({ accountId, initialJurisdiction, onClose, onCreated
   const [touched, setTouched] = useState(false);
   const nameError = !name ? t('sto_required')
     : name.length < 3 || name.length > 63 ? t('sto_r2BucketLength')
-      : !R2_BUCKET_PATTERN.test(name) ? t('sto_r2BucketInvalid') : null;
+      : !FORMATS.r2Bucket.test(name) ? t('sto_r2BucketInvalid') : null;
   const scoped = jurisdiction !== 'default';
   const create = useMutation({
     mutationFn: () => storageApi.r2Create(accountId, {

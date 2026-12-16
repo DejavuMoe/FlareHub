@@ -1,3 +1,4 @@
+import { isEmail } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -30,7 +31,6 @@ import {
 import { DataTable, tableColumns } from '../../components/data-table';
 
 type ActionKind = 'forward' | 'worker' | 'drop';
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LOCAL_RE = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/i;
 
 function invalidateEmail(zoneId: string) {
@@ -128,7 +128,7 @@ function ActionFields({ zone, kind, onKind, destination, onDestination, worker, 
         </span>,
       }))} />
     {kind === 'forward' && <DestinationField zone={zone} value={destination} onChange={onDestination} onView={onView}
-      error={touched && !EMAIL_RE.test(destination.trim()) ? t('net_errEmail') : undefined} />}
+      error={touched && !isEmail(destination.trim()) ? t('net_errEmail') : undefined} />}
     {kind === 'worker' && <WorkerField accountId={zone.cfAccountId} value={worker} onChange={onWorker}
       error={touched && !worker.trim() ? t('net_errRequired') : undefined} />}
     {kind === 'drop' && <div className="flex items-end pb-2 text-sm text-kumo-subtle">{t('net_emailActionHint_drop')}</div>}
@@ -136,7 +136,7 @@ function ActionFields({ zone, kind, onKind, destination, onDestination, worker, 
 }
 
 function actionValid(kind: ActionKind, destination: string, worker: string) {
-  return kind === 'drop' || (kind === 'forward' ? EMAIL_RE.test(destination.trim()) : worker.trim().length > 0);
+  return kind === 'drop' || (kind === 'forward' ? isEmail(destination.trim()) : worker.trim().length > 0);
 }
 
 // =======================================================================================
@@ -261,7 +261,7 @@ function RuleDialog({ zone, rule, existing, onView, onClose }: {
   const trimmed = local.trim();
   const address = trimmed.includes('@') ? trimmed.toLowerCase() : `${trimmed.toLowerCase()}@${domain}`;
   const localIssue = !trimmed ? 'net_errRequired'
-    : trimmed.includes('@') ? (!EMAIL_RE.test(trimmed) ? 'net_errEmail' : !trimmed.toLowerCase().endsWith('@' + domain) ? 'net_errOtherDomain' : null)
+    : trimmed.includes('@') ? (!isEmail(trimmed) ? 'net_errEmail' : !trimmed.toLowerCase().endsWith('@' + domain) ? 'net_errOtherDomain' : null)
       : !LOCAL_RE.test(trimmed) ? 'net_errLocalPart' : null;
   const duplicate = existing.some((other) => other.id !== rule?.id && (ruleAddress(other) ?? '').toLowerCase() === address);
   const priorityIssue = priority.trim() && (!/^\d+$/.test(priority.trim()) || Number(priority) > 1_000_000) ? 'net_errPriority' : null;

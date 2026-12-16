@@ -1,3 +1,4 @@
+import { isEmail } from '@flarehub/shared';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
@@ -19,7 +20,6 @@ import { deleteWithUndo } from '../../lib/undo';
 import { actionTarget, useEmailAddresses, useEmailRouting } from './email-shared';
 import { DataTable, tableColumns } from '../../components/data-table';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 90;
 
 type Dialog = { kind: 'add' } | { kind: 'delete'; address: EmailAddress };
@@ -144,7 +144,7 @@ function AddAddressDialog({ accountId, existing, onClose }: { accountId: string;
   const [touched, setTouched] = useState(false);
   const value = email.trim();
   const duplicate = existing.some((address) => address.email.toLowerCase() === value.toLowerCase());
-  const issue = !EMAIL_RE.test(value) ? 'net_errEmail' : value.length > EMAIL_MAX ? 'net_errEmailLength' : duplicate ? 'net_errAddressExists' : null;
+  const issue = !isEmail(value) ? 'net_errEmail' : value.length > EMAIL_MAX ? 'net_errEmailLength' : duplicate ? 'net_errAddressExists' : null;
   const create = useMutation({
     mutationFn: () => netApi.createEmailAddress(accountId, value),
     onSuccess: ({ address }) => {

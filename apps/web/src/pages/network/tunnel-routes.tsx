@@ -1,3 +1,4 @@
+import { isCidr } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
@@ -17,22 +18,6 @@ import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
 
 const COMMENT_MAX = 100;
-
-/** IPv4 / IPv6 network in CIDR notation (mirrors the server's `isCidr`). */
-export function isCidr(value: string): boolean {
-  const [address = '', prefix, ...rest] = value.trim().split('/');
-  if (rest.length || prefix === undefined || !/^\d{1,3}$/.test(prefix)) return false;
-  const bits = Number(prefix);
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(address)) {
-    return bits <= 32 && address.split('.').every((octet) => Number(octet) <= 255 && String(Number(octet)) === octet);
-  }
-  if (!address.includes(':') || bits > 128 || !/^[0-9a-f:.]+$/i.test(address)) return false;
-  const halves = address.split('::');
-  if (halves.length > 2) return false;
-  const groups = halves.flatMap((half) => (half ? half.split(':') : []));
-  if (groups.some((group) => !/^[0-9a-f]{1,4}$/i.test(group))) return false;
-  return halves.length === 2 ? groups.length < 8 : groups.length === 8;
-}
 
 export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId: string; tunnel: Tunnel; canWrite: boolean }) {
   const { t } = useTranslation();

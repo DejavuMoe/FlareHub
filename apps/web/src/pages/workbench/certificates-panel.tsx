@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge, type BadgeVariant } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -21,7 +22,6 @@ const certificatesKey = (zoneId: string) => ['zone', zoneId, 'certificates'] as 
 const AUTHORITIES: CertificateAuthority[] = ['google', 'lets_encrypt', 'ssl_com'];
 const METHODS: CertificateValidationMethod[] = ['txt', 'http', 'email'];
 const VALIDITIES = [14, 30, 90, 365] as const;
-export const HOSTNAME = /^(\*\.)?(?=.{1,253}$)(?!-)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/;
 const DAY = 86_400_000;
 /** Renewal normally happens a month ahead, so a certificate this close to its end is one that failed to renew. */
 const EXPIRY_WARNING_DAYS = 14;
@@ -95,7 +95,7 @@ function OrderDialog({ zoneId, zoneName, quota, onClose, onOrdered }: {
   const [touched, setTouched] = useState(false);
   const letsEncrypt = authority === 'lets_encrypt';
   const hosts = [...new Set(hostsText.split(/[\s,]+/).map((host) => host.trim().toLowerCase()).filter(Boolean))];
-  const invalid = hosts.filter((host) => !HOSTNAME.test(host));
+  const invalid = hosts.filter((host) => !FORMATS.wildcardHostname.test(host));
   const foreign = hosts.filter((host) => {
     const bare = host.replace(/^\*\./, '');
     return !invalid.includes(host) && bare !== zoneName && !bare.endsWith('.' + zoneName);

@@ -1,6 +1,7 @@
 /**
  * R2 bucket settings: public access (r2.dev + custom domains), event notifications and general settings.
  */
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button, LinkButton } from '@cloudflare/kumo/components/button';
@@ -27,8 +28,6 @@ import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable } from '../../components/data-table';
-
-const HOSTNAME = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : undefined;
@@ -60,7 +59,7 @@ function AddDomainDialog({ accountId, bucket, onClose }: { accountId: string; bu
   const [touched, setTouched] = useState(false);
   const host = domain.trim().toLowerCase();
   const domainError = !host ? t('sto_required')
-    : !HOSTNAME.test(host) ? t('sto_r2DomainInvalid')
+    : !FORMATS.hostname.test(host) ? t('sto_r2DomainInvalid')
       : zone && host !== zone.name && !host.endsWith('.' + zone.name) ? t('sto_r2DomainNotInZone', { zone: zone.name }) : null;
   const add = useMutation({
     mutationFn: () => storageApi.r2AddDomain(accountId, bucket, { domain: host, zoneId: zone!.cfZoneId, enabled, minTls }),

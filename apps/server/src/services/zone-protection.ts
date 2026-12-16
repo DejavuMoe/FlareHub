@@ -1,3 +1,4 @@
+import { FORMAT_HINTS, FORMATS } from '@flarehub/shared';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------------------
@@ -60,13 +61,12 @@ export function releaseUntil(value: string | undefined, now = Date.now()): strin
 
 // ---- security.txt ----------------------------------------------------------------------
 
-const URI = /^[a-z][a-z0-9+.-]*:\S+$/i;
 const MAX_ENTRIES = 20;
 
 /** A URI with one of `schemes`; `https:` URLs must parse. */
 function uri(schemes: string[], label: string) {
   return z.string().trim().max(512).refine((value) => {
-    if (!URI.test(value)) return false;
+    if (!FORMATS.uri.test(value)) return false;
     const scheme = value.slice(0, value.indexOf(':')).toLowerCase();
     if (!schemes.includes(scheme)) return false;
     if (scheme !== 'https') return true;
@@ -80,8 +80,6 @@ function uri(schemes: string[], label: string) {
 
 const list = (schemes: string[], label: string) => z.array(uri(schemes, label)).max(MAX_ENTRIES).default([]);
 
-/** RFC 5646 tags separated by commas, such as `en, zh-CN`. */
-const LANGUAGES = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*(?:\s*,\s*[a-z]{2,8}(?:-[a-z0-9]{1,8})*)*$/i;
 
 export const SecurityTxtSchema = z.object({
   enabled: z.boolean().default(true),
@@ -95,7 +93,7 @@ export const SecurityTxtSchema = z.object({
   canonical: list(['https'], 'Canonical'),
   policy: list(['https'], 'Policy'),
   hiring: list(['https'], 'Hiring'),
-  preferredLanguages: z.string().trim().max(200).refine((value) => !value || LANGUAGES.test(value), 'Preferred languages are language tags such as en, zh-CN').default(''),
+  preferredLanguages: z.string().trim().max(200).refine((value) => !value || FORMATS.languageTags.test(value), FORMAT_HINTS.languageTags).default(''),
 }).strict().superRefine((file, ctx) => {
   // A stale file must not be served; one that is not served may keep its old date (turning off an expired file).
   if (file.enabled && Date.parse(file.expires) <= Date.now()) ctx.addIssue({ code: 'custom', path: ['expires'], message: 'Expires must be in the future while the file is served' });
