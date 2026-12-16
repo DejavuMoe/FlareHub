@@ -43,11 +43,17 @@ export const FORMATS = {
   languageTags: /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*(?:\s*,\s*[a-z]{2,8}(?:-[a-z0-9]{1,8})*)*$/i,
   /** ISO 3166-1 alpha-2, or T1 for Tor exit nodes. */
   countryCode: /^(?:[A-Z]{2}|T1)$/i,
+  /** A custom list name, as rule expressions reference it (`$office_networks`). */
+  listName: /^[a-z0-9_]+$/,
+  /** A hostname list entry (lower case): a host name, optionally starting with `*.`. */
+  listHostname: /^(?:\*\.)?(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/,
 } as const;
 
 export type PatternName = keyof typeof FORMATS;
-/** Named formats: the patterns above, and `cidr` (checked by `isCidr`). */
-export type FormatName = PatternName | 'cidr';
+/** Formats checked by code rather than a pattern (see `checked()`). */
+export type CheckedName = 'cidr' | 'ipOrCidr' | 'redirectSource' | 'redirectTarget';
+/** Named formats: the patterns above, and those checked by code. */
+export type FormatName = PatternName | CheckedName;
 
 /** English explanation sent by the server; forms show their own text for `format`. */
 export const FORMAT_HINTS: Record<FormatName, string> = {
@@ -72,7 +78,12 @@ export const FORMAT_HINTS: Record<FormatName, string> = {
   uri: 'Expected a URI such as mailto:security@example.com',
   languageTags: 'Expected language tags separated by commas, such as en, zh-CN',
   countryCode: 'Expected a two-letter country code, or T1 for Tor',
+  listName: 'Use lowercase letters, digits and "_"',
+  listHostname: 'Enter a hostname such as example.com or *.example.com',
   cidr: 'Enter a network in CIDR notation, e.g. 10.0.0.0/8, 192.168.1.10/32 or 2001:db8::/32',
+  ipOrCidr: 'Enter an IP address or a network, e.g. 192.0.2.1, 10.0.0.0/8 or 2001:db8::/32',
+  redirectSource: 'Enter a URL such as example.com/old-path (the scheme is optional)',
+  redirectTarget: 'Enter a full URL such as https://example.com/new-path',
 };
 
 const FORMAT_BY_PATTERN = new Map<string, PatternName>(
@@ -94,15 +105,26 @@ export function isEmail(value: string): boolean {
   return z.regexes.email.test(value);
 }
 
+/** A string that passes `test`, reported as the named format when it does not. */
+export function checked(name: CheckedName, test: (value: string) => boolean) {
+  return z.string().refine(test, { message: FORMAT_HINTS[name], params: { format: name } });
+}
+
 const CIDR = z.union([z.cidrv4(), z.cidrv6()]);
+const IP_OR_CIDR = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
 
 /** An IPv4 or IPv6 network in CIDR notation: `10.0.0.0/8`, `192.168.1.10/32`, `2001:db8::/32`. */
 export function isCidr(value: string): boolean {
   return CIDR.safeParse(value.trim()).success;
 }
 
+/** An IPv4 or IPv6 address, or a network in CIDR notation. */
+export function isIpOrCidr(value: string): boolean {
+  return IP_OR_CIDR.safeParse(value.trim()).success;
+}
+
 /** A network in CIDR notation, reported as the `cidr` format. */
-export const CidrText = z.string().trim().max(64).refine(isCidr, { message: FORMAT_HINTS.cidr, params: { format: 'cidr' } });
+export const CidrText = z.string().trim().max(64).pipe(checked('cidr', isCidr));
 
 /**
  * A trimmed string that is empty, missing, or in the named format; reported like `formatted()` when it is not.
@@ -120,7 +142,7 @@ export function optionalFormatted(name: PatternName) {
  * key from this list (the web has a message for each).
  */
 export type IssueKey = 'required' | 'ipv4' | 'ipv6' | 'mismatch' | 'json' | 'nothingToUpdate' | 'httpsUrl' | 'scopeRequired'
-  | 'samePassword' | 'wrongPassword';
+  | 'samePassword' | 'wrongPassword' | 'taken' | 'duplicate';
 
 export function keyed(key: IssueKey) {
   return { params: { key } };

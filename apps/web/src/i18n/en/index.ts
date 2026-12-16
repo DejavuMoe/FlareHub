@@ -5,6 +5,7 @@ import { enCommon } from './common';
 import { enCompute } from './compute';
 import { enDns } from './dns';
 import { enFirewall } from './firewall';
+import { enLists } from './lists';
 import { enNetwork } from './network';
 import { enRules } from './rules';
 import { enSecurity } from './security';
@@ -19,5 +20,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enCompute, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enForm, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enCompute, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enForm, ...enStorage, ...enUx,
 };
