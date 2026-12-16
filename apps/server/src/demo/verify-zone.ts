@@ -94,6 +94,13 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       && errorPages.pages.length === (errorPages.available ? 10 : 0)
       && errorPages.pages.every((page: any) => ['default', 'customized'].includes(page.state) && Array.isArray(page.required_tokens)),
       `${zone.name}: error pages`, JSON.stringify(errorPages).slice(0, 160));
+    const managed = await read('managed-transforms');
+    if (!flaky) ctx.check(Array.isArray(managed?.transforms) && managed.transforms.length > 0
+      && managed.transforms.every((t: any) => ['request', 'response'].includes(t.direction) && typeof t.enabled === 'boolean' && !(t.enabled && t.has_conflict)),
+      `${zone.name}: managed transforms`, JSON.stringify(managed).slice(0, 160));
+    const normalization = await read('url-normalization');
+    if (!flaky) ctx.check(['cloudflare', 'rfc3986'].includes(normalization?.type) && ['incoming', 'both', 'none'].includes(normalization?.scope),
+      `${zone.name}: URL normalization`, JSON.stringify(normalization).slice(0, 160));
     const clientSide = await read('client-security');
     const listOk = (list: any) => list?.available === true ? Array.isArray(list.items) && list.total >= list.items.length
       : ['plan', 'not_entitled'].includes(list?.reason);
@@ -854,6 +861,34 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   ctx.check(defaultPage?.page?.state === 'default' && defaultPage.changed === true, 'error page returns to the default page', JSON.stringify(defaultPage).slice(0, 200));
   const unchanged = await ctx.send('PUT', `${cerZone}/error-pages/waf_block`, { state: 'default' });
   ctx.check(unchanged?.changed === false, 'returning a default page to the default changes nothing', JSON.stringify(unchanged).slice(0, 200));
+
+  // Managed Transforms: a transform the plan does not list is refused, two that conflict cannot both be on (checked on
+  // the Enterprise zone, nothing written); on the Pro zone visitor location headers go on, stay on, and go off again.
+  const managedPath = `${cerZone}/managed-transforms`;
+  const turn = (id: string, enabled: boolean) => ({ managed_request_headers: [{ id, enabled }] });
+  await ctx.send('PATCH', managedPath, {}, { expect: 400 });
+  await ctx.send('PATCH', managedPath, turn('add_true_client_ip_headers', true), { expect: 404 });
+  await ctx.send('PATCH', `/api/zones/${ctx.zone('northwind.example').cfZoneId}/managed-transforms`, turn('remove_visitor_ip_headers', true), { expect: 422 });
+  const locationOn = await ctx.send('PATCH', managedPath, turn('add_visitor_location_headers', true));
+  ctx.check(locationOn?.changed === true && locationOn.transforms?.find((t: any) => t.id === 'add_visitor_location_headers')?.enabled === true,
+    'managed transform on', JSON.stringify(locationOn).slice(0, 200));
+  const locationAgain = await ctx.send('PATCH', managedPath, turn('add_visitor_location_headers', true));
+  ctx.check(locationAgain?.changed === false, 'turning a managed transform on twice changes nothing', JSON.stringify(locationAgain).slice(0, 200));
+  const locationOff = await ctx.send('PATCH', managedPath, turn('add_visitor_location_headers', false));
+  ctx.check(locationOff?.changed === true && locationOff.transforms?.find((t: any) => t.id === 'add_visitor_location_headers')?.enabled === false,
+    'managed transform off', JSON.stringify(locationOff).slice(0, 200));
+
+  // URL normalization: unknown values are refused; the Pro zone moves to RFC 3986 for incoming and origin URLs and back.
+  const normalizationPath = `${cerZone}/url-normalization`;
+  const normalizationBefore = await ctx.get(normalizationPath);
+  await ctx.send('PUT', normalizationPath, { type: 'strict', scope: 'incoming' }, { expect: 400 });
+  const normalized = await ctx.send('PUT', normalizationPath, { type: 'rfc3986', scope: 'both' });
+  ctx.check(normalized?.type === 'rfc3986' && normalized.scope === 'both' && normalized.changed === true, 'URL normalization change',
+    JSON.stringify(normalized).slice(0, 200));
+  if (normalizationBefore?.type) {
+    const restored = await ctx.send('PUT', normalizationPath, { type: normalizationBefore.type, scope: normalizationBefore.scope });
+    ctx.check(restored?.type === normalizationBefore.type && restored.scope === normalizationBefore.scope, 'URL normalization restored', JSON.stringify(restored).slice(0, 200));
+  }
 
   // Client-side security: switched on on the Free scratch zone (off in the demo), then rolled back from its snapshot.
   const clientPath = `${base}/client-security`;

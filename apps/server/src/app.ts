@@ -36,6 +36,7 @@ import { storageAccountRoutes } from './routes/storage';
 import { zoneLifecycleRoutes } from './routes/zone-lifecycle';
 import { securityTxtRoutes, zoneHoldRoutes } from './routes/zone-protection';
 import { leakedCredentialRoutes } from './routes/leaked-credentials';
+import { managedTransformRoutes, urlNormalizationRoutes } from './routes/rule-settings';
 import { snippetRoutes, snippetRuleRoutes } from './routes/snippets';
 import { errorAssetRoutes, errorPageRoutes } from './routes/custom-errors';
 import { apiShieldRoutes, clientSecurityRoutes } from './routes/client-security';
@@ -186,6 +187,8 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/snippet-rules', snippetRuleRoutes)
     .route('/api/zones/:zoneId/error-assets', errorAssetRoutes)
     .route('/api/zones/:zoneId/error-pages', errorPageRoutes)
+    .route('/api/zones/:zoneId/managed-transforms', managedTransformRoutes)
+    .route('/api/zones/:zoneId/url-normalization', urlNormalizationRoutes)
     .route('/api/zones/:zoneId/client-security', clientSecurityRoutes)
     .route('/api/zones/:zoneId/api-shield', apiShieldRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
