@@ -228,12 +228,12 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
     },
   });
   // The switch flips at once; the request follows and a failure flips it back.
-  const proxy = useMutation({
-    mutationFn: (input: { id: string; proxied: boolean }) => dnsApi.batch(zoneId, { action: 'set_proxied', recordIds: [input.id], proxied: input.proxied }),
-    ...optimistic<DnsList, { id: string; proxied: boolean }>(dnsKey(zoneId), (data, input) => ({
-      ...data, records: data.records.map((record) => record.id === input.id ? { ...record, proxied: input.proxied } : record),
-    }), { invalidate: [['zone', zoneId, 'snapshots']] }),
-  });
+  const proxy = useMutation(optimistic(dnsKey(zoneId), (data: DnsList, input: { id: string; proxied: boolean }) => ({
+    ...data, records: data.records.map((record) => record.id === input.id ? { ...record, proxied: input.proxied } : record),
+  }), {
+    mutationFn: (input) => dnsApi.batch(zoneId, { action: 'set_proxied', recordIds: [input.id], proxied: input.proxied }),
+    invalidate: [['zone', zoneId, 'snapshots']],
+  }));
 
   /** Deletes without asking: the rows leave at once and can be brought back until the request is sent. */
   function remove(targets: DnsRecord[]) {
