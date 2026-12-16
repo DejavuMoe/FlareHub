@@ -126,21 +126,39 @@ export function dnsSyncTimes(cfZoneIds: string[]): Map<string, number> {
   return out;
 }
 
+/**
+ * Search rows are addressed by rowid, which each cache row remembers in `fts_rowid`. FTS5 can only look a row up
+ * fast by rowid or by a text match, so deleting "the row of this record" any other way scans the whole index, once
+ * per record.
+ */
 function upsertCacheRows(ctx: ZoneContext, records: DnsRecord[], syncedAt: number): void {
-  const upsert = sqlite.prepare(
-    `INSERT INTO cf_dns_records_cache (id, cf_zone_id, cf_record_id, type, name, content, proxied, ttl, priority, comment, raw_json, synced_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(cf_zone_id, cf_record_id) DO UPDATE SET
-       type = excluded.type, name = excluded.name, content = excluded.content, proxied = excluded.proxied,
-       ttl = excluded.ttl, priority = excluded.priority, comment = excluded.comment,
-       raw_json = excluded.raw_json, synced_at = excluded.synced_at`
+  const prior = sqlite.prepare<{ fts_rowid: number | null }, [string, string]>(
+    'SELECT fts_rowid FROM cf_dns_records_cache WHERE cf_zone_id = ? AND cf_record_id = ?'
   );
-  const delFts = sqlite.prepare(`DELETE FROM cf_assets_fts WHERE asset_type = 'dns' AND cf_zone_id = ? AND asset_id = ?`);
+  const delFts = sqlite.prepare('DELETE FROM cf_assets_fts WHERE rowid = ?');
   const insFts = sqlite.prepare(
     `INSERT INTO cf_assets_fts (asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle, content)
      VALUES ('dns', ?, ?, ?, ?, ?, ?)`
   );
+  const upsert = sqlite.prepare(
+    `INSERT INTO cf_dns_records_cache (id, cf_zone_id, cf_record_id, type, name, content, proxied, ttl, priority, comment, raw_json, synced_at, fts_rowid)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(cf_zone_id, cf_record_id) DO UPDATE SET
+       type = excluded.type, name = excluded.name, content = excluded.content, proxied = excluded.proxied,
+       ttl = excluded.ttl, priority = excluded.priority, comment = excluded.comment,
+       raw_json = excluded.raw_json, synced_at = excluded.synced_at, fts_rowid = excluded.fts_rowid`
+  );
   for (const r of records) {
+    const stale = prior.get(ctx.zone.cfZoneId, r.id)?.fts_rowid;
+    if (stale != null) delFts.run(stale);
+    const ftsRowid = insFts.run(
+      r.id,
+      ctx.zone.cfAccountId,
+      ctx.zone.cfZoneId,
+      r.name,
+      `${r.type} · ${r.content ?? ''} · ${ctx.zone.name}`,
+      `${r.name} ${r.type} ${r.content ?? ''} ${r.comment ?? ''}`
+    ).lastInsertRowid;
     upsert.run(
       randomUUID(),
       ctx.zone.cfZoneId,
@@ -153,34 +171,28 @@ function upsertCacheRows(ctx: ZoneContext, records: DnsRecord[], syncedAt: numbe
       r.priority ?? null,
       r.comment ?? null,
       JSON.stringify(r),
-      syncedAt
-    );
-    delFts.run(ctx.zone.cfZoneId, r.id);
-    insFts.run(
-      r.id,
-      ctx.zone.cfAccountId,
-      ctx.zone.cfZoneId,
-      r.name,
-      `${r.type} · ${r.content ?? ''} · ${ctx.zone.name}`,
-      `${r.name} ${r.type} ${r.content ?? ''} ${r.comment ?? ''}`
+      syncedAt,
+      ftsRowid
     );
   }
 }
 
 function removeCacheRows(cfZoneId: string, ids: string[]): void {
+  const delFts = sqlite.prepare(
+    'DELETE FROM cf_assets_fts WHERE rowid = (SELECT fts_rowid FROM cf_dns_records_cache WHERE cf_zone_id = ? AND cf_record_id = ?)'
+  );
   const del = sqlite.prepare('DELETE FROM cf_dns_records_cache WHERE cf_zone_id = ? AND cf_record_id = ?');
-  const delFts = sqlite.prepare(`DELETE FROM cf_assets_fts WHERE asset_type = 'dns' AND cf_zone_id = ? AND asset_id = ?`);
   for (const id of ids) {
-    del.run(cfZoneId, id);
     delFts.run(cfZoneId, id);
+    del.run(cfZoneId, id);
   }
 }
 
 /** Replaces the zone's cached records (and their FTS rows) with `records`. */
 export function replaceZoneCache(ctx: ZoneContext, records: DnsRecord[], syncedAt = Date.now()): void {
   sqlite.transaction(() => {
+    sqlite.run('DELETE FROM cf_assets_fts WHERE rowid IN (SELECT fts_rowid FROM cf_dns_records_cache WHERE cf_zone_id = ?)', [ctx.zone.cfZoneId]);
     sqlite.run('DELETE FROM cf_dns_records_cache WHERE cf_zone_id = ?', [ctx.zone.cfZoneId]);
-    sqlite.run(`DELETE FROM cf_assets_fts WHERE asset_type = 'dns' AND cf_zone_id = ?`, [ctx.zone.cfZoneId]);
     upsertCacheRows(ctx, records, syncedAt);
   })();
   zoneSyncMarker.set(ctx.zone.cfZoneId, syncedAt);
