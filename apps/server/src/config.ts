@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { z } from 'zod';
 
 /** Days each kind of history is kept; 0 keeps it forever. */
 export interface RetentionPolicy {
@@ -33,51 +34,127 @@ export interface AppConfig {
   webhookAllowPrivate: boolean;
 }
 
-const dataDir = resolve(process.env.FLAREHUB_DATA_DIR || resolve(process.cwd(), '../../data'));
-mkdirSync(dataDir, { recursive: true });
+type Env = Record<string, string | undefined>;
 
-/** Whole days from an env variable; anything that is not a non-negative number falls back to the default. */
-function days(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') return fallback;
-  const value = Number(raw);
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+/** Raised when the environment holds a value the server cannot run with. One line per problem. */
+export class ConfigError extends Error {
+  constructor(public problems: string[]) {
+    super(`Invalid configuration:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`);
+    this.name = 'ConfigError';
+  }
 }
 
-/** `FLAREHUB_TRUST_PROXY`: a hop count, or `true` for one proxy. */
-function proxyHops(raw: string | undefined): number {
-  const value = raw?.trim().toLowerCase();
-  if (!value || value === 'false') return 0;
-  if (value === 'true') return 1;
-  const hops = Number(value);
-  return Number.isInteger(hops) && hops > 0 ? hops : 0;
+const blank = (value: string | undefined) => (value === undefined || value.trim() === '' ? undefined : value.trim());
+
+/** An integer setting: unset takes the default, anything that is not an integer in range is a reported problem. */
+const integer = (min: number, max: number, fallback: number) =>
+  z.preprocess(blank, z.coerce.number().int().min(min).max(max).default(fallback));
+
+const flag = z.preprocess(
+  (value) => blank(value as string | undefined)?.toLowerCase(),
+  z.enum(['true', 'false']).default('false').transform((value) => value === 'true')
+);
+
+const EnvSchema = z.object({
+  PORT: integer(1, 65_535, 0),
+  FLAREHUB_PORT: integer(1, 65_535, 3456),
+  HOST: z.preprocess(blank, z.string().default('0.0.0.0')),
+  FLAREHUB_ORIGIN: z.preprocess(blank, z.string().optional()),
+  FLAREHUB_RP_ID: z.preprocess(blank, z.string().regex(/^[a-z0-9.-]+$/i, 'must be a hostname, without scheme, port or path').optional()),
+  FLAREHUB_RP_NAME: z.preprocess(blank, z.string().max(100).default('Flarehub')),
+  FLAREHUB_SESSION_TTL_DAYS: z.preprocess(blank, z.coerce.number().positive().max(3650).default(7)),
+  // A hop count, or `true` for one proxy.
+  FLAREHUB_TRUST_PROXY: z.preprocess(
+    (value) => ({ true: '1', false: '0' })[blank(value as string | undefined)?.toLowerCase() ?? ''] ?? blank(value as string | undefined),
+    z.coerce.number().int().min(0).max(16).default(0)
+  ),
+  FLAREHUB_WEBHOOK_ALLOW_PRIVATE: flag,
+  FLAREHUB_RETENTION_AUDIT_DAYS: integer(0, 36_500, 365),
+  FLAREHUB_RETENTION_SNAPSHOT_DAYS: integer(0, 36_500, 180),
+  FLAREHUB_RETENTION_DRIFT_RUN_DAYS: integer(0, 36_500, 90),
+  FLAREHUB_RETENTION_APPROVAL_DAYS: integer(0, 36_500, 180),
+  FLAREHUB_RETENTION_NOTIFICATION_DAYS: integer(0, 36_500, 90),
+  FLAREHUB_RETENTION_BULK_JOB_DAYS: integer(0, 36_500, 180),
+});
+
+/**
+ * Builds the configuration from an environment. A value that is set but unusable is an error, never a silent
+ * fallback: a typo in `FLAREHUB_RETENTION_AUDIT_DAYS` must not quietly become "delete after a year".
+ */
+export function loadConfig(env: Env, cwd = process.cwd()): AppConfig {
+  const parsed = EnvSchema.safeParse(env);
+  const problems = parsed.success ? [] : parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
+  const values = parsed.success ? parsed.data : EnvSchema.parse({});
+
+  const port = blank(env.PORT) ? values.PORT : values.FLAREHUB_PORT;
+  // Read straight from the environment, so a bad origin is reported together with any other problem.
+  let origin = blank(env.FLAREHUB_ORIGIN) ?? `http://localhost:${port}`;
+  let originHost = 'localhost';
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('scheme');
+    if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
+      problems.push(`FLAREHUB_ORIGIN: must be an origin such as https://flarehub.example.com, without a path (got "${origin}")`);
+    }
+    // What a browser sends in the Origin header: no trailing slash, default port dropped.
+    origin = url.origin;
+    originHost = url.hostname;
+  } catch {
+    problems.push(`FLAREHUB_ORIGIN: must be an http(s) origin such as https://flarehub.example.com (got "${origin}")`);
+  }
+  if (problems.length) throw new ConfigError(problems);
+
+  const dataDir = resolve(blank(env.FLAREHUB_DATA_DIR) ?? resolve(cwd, '../../data'));
+  return {
+    port,
+    host: values.HOST,
+    dataDir,
+    dbPath: resolve(blank(env.FLAREHUB_DB_PATH) ?? resolve(dataDir, 'flarehub.db')),
+    masterKeyPath: resolve(blank(env.FLAREHUB_MASTER_KEY_FILE) ?? resolve(dataDir, 'master.key')),
+    masterKeyEnv: env.FLAREHUB_MASTER_KEY,
+    rpId: values.FLAREHUB_RP_ID ?? originHost,
+    rpName: values.FLAREHUB_RP_NAME,
+    origin,
+    webDistDir: resolve(blank(env.FLAREHUB_WEB_DIST) ?? resolve(cwd, '../web/dist')),
+    sessionTtlMs: values.FLAREHUB_SESSION_TTL_DAYS * 24 * 60 * 60 * 1000,
+    trustProxy: values.FLAREHUB_TRUST_PROXY,
+    webhookAllowPrivate: values.FLAREHUB_WEBHOOK_ALLOW_PRIVATE,
+    retention: {
+      auditDays: values.FLAREHUB_RETENTION_AUDIT_DAYS,
+      snapshotDays: values.FLAREHUB_RETENTION_SNAPSHOT_DAYS,
+      driftRunDays: values.FLAREHUB_RETENTION_DRIFT_RUN_DAYS,
+      approvalDays: values.FLAREHUB_RETENTION_APPROVAL_DAYS,
+      notificationDays: values.FLAREHUB_RETENTION_NOTIFICATION_DAYS,
+      bulkJobDays: values.FLAREHUB_RETENTION_BULK_JOB_DAYS,
+    },
+  };
 }
 
-const port = Number(process.env.PORT || process.env.FLAREHUB_PORT || 3456);
-const host = process.env.HOST || '0.0.0.0';
-const origin = process.env.FLAREHUB_ORIGIN || `http://localhost:${port}`;
-const rpId = process.env.FLAREHUB_RP_ID || new URL(origin).hostname;
+/**
+ * Things that work but deserve a line in the log at start. Kept out of `loadConfig` so tests and tools that only
+ * read the configuration stay quiet.
+ */
+export function configWarnings(current: AppConfig): string[] {
+  const warnings: string[] = [];
+  const { protocol, hostname } = new URL(current.origin);
+  const local = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+  if (protocol === 'http:' && !local) {
+    warnings.push(
+      `FLAREHUB_ORIGIN is ${current.origin}: sessions and Cloudflare credentials travel unencrypted, and browsers refuse passkeys over plain HTTP. Put HTTPS in front (see docs/DEPLOYMENT.md).`
+    );
+  }
+  return warnings;
+}
 
-export const config: AppConfig = {
-  port,
-  host,
-  dataDir,
-  dbPath: resolve(process.env.FLAREHUB_DB_PATH || resolve(dataDir, 'flarehub.db')),
-  masterKeyPath: resolve(process.env.FLAREHUB_MASTER_KEY_FILE || resolve(dataDir, 'master.key')),
-  masterKeyEnv: process.env.FLAREHUB_MASTER_KEY,
-  rpId,
-  rpName: process.env.FLAREHUB_RP_NAME || 'Flarehub',
-  origin,
-  webDistDir: resolve(process.env.FLAREHUB_WEB_DIST || resolve(process.cwd(), '../web/dist')),
-  sessionTtlMs: Number(process.env.FLAREHUB_SESSION_TTL_DAYS || 7) * 24 * 60 * 60 * 1000,
-  trustProxy: proxyHops(process.env.FLAREHUB_TRUST_PROXY),
-  webhookAllowPrivate: process.env.FLAREHUB_WEBHOOK_ALLOW_PRIVATE?.trim().toLowerCase() === 'true',
-  retention: {
-    auditDays: days('FLAREHUB_RETENTION_AUDIT_DAYS', 365),
-    snapshotDays: days('FLAREHUB_RETENTION_SNAPSHOT_DAYS', 180),
-    driftRunDays: days('FLAREHUB_RETENTION_DRIFT_RUN_DAYS', 90),
-    approvalDays: days('FLAREHUB_RETENTION_APPROVAL_DAYS', 180),
-    notificationDays: days('FLAREHUB_RETENTION_NOTIFICATION_DAYS', 90),
-    bulkJobDays: days('FLAREHUB_RETENTION_BULK_JOB_DAYS', 180),
-  },
-};
+function loadOrExit(): AppConfig {
+  try {
+    return loadConfig(process.env);
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[flarehub] ${err.message}`);
+    process.exit(1);
+  }
+}
+
+export const config: AppConfig = loadOrExit();
+mkdirSync(config.dataDir, { recursive: true });
