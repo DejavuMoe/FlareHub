@@ -8,6 +8,7 @@ import { registerRulesetRoutes } from './fake-rulesets';
 import { registerSnippetRoutes } from './fake-snippets';
 import { registerCustomErrorRoutes } from './fake-custom-errors';
 import { registerRuleSettingRoutes } from './fake-rule-settings';
+import { registerPageRuleRoutes } from './fake-page-rules';
 import { fail, notFound, ok, page, route, upstreamFailure } from './router';
 import { clone, daysAgo, hex, hoursAgo, minutesAgo, newId, nowIso, randInt } from './util';
 
@@ -582,6 +583,7 @@ function registerFirewallRoutes(): void {
   registerSnippetRoutes();
   registerCustomErrorRoutes();
   registerRuleSettingRoutes();
+  registerPageRuleRoutes();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1093,7 +1095,7 @@ function registerExplorerRoutes(): void {
     { hostname: req.zone.name, certificate_status: req.zone.status === 'active' ? 'active' : 'pending_validation', validation_method: 'txt', signature: 'ECDSAWithSHA256', brand_check: false },
   ]);
   // Products the demo zones do not use: valid, empty collections.
-  for (const path of ['custom_hostnames', 'pagerules', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'logpush/jobs', 'snippets']) {
+  for (const path of ['custom_hostnames', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'logpush/jobs', 'snippets']) {
     route('GET', `/zones/:zoneId/${path}`, (req) => page([], req.query));
   }
   route('GET', '/zones/:zoneId/subscription', (req) => ({

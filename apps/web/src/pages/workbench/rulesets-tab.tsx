@@ -23,6 +23,7 @@ import { RuleTester } from './rules-tools';
 import { ErrorAssetsPanel } from './rules/error-assets-panel';
 import { ErrorPagesPanel } from './rules/error-pages-panel';
 import { ManagedTransformsPanel } from './rules/managed-transforms-panel';
+import { PageRulesListItem, PageRulesPanel } from './rules/page-rules-panel';
 import { SnippetsListItem, SnippetsPanel } from './rules/snippets-panel';
 import { PhaseJsonEditor } from './rules/phase-json-editor';
 import { phaseDescription, phaseLabel } from './rules/phases';
@@ -67,7 +68,8 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const snippetsView = view === 'snippets';
   // Zone-wide settings of the rules engine: URL normalization and Managed Transforms.
   const settingsView = view === 'settings';
-  const phaseView = !snippetsView && !settingsView;
+  const pageRulesView = view === 'page-rules';
+  const phaseView = !snippetsView && !settingsView && !pageRulesView;
   const current = phases.find((phase) => phase.phase === view) ?? phases[0];
   const label = (phase: PhaseState) => phaseLabel(t, phase.phase, phase.label);
 
@@ -200,6 +202,8 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
         meta={<span className="mt-1 block pr-1"><QuotaBar used={phase.used ?? 0} limit={phase.limit} label={t('rul_quotaOf', { phase: label(phase) })} /></span>} />)}
       <SnippetsListItem zoneId={zoneId} plan={plan} selected={snippetsView}
         onSelect={() => { settlePending(); setSearch({ view: 'snippets', item: undefined }); }} />
+      <PageRulesListItem zoneId={zoneId} selected={pageRulesView}
+        onSelect={() => { settlePending(); setSearch({ view: 'page-rules', item: undefined }); }} />
       <ListItem selected={settingsView} title={t('rs_title')} trailing={<GearSixIcon size={14} className="text-kumo-subtle" aria-hidden />}
         onSelect={() => { settlePending(); setSearch({ view: 'settings', item: undefined }); }} />
     </nav>
@@ -209,7 +213,10 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
     <SplitView listWidth="17rem" list={phaseList}>
       {snippetsView ? <SnippetsPanel zoneId={zoneId} plan={plan} regexAllowed={regexAllowed} item={item}
         onItem={(next) => setSearch({ view: 'snippets', item: next }, next !== undefined)} />
-      : settingsView ? <><UrlNormalizationPanel zoneId={zoneId} /><ManagedTransformsPanel zoneId={zoneId} /></> : <>
+      : settingsView ? <><UrlNormalizationPanel zoneId={zoneId} /><ManagedTransformsPanel zoneId={zoneId} /></>
+      : pageRulesView ? <PageRulesPanel zoneId={zoneId}
+        onDraft={(phase, rule) => { setFilter(''); setSeed(rule); setSearch({ view: phase, item: 'new' }, false); }}
+        onSettings={() => setSearch({ view: 'settings', item: undefined }, false)} /> : <>
         <Panel
           title={label(current)}
           description={phaseDescription(t, current.phase)}

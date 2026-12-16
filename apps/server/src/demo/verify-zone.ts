@@ -101,6 +101,12 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const normalization = await read('url-normalization');
     if (!flaky) ctx.check(['cloudflare', 'rfc3986'].includes(normalization?.type) && ['incoming', 'both', 'none'].includes(normalization?.scope),
       `${zone.name}: URL normalization`, JSON.stringify(normalization).slice(0, 160));
+    const pageRules = await read('page-rules');
+    const pageRuleLimit = ({ free: 3, pro: 20, business: 50, enterprise: 125 } as Record<string, number>)[pageRules?.plan];
+    if (!flaky) ctx.check(pageRules?.limit === pageRuleLimit && Array.isArray(pageRules.rules)
+      && pageRules.rules.every((rule: any, i: number) => typeof rule.pattern === 'string' && Array.isArray(rule.actions) && ['active', 'disabled'].includes(rule.status)
+        && (i === 0 || pageRules.rules[i - 1].priority >= rule.priority)),
+      `${zone.name}: page rules`, JSON.stringify(pageRules).slice(0, 160));
     const clientSide = await read('client-security');
     const listOk = (list: any) => list?.available === true ? Array.isArray(list.items) && list.total >= list.items.length
       : ['plan', 'not_entitled'].includes(list?.reason);
@@ -877,6 +883,21 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   const locationOff = await ctx.send('PATCH', managedPath, turn('add_visitor_location_headers', false));
   ctx.check(locationOff?.changed === true && locationOff.transforms?.find((t: any) => t.id === 'add_visitor_location_headers')?.enabled === false,
     'managed transform off', JSON.stringify(locationOff).slice(0, 200));
+
+  // Page Rules: the Free scratch zone's redirect is turned off and on again; unknown rules and statuses are refused.
+  const labsPageRules = (await ctx.get(`${base}/page-rules`))?.rules ?? [];
+  ctx.check(labsPageRules.length > 0, 'the Free scratch zone has a Page Rule', JSON.stringify(labsPageRules).slice(0, 200));
+  if (labsPageRules[0]) {
+    const pageRulePath = `${base}/page-rules/${labsPageRules[0].id}`;
+    const original = labsPageRules[0].status;
+    const flipped = original === 'active' ? 'disabled' : 'active';
+    await ctx.send('PATCH', pageRulePath, { status: 'paused' }, { expect: 400 });
+    await ctx.send('PATCH', `${base}/page-rules/${'f'.repeat(32)}`, { status: 'disabled' }, { expect: 404 });
+    const toggled = await ctx.send('PATCH', pageRulePath, { status: flipped });
+    ctx.check(toggled?.changed === true && toggled.rule?.status === flipped, 'Page Rule turned off and on', JSON.stringify(toggled).slice(0, 200));
+    const restoredRule = await ctx.send('PATCH', pageRulePath, { status: original });
+    ctx.check(restoredRule?.rule?.status === original, 'Page Rule status restored', JSON.stringify(restoredRule).slice(0, 200));
+  }
 
   // URL normalization: unknown values are refused; the Pro zone moves to RFC 3986 for incoming and origin URLs and back.
   const normalizationPath = `${cerZone}/url-normalization`;
