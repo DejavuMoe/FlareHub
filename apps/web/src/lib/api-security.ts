@@ -1,6 +1,7 @@
 /**
  * Security API client (zone Security tab). WAF managed rules: the managed rulesets a zone may deploy, the deployed
- * ones with their overrides, and the exceptions that skip them.
+ * ones with their overrides, and the exceptions that skip them. HTTP DDoS: the overrides that tune Cloudflare's
+ * always-on HTTP DDoS protection.
  */
 import { api, endpoint, type PlanId, type ZoneRef } from './api';
 
@@ -147,4 +148,76 @@ export const wafApi = {
     api<WafWriteResult>(endpoint(base(zoneId) + '/exceptions', ruleId), { method: 'PATCH', body: patch }),
   deleteException: (zoneId: string, ruleId: string) =>
     api<WafWriteResult>(endpoint(base(zoneId) + '/exceptions', ruleId), { method: 'DELETE' }),
+};
+
+// ---- HTTP DDoS Attack Protection overrides ----------------------------------------------------
+
+/** `default` is high, Cloudflare's default; `eoff` is "essentially off". */
+export const DDOS_SENSITIVITIES = ['default', 'medium', 'low', 'eoff'] as const;
+export type DdosSensitivity = (typeof DDOS_SENSITIVITIES)[number];
+/** Log needs Enterprise with Advanced DDoS Protection. */
+export const DDOS_ACTIONS = ['block', 'managed_challenge', 'challenge', 'log'] as const;
+
+export interface DdosLevels {
+  action?: string;
+  sensitivity_level?: DdosSensitivity;
+}
+export interface DdosCategoryOverride extends DdosLevels { category: string }
+export interface DdosRuleOverride extends DdosLevels { id: string }
+export interface DdosOverrides extends DdosLevels {
+  categories: DdosCategoryOverride[];
+  rules: DdosRuleOverride[];
+}
+
+export interface DdosOverride {
+  ruleId: string;
+  description: string;
+  /** `true`: all requests. */
+  expression: string;
+  enabled: boolean;
+  overrides: DdosOverrides;
+  position: number;
+  /** An enabled override for all requests comes first, so this one never applies. */
+  ineffective: boolean;
+}
+
+export interface DdosOverview {
+  zone: ZoneRef;
+  entrypointId: string | null;
+  managed: { id: string; name: string; description: string; version: string | null; lastUpdated: string | null };
+  /** Scoped overrides, up to ten of them, and the Log action. */
+  advanced: boolean;
+  maxOverrides: number;
+  regexAllowed: boolean;
+  overrides: DdosOverride[];
+  otherRules: number;
+}
+
+export interface DdosWriteResult {
+  snapshotId: string | null;
+  changed: boolean;
+  overview: Omit<DdosOverview, 'zone'>;
+}
+
+export interface DdosOverrideInput {
+  description: string;
+  expression: string;
+  enabled: boolean;
+  overrides: DdosOverrides;
+}
+
+export const ddosKey = (zoneId: string) => ['zone', zoneId, 'ddos-http'] as const;
+export const ddosRulesKey = (zoneId: string) => ['zone', zoneId, 'ddos-http-rules'] as const;
+
+const ddosBase = (zoneId: string) => endpoint('/zones', zoneId) + '/ddos/http';
+
+export const ddosApi = {
+  overview: (zoneId: string, signal?: AbortSignal) => api<DdosOverview>(ddosBase(zoneId), { signal }),
+  rules: (zoneId: string, signal?: AbortSignal) => api<ManagedRulesetDetail>(ddosBase(zoneId) + '/rules', { signal }),
+  create: (zoneId: string, input: DdosOverrideInput) =>
+    api<DdosWriteResult>(ddosBase(zoneId) + '/overrides', { method: 'POST', body: input }),
+  update: (zoneId: string, ruleId: string, patch: Partial<DdosOverrideInput> & { first?: true }) =>
+    api<DdosWriteResult>(endpoint(ddosBase(zoneId) + '/overrides', ruleId), { method: 'PATCH', body: patch }),
+  remove: (zoneId: string, ruleId: string) =>
+    api<DdosWriteResult>(endpoint(ddosBase(zoneId) + '/overrides', ruleId), { method: 'DELETE' }),
 };

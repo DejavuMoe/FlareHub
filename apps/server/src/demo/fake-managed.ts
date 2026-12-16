@@ -13,6 +13,9 @@ export const OWASP = '4814384a9e5d4991b9815dcfc25d2f1f';
 export const OWASP_SCORE_RULE = '6179ae15870a4bb7b2d480d4843b323c';
 export const EXPOSED_CREDENTIALS = 'c2e184081120413c86c3ab7e14069605';
 export const FREE_MANAGED = '77454fe2d30c4220b5701f6fdfb893ba';
+/** HTTP DDoS Attack Protection: always on; zones only adjust it in their `ddos_l7` entry point. */
+export const DDOS_PHASE = 'ddos_l7';
+export const HTTP_DDOS = '4d21379b4f9f4bb088e0729962c8b3cf';
 
 export interface ManagedRule {
   id: string;
@@ -113,6 +116,18 @@ const FREE_SEEDS: Seed[] = [
   ['Citrix - Auth Bypass - CVE:CVE-2023-4966', ['citrix']],
 ];
 
+const DDOS_SEEDS: Seed[] = [
+  ['HTTP requests with unusual HTTP headers or URI path (signature #11)', ['unusual-requests'], 'ddos_dynamic'],
+  ['HTTP requests from known botnet (signature #6)', ['known-botnets'], 'block'],
+  ['HTTP requests from known botnet (signature #58)', ['known-botnets'], 'ddos_dynamic'],
+  ['HTTP requests trying to impersonate browsers', ['browser-impersonation'], 'managed_challenge'],
+  ['HTTP requests with suspicious HTTP/2 behavior', ['unusual-requests', 'http2'], 'ddos_dynamic'],
+  ['HTTP flood from an abnormal number of source IPs', ['http-flood'], 'ddos_dynamic'],
+  ['Adaptive DDoS Protection based on locations', ['adaptive-ddos'], 'log'],
+  ['Adaptive DDoS Protection based on user agents', ['adaptive-ddos'], 'log'],
+  ['HTTP requests causing a high number of origin errors', ['origin-errors', 'adaptive-ddos'], 'ddos_dynamic'],
+];
+
 function build(rulesetId: string, seeds: Seed[]): ManagedRule[] {
   return seeds.map(([description, categories, action = 'block', enabled = true], index) => ({
     id: hex(`managed-rule:${rulesetId}:${index}`),
@@ -147,6 +162,10 @@ export const MANAGED_RULESETS: ManagedRuleset[] = [
   {
     id: FREE_MANAGED, name: 'Cloudflare Free Managed Ruleset', description: 'Protection against high-impact and widely exploited vulnerabilities, available on every plan.',
     kind: 'managed', phase: MANAGED_PHASE, version: '33', last_updated: daysAgo(5), plans: ['free', ...PAID], rules: build(FREE_MANAGED, FREE_SEEDS),
+  },
+  {
+    id: HTTP_DDOS, name: 'DDoS L7 ruleset', description: 'Cloudflare\'s HTTP DDoS Attack Protection managed ruleset. It is always on; overrides adjust its sensitivity and actions.',
+    kind: 'managed', phase: DDOS_PHASE, version: '2185', last_updated: daysAgo(1), plans: ['free', ...PAID], rules: build(HTTP_DDOS, DDOS_SEEDS),
   },
 ];
 

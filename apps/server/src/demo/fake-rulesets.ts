@@ -1,7 +1,9 @@
 import type { DemoZone } from './data';
 import { onZoneDeleted } from './fake-core';
 import { fail, ok, route, upstreamFailure } from './router';
-import { CLOUDFLARE_MANAGED, FREE_MANAGED, MANAGED_PHASE, MANAGED_RULESETS, OWASP, OWASP_SCORE_RULE, managedRuleId, managedRuleset } from './fake-managed';
+import {
+  CLOUDFLARE_MANAGED, DDOS_PHASE, FREE_MANAGED, HTTP_DDOS, MANAGED_PHASE, MANAGED_RULESETS, OWASP, OWASP_SCORE_RULE, managedRuleId, managedRuleset,
+} from './fake-managed';
 import { clone, daysAgo, hex, newId, nowIso, randInt } from './util';
 
 /**
@@ -58,6 +60,7 @@ const CONFIG = 'http_config_settings';
 const ORIGIN = 'http_request_origin';
 const COMPRESSION = 'http_response_compression';
 const MANAGED = MANAGED_PHASE;
+const DDOS = DDOS_PHASE;
 
 const redirect = (target: Record<string, unknown>, status = 301, preserveQuery = true) => ({
   from_value: { status_code: status, target_url: target, preserve_query_string: preserveQuery },
@@ -139,6 +142,19 @@ const SEEDS: Record<string, Record<string, RuleSeed[]>> = {
         rules: [{ id: OWASP_SCORE_RULE, score_threshold: 60, action: 'managed_challenge' }],
       } } },
     ],
+    // Enterprise with Advanced DDoS Protection: a scoped override first, then one for all other requests.
+    [DDOS]: [
+      { description: 'Partner API: log only during the load test', expression: '(http.host eq "api.northwind.example")', action: 'execute',
+        action_parameters: { id: HTTP_DDOS, overrides: { action: 'log', sensitivity_level: 'low' } } },
+      { description: 'Storefront', expression: 'true', action: 'execute', action_parameters: { id: HTTP_DDOS, overrides: {
+        sensitivity_level: 'medium',
+        categories: [{ category: 'adaptive-ddos', action: 'managed_challenge' }],
+        rules: [{ id: managedRuleId(HTTP_DDOS, 0), sensitivity_level: 'low' }],
+      } } },
+      // Added below the one for all requests, so it never applies: the Security tab offers to move it up.
+      { description: 'Status page: calmer during incidents', expression: '(http.host eq "status.northwind.example")', action: 'execute',
+        action_parameters: { id: HTTP_DDOS, overrides: { sensitivity_level: 'eoff' } } },
+    ],
   },
   'northwind-shop.example': {
     [WAF]: [
@@ -194,6 +210,8 @@ const SEEDS: Record<string, Record<string, RuleSeed[]>> = {
       { description: 'Cloudflare Managed Ruleset', expression: 'true', action: 'execute', action_parameters: { id: CLOUDFLARE_MANAGED, overrides: { action: 'log' } } },
       { description: 'Client review uploads', expression: '(http.host eq "clients.aurora-studio.example" and http.request.method eq "POST")', action: 'skip', action_parameters: { rulesets: [CLOUDFLARE_MANAGED] } },
     ],
+    // Large portfolio uploads looked like a flood: the one override this plan allows, for all requests.
+    [DDOS]: [{ description: '', expression: 'true', action: 'execute', action_parameters: { id: HTTP_DDOS, overrides: { sensitivity_level: 'low', action: 'managed_challenge' } } }],
   },
   'aurora-press.example': {
     [WAF]: [{ description: 'Block the CMS admin from outside the studio', expression: '(starts_with(http.request.uri.path, "/cms/admin") and not ip.src in {198.51.100.90})', action: 'block' }],
@@ -319,14 +337,30 @@ function managedApi({ plans: _plans, ...ruleset }: (typeof MANAGED_RULESETS)[num
   return clone(summary);
 }
 
+const usesLog = (overrides: unknown): boolean => {
+  const o = (overrides && typeof overrides === 'object' ? overrides : {}) as { action?: unknown; categories?: unknown; rules?: unknown };
+  const entries = [o, ...(Array.isArray(o.categories) ? o.categories : []), ...(Array.isArray(o.rules) ? o.rules : [])] as Array<{ action?: unknown }>;
+  return entries.some((entry) => entry?.action === 'log');
+};
+
+/** Like upstream: HTTP DDoS overrides only adjust the DDoS ruleset; scopes and Log need Advanced DDoS Protection. */
+function checkDdos(zone: DemoZone, rule: Record<string, unknown>): void {
+  const params = (rule.action_parameters ?? {}) as { id?: unknown; overrides?: unknown };
+  if (rule.action !== 'execute' || params.id !== HTTP_DDOS) fail(400, 20120, 'rules in the ddos_l7 phase must execute the HTTP DDoS managed ruleset');
+  if (zone.plan === 'enterprise') return;
+  if (typeof rule.expression === 'string' && rule.expression.trim() !== 'true') fail(403, 20206, 'custom expressions in the ddos_l7 phase need Advanced DDoS Protection');
+  if (usesLog(params.overrides)) fail(403, 20206, 'the log action needs Advanced DDoS Protection');
+}
+
 /** Like upstream, deploying a managed ruleset needs a plan that includes it. */
 function checkEntitlement(zone: DemoZone, phase: string, input: unknown): void {
-  if (phase !== MANAGED_PHASE) return;
   const rule = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if (phase === DDOS_PHASE) return checkDdos(zone, rule);
+  if (phase !== MANAGED_PHASE) return;
   if (rule.action !== 'execute') return;
   const id = (rule.action_parameters as { id?: unknown } | undefined)?.id;
   const managed = typeof id === 'string' ? managedRuleset(id) : undefined;
-  if (!managed) fail(400, 20120, `execute action references unknown ruleset ${String(id)}`);
+  if (!managed || managed.phase !== MANAGED_PHASE) fail(400, 20120, `execute action references unknown ruleset ${String(id)}`);
   if (!managed.plans.includes(zone.plan)) fail(403, 20206, `not entitled to execute managed ruleset ${managed.id} on this plan`);
 }
 
@@ -372,8 +406,9 @@ export function registerRulesetRoutes(): void {
   route('PUT', '/zones/:zoneId/rulesets/phases/:phase/entrypoint', (req) => {
     const zone = req.zone;
     const phase = req.params.phase ?? '';
-    if (!/^http_[a-z_]+$/.test(phase)) fail(400, 20001, `unknown phase ${phase}`);
+    if (!/^http_[a-z_]+$/.test(phase) && phase !== DDOS_PHASE) fail(400, 20001, `unknown phase ${phase}`);
     const inputs = Array.isArray(req.body?.rules) ? (req.body.rules as unknown[]) : [];
+    if (phase === DDOS_PHASE && zone.plan !== 'enterprise' && inputs.length > 1) fail(403, 20206, 'more than one ddos_l7 rule needs Advanced DDoS Protection');
     for (const input of inputs) checkEntitlement(zone, phase, input);
     const rulesets = rulesetsOf(zone);
     let ruleset = rulesets.get(phase);
@@ -411,6 +446,7 @@ export function registerRulesetRoutes(): void {
   route('POST', '/zones/:zoneId/rulesets/:rulesetId/rules', (req) => {
     const ruleset = findRuleset(req.zone, req.params.rulesetId ?? '');
     checkEntitlement(req.zone, ruleset.phase, req.body);
+    if (ruleset.phase === DDOS_PHASE && req.zone.plan !== 'enterprise' && ruleset.rules.length) fail(403, 20206, 'more than one ddos_l7 rule needs Advanced DDoS Protection');
     place(ruleset.rules, ruleFromInput(req.body), req.body?.position);
     touch(ruleset);
     return apiRuleset(ruleset);

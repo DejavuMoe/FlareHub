@@ -3,7 +3,7 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
-const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed']);
+const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -64,6 +64,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     await read('firewall/access-rules');
     const waf = await read('waf/managed');
     if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
+    const ddos = await read('ddos/http');
+    if (!flaky) ctx.check(Array.isArray(ddos?.overrides) && typeof ddos?.managed?.id === 'string', `${zone.name}: HTTP DDoS overrides`, JSON.stringify(ddos).slice(0, 160));
     const rulesets = await read('rulesets');
     const tweaks = await read('tweaks');
     for (const range of ['24h', '7d', '30d']) {
@@ -393,6 +395,77 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     }
     const regex = await ctx.request('POST', `${labsBase}/exceptions`, { expression: '(http.request.uri.path matches "^/api")', skip: { kind: 'all' } });
     ctx.check(regex.status === 422 && regex.body?.issues?.[0]?.code === 'regex_not_allowed', 'a regular expression is refused on Free');
+  });
+
+  // ---- HTTP DDoS overrides: sensitivity, action, tags and rules, plan limits -----------------------------------------
+  await ctx.section('zone:http-ddos', async () => {
+    const none = { categories: [], rules: [] };
+    const base = `/api/zones/${ctx.zone('northwind.example').cfZoneId}/ddos/http`;
+    const before = await ctx.get(base);
+    ctx.check(before?.advanced === true && before.maxOverrides === 10 && before.overrides?.length === 3
+      && before.overrides[0].expression !== 'true' && before.overrides[1].expression === 'true',
+    'northwind.example (Enterprise) has a scoped override in front of the one for all requests', JSON.stringify(before).slice(0, 200));
+    const late = before?.overrides?.[2];
+    ctx.check(late?.ineffective === true && !before.overrides[0].ineffective, 'an override below the one for all requests is flagged as never applying');
+    if (late) {
+      const moved = await ctx.send('PATCH', `${base}/overrides/${late.ruleId}`, { first: true });
+      ctx.check(moved?.overview?.overrides?.[0]?.ruleId === late.ruleId && !moved.overview.overrides[0].ineffective, 'moving it to the top makes it apply');
+      if (moved?.snapshotId) await ctx.send('POST', `/api/snapshots/${moved.snapshotId}/rollback`);
+      ctx.check((await ctx.get(base))?.overrides?.[2]?.ruleId === late.ruleId, 'and the rollback puts it back');
+    }
+    const listing = await ctx.get(`${base}/rules`);
+    ctx.check(listing?.rules?.length > 0 && listing.categories?.some((c: any) => c.name === 'http-flood'), 'the HTTP DDoS ruleset lists its rules and tags');
+
+    const storefront = before?.overrides?.find((o: any) => o.expression === 'true');
+    if (storefront) {
+      const lowered = await ctx.send('PATCH', `${base}/overrides/${storefront.ruleId}`, { overrides: { ...storefront.overrides, sensitivity_level: 'eoff' } });
+      const after = lowered?.overview?.overrides?.find((o: any) => o.ruleId === storefront.ruleId);
+      ctx.check(after?.overrides?.sensitivity_level === 'eoff' && after.position === storefront.position && after.overrides.categories.length === storefront.overrides.categories.length && lowered.snapshotId,
+        'an override changes in place, keeping its tag overrides, with a snapshot');
+      if (lowered?.snapshotId) await ctx.send('POST', `/api/snapshots/${lowered.snapshotId}/rollback`);
+      ctx.check((await ctx.get(base))?.overrides?.find((o: any) => o.ruleId === storefront.ruleId)?.overrides?.sensitivity_level === storefront.overrides.sensitivity_level,
+        'rolling back restores the sensitivity');
+      const off = await ctx.send('PATCH', `${base}/overrides/${storefront.ruleId}`, { enabled: false });
+      ctx.check(off?.overview?.overrides?.every((o: any) => !o.ineffective), 'switching off the one for all requests lets the later ones apply');
+      await ctx.send('PATCH', `${base}/overrides/${storefront.ruleId}`, { enabled: true });
+    }
+
+    const created = await ctx.send('POST', `${base}/overrides`, {
+      description: 'verify ddos', expression: '(http.request.uri.path eq "/verify")', overrides: { action: 'log', ...none },
+    }, { expect: 201 });
+    const added = created?.overview?.overrides?.[0];
+    ctx.check(added?.description === 'verify ddos' && added.position === 1 && created.overview.overrides.length === 4, 'a scoped override goes in front of the others');
+    await ctx.send('POST', `${base}/overrides`, {
+      overrides: { categories: [{ category: 'http-flood', action: 'block' }, { category: 'http-flood', sensitivity_level: 'low' }], rules: [] },
+    }, { expect: 400 });
+    await ctx.send('POST', `${base}/overrides`, { overrides: { sensitivity_level: 'off', ...none } }, { expect: 400 });
+    if (added) await ctx.send('DELETE', `${base}/overrides/${added.ruleId}`);
+    ctx.check((await ctx.get(base))?.overrides?.length === 3, 'the scoped override is gone again');
+
+    // Business: one override, for all requests, without the Log action.
+    const studioBase = `/api/zones/${ctx.zone('aurora-studio.example').cfZoneId}/ddos/http`;
+    const studio = await ctx.get(studioBase);
+    ctx.check(studio?.advanced === false && studio.maxOverrides === 1 && studio.overrides?.length === 1 && studio.overrides[0].expression === 'true',
+      'a Business zone has one override, for all requests', JSON.stringify(studio).slice(0, 200));
+    const second = await ctx.request('POST', `${studioBase}/overrides`, { overrides: { sensitivity_level: 'low', ...none } });
+    ctx.check(second.status === 422 && second.body?.issues?.[0]?.code === 'plan_required', 'a second override is refused before Cloudflare', JSON.stringify(second.body).slice(0, 160));
+    const only = studio?.overrides?.[0];
+    if (only) {
+      const scoped = await ctx.request('PATCH', `${studioBase}/overrides/${only.ruleId}`, { expression: '(http.host eq "aurora-studio.example")' });
+      ctx.check(scoped.status === 422 && scoped.body?.issues?.[0]?.code === 'plan_required', 'a scope is refused without Enterprise');
+      const log = await ctx.request('PATCH', `${studioBase}/overrides/${only.ruleId}`, { overrides: { action: 'log', ...none } });
+      ctx.check(log.status === 422 && log.body?.issues?.[0]?.code === 'plan_required', 'the Log action is refused without Enterprise');
+    }
+
+    // Free zone without overrides: the first one creates the phase.
+    const labsBase = `/api/zones/${ctx.zone('northwind-labs.example').cfZoneId}/ddos/http`;
+    const free = await ctx.get(labsBase);
+    ctx.check(free?.overrides?.length === 0 && free.maxOverrides === 1, 'a Free zone starts with Cloudflare\'s defaults', JSON.stringify(free).slice(0, 160));
+    const first = await ctx.send('POST', `${labsBase}/overrides`, { description: 'verify ddos', overrides: { sensitivity_level: 'low', action: 'managed_challenge', ...none } }, { expect: 201 });
+    const firstOverride = first?.overview?.overrides?.[0];
+    ctx.check(firstOverride?.overrides?.sensitivity_level === 'low' && first.snapshotId, 'the first override creates the phase, with a snapshot');
+    if (firstOverride) await ctx.send('DELETE', `${labsBase}/overrides/${firstOverride.ruleId}`);
+    ctx.check((await ctx.get(labsBase))?.overrides?.length === 0, 'and removing it brings the defaults back');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------

@@ -11,9 +11,9 @@ import { useTranslation } from 'react-i18next';
 import { ClampedCode, EmptyState, SkeletonBlock, SkeletonRows } from '../../components/layout';
 import { ErrorNotice } from '../../components/ui';
 import { Panel, PlanBadge } from '../../components/workbench-ui';
-import { hasCapability, queryClient, snapshotsApi } from '../../lib/api';
+import { hasCapability, queryClient } from '../../lib/api';
 import {
-  wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
+  ddosKey, wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
 } from '../../lib/api-security';
 import { useCommands } from '../../lib/commands';
 import { hotkey, rowAction } from '../../lib/hotkeys';
@@ -21,6 +21,8 @@ import { describeError } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
+import { notifyChange, zoneSnapshotsKey as snapshotsKey } from './security/change-toast';
+import { DdosPanel } from './security/ddos-panel';
 import { DeploymentEditor } from './security/deployment-editor';
 import { ExceptionEditor } from './security/exception-editor';
 import { emptyOverrides, orderedRulesets, overridesSummary, skipSummary } from './security/managed-model';
@@ -29,12 +31,11 @@ const route = getRouteApi('/_app/zones/$zoneId');
 const EXCEPTION = 'exception-';
 const NEW_EXCEPTION = EXCEPTION + 'new';
 const RULESET_ID = /^[0-9a-f]{32}$/;
-const snapshotsKey = (zoneId: string) => ['zone', zoneId, 'snapshots'] as const;
 
 /**
  * Zone "Security" tab. WAF managed rules: the managed rulesets the zone's plan includes, deployed or not, and the
- * exceptions that skip them, in the order Cloudflare runs them. `item` = a ruleset id (its settings) or
- * `exception-<rule id>` / `exception-new`.
+ * exceptions that skip them, in the order Cloudflare runs them; then the HTTP DDoS overrides. `item` = a ruleset id
+ * (its settings), `exception-<rule id>` / `exception-new`, or `ddos-<rule id>` / `ddos-new`.
  */
 export function SecurityTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
@@ -54,18 +55,12 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
     void queryClient.invalidateQueries({ queryKey: snapshotsKey(zoneId) });
   }
 
-  /** A change made at once: its snapshot takes it back while the toast is up. */
-  function done(message: string, result: WafWriteResult) {
-    const snapshotId = result.snapshotId;
-    if (!result.changed || !snapshotId) { notify.success(result.changed ? message : t('rul_noChanges')); return; }
-    notifyWithUndo(message, () => void snapshotsApi.rollback(snapshotId)
-      .then(() => notify.info(t('waf_rolledBack')))
-      .catch((error: unknown) => notify.error(t('waf_undoFailed'), describeError(error)))
-      .finally(() => {
-        void queryClient.invalidateQueries({ queryKey: wafKey(zoneId) });
-        void queryClient.invalidateQueries({ queryKey: snapshotsKey(zoneId) });
-      }));
-  }
+  const done = (message: string, result: WafWriteResult) => notifyChange(t, message, result, [wafKey(zoneId), snapshotsKey(zoneId)]);
+  /** One refresh for the whole tab. */
+  const refresh = () => {
+    void overview.refetch();
+    void queryClient.invalidateQueries({ queryKey: ddosKey(zoneId) });
+  };
 
   const failed = (title: string) => (error: unknown) => notify.error(title, describeError(error));
 
@@ -126,77 +121,81 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
   useCommands([
     canWrite && data && { id: 'waf.exception', title: t('waf_addException'), icon: PlusIcon, shortcut: 'c',
       keywords: 'waf exception skip allow bypass 例外 跳过', run: () => setItem(NEW_EXCEPTION) },
-    { id: 'waf.refresh', title: t('waf_refresh'), icon: ArrowsClockwiseIcon, shortcut: 'r', keywords: 'refresh reload waf managed 刷新',
-      run: () => void overview.refetch() },
+    { id: 'waf.refresh', title: t('waf_refresh'), icon: ArrowsClockwiseIcon, shortcut: 'r', keywords: 'refresh reload waf managed ddos 刷新',
+      run: refresh },
   ]);
 
-  if (overview.isPending) {
-    return <div className="grid gap-4">
+  // HTTP DDoS loads on its own, below the WAF panels: a failing WAF read does not hide it, and it keeps its place
+  // (and an open editor) while they load.
+  return <div className="grid gap-4">
+    {overview.isPending ? <>
       <div className="panel"><SkeletonBlock className="h-12" /><SkeletonRows rows={4} columns={3} /></div>
       <div className="panel"><SkeletonRows rows={2} columns={3} /></div>
-    </div>;
-  }
-  if (overview.isError) return <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />;
-  if (!data) return null;
-
-  const deployed = new Map(data.deployments.map((deployment) => [deployment.rulesetId, deployment]));
-  const rulesets = orderedRulesets(data.rulesets, data.deployments);
-  const editingRuleset = item && RULESET_ID.test(item) ? data.rulesets.find((ruleset) => ruleset.id === item) : undefined;
-  const editingException = item?.startsWith(EXCEPTION) && item !== NEW_EXCEPTION
-    ? data.exceptions.find((exception) => exception.ruleId === item.slice(EXCEPTION.length)) : undefined;
-  const busy = (kind: 'deployment' | 'exception', id: string) => toggle.isPending && toggle.variables?.kind === kind && toggle.variables.id === id;
-  const ineffective = data.exceptions.filter((exception) => exception.ineffective).length;
-
-  return <div className="grid gap-4">
-    <Panel title={t('waf_managedTitle')} description={t('waf_managedDescription')} actions={<>
-      <PlanBadge id={data.zone.plan} />
-      <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} {...hotkey('r')}
-        loading={overview.isFetching} onClick={() => void overview.refetch()} />
-    </>}>
-      {data.otherRules > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
-        <Banner variant="default" size="sm" description={t('waf_otherRules', { count: data.otherRules })} />
-      </div>}
-      {rulesets.length === 0
-        ? <EmptyState icon={ShieldCheckeredIcon} title={t('waf_noRulesets')} description={t('waf_noRulesetsHint')} />
-        : <ul className="m-0 grid list-none p-0">
-          {rulesets.map((ruleset) => <RulesetRow key={ruleset.id} ruleset={ruleset} deployment={deployed.get(ruleset.id) ?? null} canWrite={canWrite}
-            plan={data.zone.plan} toggling={busy('deployment', ruleset.id)} deploying={deploy.isPending && deploy.variables?.id === ruleset.id}
-            onOpen={() => setItem(ruleset.id)} onDeploy={() => deploy.mutate(ruleset)} onRemove={removeDeployment}
-            onToggle={(deployment, enabled) => toggle.mutate({ kind: 'deployment', id: deployment.rulesetId, name: deployment.name, enabled })} />)}
-        </ul>}
-    </Panel>
-
-    <Panel title={t('waf_exceptionsTitle')} description={t('waf_exceptionsDescription')}
-      actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setItem(NEW_EXCEPTION)}>{t('waf_addException')}</Button>}>
-      {ineffective > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
-        <Banner variant="alert" size="sm" description={t('waf_ineffectiveBanner', { count: ineffective })} />
-      </div>}
-      {data.exceptions.length === 0
-        ? <EmptyState compact icon={ShieldSlashIcon} title={t('waf_noExceptions')} description={t(canWrite ? 'waf_noExceptionsHint' : 'waf_noExceptionsReadOnly')} />
-        : <ul className="m-0 grid list-none p-0">
-          {data.exceptions.map((exception) => <ExceptionRow key={exception.ruleId} exception={exception} rulesets={data.rulesets} canWrite={canWrite}
-            toggling={busy('exception', exception.ruleId)} moving={moveFirst.isPending && moveFirst.variables?.ruleId === exception.ruleId}
-            onOpen={() => setItem(EXCEPTION + exception.ruleId)} onMove={() => moveFirst.mutate(exception)} onDelete={() => removeException(exception)}
-            onToggle={(enabled) => toggle.mutate({ kind: 'exception', id: exception.ruleId, name: exception.description || t('waf_exceptionUntitled'), enabled })} />)}
-        </ul>}
-    </Panel>
-
-    {editingRuleset && <DeploymentEditor key={editingRuleset.id} zoneId={zoneId} ruleset={editingRuleset} deployment={deployed.get(editingRuleset.id) ?? null}
-      regexAllowed={data.regexAllowed} canWrite={canWrite} onClose={() => setItem(undefined)}
-      onSaved={(result, created) => {
-        apply(result);
-        setItem(undefined);
-        done(t(created ? 'waf_deployed' : 'waf_saved', { name: editingRuleset.name }), result);
-      }} />}
-    {(item === NEW_EXCEPTION && canWrite || editingException) && <ExceptionEditor key={item} zoneId={zoneId} exception={editingException ?? null}
-      rulesets={data.rulesets} deployments={data.deployments} regexAllowed={data.regexAllowed} canWrite={canWrite}
-      onClose={() => setItem(undefined)}
-      onSaved={(result, created) => {
-        apply(result);
-        setItem(undefined);
-        done(t(created ? 'waf_exceptionAdded' : 'waf_exceptionSaved'), result);
-      }} />}
+    </> : overview.isError ? <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
+      : data ? wafPanels(data) : null}
+    <DdosPanel zoneId={zoneId} item={item} setItem={setItem} canWrite={canWrite} />
   </div>;
+
+  function wafPanels(data: ManagedOverview) {
+    const deployed = new Map(data.deployments.map((deployment) => [deployment.rulesetId, deployment]));
+    const rulesets = orderedRulesets(data.rulesets, data.deployments);
+    const editingRuleset = item && RULESET_ID.test(item) ? data.rulesets.find((ruleset) => ruleset.id === item) : undefined;
+    const editingException = item?.startsWith(EXCEPTION) && item !== NEW_EXCEPTION
+      ? data.exceptions.find((exception) => exception.ruleId === item.slice(EXCEPTION.length)) : undefined;
+    const busy = (kind: 'deployment' | 'exception', id: string) => toggle.isPending && toggle.variables?.kind === kind && toggle.variables.id === id;
+    const ineffective = data.exceptions.filter((exception) => exception.ineffective).length;
+
+    return <>
+      <Panel title={t('waf_managedTitle')} description={t('waf_managedDescription')} actions={<>
+        <PlanBadge id={data.zone.plan} />
+        <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} {...hotkey('r')}
+          loading={overview.isFetching} onClick={refresh} />
+      </>}>
+        {data.otherRules > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
+          <Banner variant="default" size="sm" description={t('waf_otherRules', { count: data.otherRules })} />
+        </div>}
+        {rulesets.length === 0
+          ? <EmptyState icon={ShieldCheckeredIcon} title={t('waf_noRulesets')} description={t('waf_noRulesetsHint')} />
+          : <ul className="m-0 grid list-none p-0">
+            {rulesets.map((ruleset) => <RulesetRow key={ruleset.id} ruleset={ruleset} deployment={deployed.get(ruleset.id) ?? null} canWrite={canWrite}
+              plan={data.zone.plan} toggling={busy('deployment', ruleset.id)} deploying={deploy.isPending && deploy.variables?.id === ruleset.id}
+              onOpen={() => setItem(ruleset.id)} onDeploy={() => deploy.mutate(ruleset)} onRemove={removeDeployment}
+              onToggle={(deployment, enabled) => toggle.mutate({ kind: 'deployment', id: deployment.rulesetId, name: deployment.name, enabled })} />)}
+          </ul>}
+      </Panel>
+
+      <Panel title={t('waf_exceptionsTitle')} description={t('waf_exceptionsDescription')}
+        actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setItem(NEW_EXCEPTION)}>{t('waf_addException')}</Button>}>
+        {ineffective > 0 && <div className="border-b border-kumo-hairline px-4 py-2.5">
+          <Banner variant="alert" size="sm" description={t('waf_ineffectiveBanner', { count: ineffective })} />
+        </div>}
+        {data.exceptions.length === 0
+          ? <EmptyState compact icon={ShieldSlashIcon} title={t('waf_noExceptions')} description={t(canWrite ? 'waf_noExceptionsHint' : 'waf_noExceptionsReadOnly')} />
+          : <ul className="m-0 grid list-none p-0">
+            {data.exceptions.map((exception) => <ExceptionRow key={exception.ruleId} exception={exception} rulesets={data.rulesets} canWrite={canWrite}
+              toggling={busy('exception', exception.ruleId)} moving={moveFirst.isPending && moveFirst.variables?.ruleId === exception.ruleId}
+              onOpen={() => setItem(EXCEPTION + exception.ruleId)} onMove={() => moveFirst.mutate(exception)} onDelete={() => removeException(exception)}
+              onToggle={(enabled) => toggle.mutate({ kind: 'exception', id: exception.ruleId, name: exception.description || t('waf_exceptionUntitled'), enabled })} />)}
+          </ul>}
+      </Panel>
+
+      {editingRuleset && <DeploymentEditor key={editingRuleset.id} zoneId={zoneId} ruleset={editingRuleset} deployment={deployed.get(editingRuleset.id) ?? null}
+        regexAllowed={data.regexAllowed} canWrite={canWrite} onClose={() => setItem(undefined)}
+        onSaved={(result, created) => {
+          apply(result);
+          setItem(undefined);
+          done(t(created ? 'waf_deployed' : 'waf_saved', { name: editingRuleset.name }), result);
+        }} />}
+      {(item === NEW_EXCEPTION && canWrite || editingException) && <ExceptionEditor key={item} zoneId={zoneId} exception={editingException ?? null}
+        rulesets={data.rulesets} deployments={data.deployments} regexAllowed={data.regexAllowed} canWrite={canWrite}
+        onClose={() => setItem(undefined)}
+        onSaved={(result, created) => {
+          apply(result);
+          setItem(undefined);
+          done(t(created ? 'waf_exceptionAdded' : 'waf_exceptionSaved'), result);
+        }} />}
+    </>;
+  }
 }
 
 function RulesetRow({ ruleset, deployment, canWrite, plan, toggling, deploying, onOpen, onDeploy, onRemove, onToggle }: {
