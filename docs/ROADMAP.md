@@ -1,93 +1,234 @@
 # Flarehub — 分阶段实施路线图（ROADMAP）
 
-> 配套架构与产品规范见 [SPEC.md](./SPEC.md)。本路线图按“先打通安全底座与核心闭环，再逐层叠加高价值能力”的节奏推进，确保每个里程碑均可独立运行与验收。
+> 配套架构与产品规范见 [SPEC.md](./SPEC.md)。
+>
+> 本文分两部分：**第一部分**记录 Phase 0–3 的原始规划与当前完成度；**第二部分**是 2026-12-16 基于 v0.3.3 做的"官方能力对齐"审计结论，以及据此排出的 Phase 4–9。
 
 ---
 
-## Phase 0（M0）：工程底座、技术栈选型与安全基建
+## 第一部分：Phase 0–3 完成度（截至 v0.3.3）
 
-**目标**：确定前后端技术栈，跑通单服务一体化构建、SQLite3 + WAL、认证与多账号凭证保险库。
+| 阶段 | 目标 | 状态 | 尚未兑现的条目 |
+| :--- | :--- | :--- | :--- |
+| Phase 0（M0） | 工程底座、认证、凭证保险库、CF 客户端 | 已交付 | 版本化数据库迁移机制（现为启动时 `CREATE TABLE IF NOT EXISTS`）；Token 到期提醒 |
+| Phase 1（V1） | 站点核心工作台、隐藏开关、OpenAPI 引擎、MCP、审批与通知 | 已交付 | 通知实时推送（现为 30 秒轮询）；内置 OpenAPI 离线索引只有 172 个操作的精选子集，全量需手动同步 |
+| Phase 2（V2） | 开发者平台与网络专用 UI、漂移检测、Terraform 导出 | 已交付 | Workers 实时日志尾随 |
+| Phase 3（V3） | 生态扩展 | 未开始 | 社区 Power Tweaks 规则包、成本与配额大盘、OIDC / Access JWT 单点登录、`flarehub-cli` |
 
-### 核心交付物
-1. **技术栈选型与工程脚手架**
-   - 完成后端/前端框架选型决策并记录 ADR（Architecture Decision Record）。
-   - 配置 `mise.toml` 与 `pnpm` workspace，接入 `@cloudflare/kumo`、Tailwind CSS、i18n（中/英）与亮/暗主题骨架。
-   - 单容器 `Dockerfile` 与 `docker-compose.yml`（单端口提供静态资源 + API + MCP）。
-2. **SQLite3 + WAL 数据层与加密保险库**
-   - 数据库迁移机制（Migrations）、WAL 模式与 FTS5 扩展初始化。
-   - 首次启动自动生成 `data/master.key`（`0600`）+ 支持 `FLAREHUB_MASTER_KEY` 覆盖；实现字段级 AES-256-GCM 加解密与主密钥轮换 CLI。
-3. **多用户认证与 RBAC 底座（M1 / Auth）**
-   - 首次启动初始化 Owner 引导流程。
-   - 本地邮箱/密码（Argon2id）+ TOTP 2FA + Passkey（WebAuthn）。
-   - 4 个内置角色（Owner / Admin / Operator / Viewer）+ 自定义角色编辑器 + `Account / Zone` 作用域绑定校验中间件。
-4. **Cloudflare 客户端与凭证中心（M1）**
-   - 支持 User API Token（`/user/tokens/verify`）、Account API Token（`/accounts/{account_id}/tokens/verify`）及可选 Global API Key（带强警告）。
-   - 服务器公网出口 IPv4/IPv6 自动探测与白名单配置指引。
-   - 按身份隔离的令牌桶限流器（1,200 req / 5 min 安全水位保护）与 SWR 缓存框架。
-
-### M0 验收标准
-- 可通过 `mise` + `pnpm` 一键启动本地开发环境及 Docker 单容器。
-- Owner 可创建子用户、绑定指定 Zone 权限，且子用户越权请求均返回 `403`。
-- 接入多个 Cloudflare 账号后，凭证在 SQLite 文件中均为密文，且能正确拉取并缓存全部 Zones 与套餐类型。
+上表"尚未兑现"的条目已并入第二部分对应阶段，Phase 3 的四项并入 Phase 9。
 
 ---
 
-## Phase 1（V1）：站点核心极速工作台 + 隐藏开关 + 全量 API + MCP 闭环
+## 第二部分：官方能力对齐（Phase 4–9）
 
-**目标**：交付日常运维可完全替代官方 Dashboard 的 V1 正式版本。
+### 审计基线
 
-### 核心交付物
-1. **全局资产视图与 `Cmd+K` 极速导航（M2）**
-   - 跨账号 Zones 列表、套餐徽章、健康状态与紧凑高密度表格视图切换。
-   - 基于 SQLite FTS5 的 `Cmd+K` 全局检索（搜域名 / 搜 IP / 搜隐藏开关 / 搜 OpenAPI 端点 / 快捷动作）。
-2. **V1 站点核心专用 UI（M3）**
-   - **DNS 极速操作台**：表格内联编辑、多选批量改 Proxy/TTL/删除、**跨账号按 IP/内容反查并一键批量替换**、BIND/JSON 导入导出 Diff 预览、写前自动快照与一键回滚。
-   - **SSL/TLS & Caching**：一屏集中管理 SSL 模式、Universal SSL、HTTPS/TLS 选项、全站/按 URL 清缓存、Development Mode。
-   - **WAF & 现代 Rulesets**：支持 Custom WAF / Cache / Config / Redirect / Rewrite / Header Transform / Origin / Rate Limiting 统一管理，内置 Free 套餐配额进度条与受限语法前置校验。
-   - **基础 Analytics（GraphQL）**：基于 Kumo ECharts 展示 HTTP/DNS 流量、缓存命中率、威胁拦截；支持按域名按需开启 SQLite 长期归档。
-3. **隐藏开关与批量模板引擎（M4）**
-   - 内置首批 Power Tweaks（`bot_management.enable_js`、`settings/ech`、`tiered_cache`、`leaked_credential_check`、协议加速组、去除多余 HTML 改写等）与 Plan Matrix 套餐标注。
-   - 支持自定义配置模板（Blueprints），支持**跨账号多选域名 -> Dry-Run Diff 预览 -> 限流并发执行 -> 逐域名结果追踪**。
-4. **100% API 全量能力引擎（M5）**
-   - 随版本内置 `cloudflare/api-schemas` 预编译索引快照，支持面板内一键同步 GitHub 最新版并重建 FTS5 索引。
-   - 支持自动注入 Account/Zone ID、Schema 自动表单渲染、JSON 编辑器、执行结果高亮与复制 `curl`。
-5. **AI Agent / MCP 混合网关与 IM 交互审批（M6 & M7）**
-   - 单端口暴露 `/mcp`（Streamable HTTP），支持按用户签发受 RBAC 子集约束的 MCP Token。
-   - 实现精选语义化 Tools + `cf_api_search` / `cf_api_inspect` / `cf_api_execute` 混合模式。
-   - 分级安全护栏（L0 读 / L1 普通写 / L2 高危强制 Dry-Run 审批队列）。
-   - 面板实时通知中心 + 通用 Webhook + **Telegram（支持 Polling/Webhook）与飞书交互式按钮审批**。
-   - 完整审计日志与快照 Diff / 一键回滚中心。
+- **官方 API 面**：`cloudflare/api-schemas` 当前为 2,503 条路径、4,027 个操作、613 个产品标签。
+- **Flarehub 专用功能面**：DNS、SSL 模式与开关、缓存、10 个 Rulesets phase、65 项站点设置、11 项隐藏开关、基础 Analytics、Workers、Pages、KV、D1、R2、Tunnel、Email Routing、域名生命周期。
+- **覆盖原则不变**：高频能力做专用 UI，其余由 OpenAPI 引擎兜底。本部分只规划"值得做专用 UI"的缺口，明确不做的见文末"非目标"。
 
-### V1 验收标准
-- 任意 Free 套餐域名可通过面板 2 次点击或 1 条 MCP 指令关闭 `enable_js` 并完成清缓存验证，且自动留下快照与审计日志。
-- 跨账号反查某旧服务器 IP，预览 Diff 后一键替换为新 IP，并能通过快照一键回滚。
-- 外部 AI Agent（如 Claude Code / Codex）使用只读 MCP Token 可秒级查询全部 3,200+ API 摘要与域名配置但无法修改；使用可写 Token 触发删 DNS 或改 WAF 时，管理员在 Telegram/飞书或面板点击“批准”后才真正执行。
-- 中/英双语、亮/暗主题、紧凑表格模式全页面可用。
+### 每个阶段的统一完成标准
+
+每补一个产品能力，都必须同时具备：
+
+1. 服务端路由带 RBAC 作用域校验与 zod 入参校验；写操作有写前快照（可回滚的资源）与审计日志。
+2. Web UI 覆盖加载、空、错误、只读、套餐受限五种状态，中英双语，键盘可达，视图状态进 URL。
+3. 套餐与 Token 权限前置提示，不让用户提交后才看到 403。
+4. 至少一个语义化 MCP 工具，按 L0/L1/L2 分级。
+5. demo 模式的假 Cloudflare 同步实现，服务端测试覆盖主路径与越权路径。
 
 ---
 
-## Phase 2（V2）：开发者平台专用 UI 与高阶自动化
+### Phase 4（v0.4）：工程底座与体验一致性
 
-**目标**：将高频开发者产品从 M5 原始 API 升级为专用极速 UI，并增强长期运维自动化能力。
+**目标**：后面每个阶段都要加表、加页面、加调用，先把会被反复踩到的地基修好。本阶段不新增 Cloudflare 产品。
 
-### 核心交付物
-1. **开发者平台专用 UI 扩展**
-   - Workers / Pages 部署概览、环境变量与路由绑定、实时日志尾随。
-   - KV / D1 / R2 浏览器（键值搜索、表结构查看、Bucket 与自定义域名绑定）。
-2. **网络与接入专用 UI**
-   - Cloudflare Tunnels（`cloudflared` 状态、Public Hostname 路由可视化编辑）。
-   - Email Routing 规则管理。
-3. **高阶巡检与漂移检测（Drift Detection）**
-   - 定时对比线上域名配置与预设 Blueprint，发现配置漂移（如有人在官方 Dashboard 误改了 SSL 或重新开启了 `enable_js`）自动发送 Webhook/IM 告警。
-4. **Terraform / IaC 双向辅助**
-   - 支持将当前域名 DNS / Rulesets / Settings 导出为标准 Terraform HCL 片段。
+#### 4A 数据层与后台任务
+- 版本化迁移：`PRAGMA user_version` 加顺序迁移文件，表结构只保留一个来源（现在原始 DDL 与 `db/schema.ts` 两处手工同步）。
+- 批量任务持久化：启动时回收遗留的 `running` 任务（标记中断或续跑），关停时等待当前项完成。
+- 数据保留：审计日志、快照、漂移记录、审批单、站内通知按可配置保留期每日清理，并执行 `PRAGMA optimize`。
+- 修复孤儿数据：删凭证、同步剔除 zone、删 zone 三条路径统一清理 DNS 缓存与 FTS 行。
+- FTS5 按 rowid 删除，替换现在每条记录一次的全表扫描。
+- 周期任务：定时校验凭证、同步资产、发送 Token 到期提醒（提前 7 天与 1 天）。
+
+#### 4B Cloudflare 调用层
+- 把 `cfFetch`、`cfRaw`、`storageRaw` 三份实现合并为一个传输层。
+- 幂等 GET 遇到 5xx 或网络错误时做带抖动的有限重试。
+- 限流封禁状态持久化；没有邮箱的 User Token 以 Cloudflare 用户 ID 作为身份键，让同一用户的多个 Token 共享额度。
+
+#### 4C 安全加固
+- 安全响应头与 CSP；`/api` 的非 GET 请求校验 Origin。
+- 登录限速改为邮箱加 IP 双维度并持久化；通行密钥登录与 setup token 同样限速。
+- 新增 `FLAREHUB_TRUST_PROXY`，默认不信任 `X-Forwarded-For`。
+- 环境变量用 zod 校验，启动时快速失败；Origin 为 `http` 且非 localhost 时给出警告。
+- 通知 webhook 拒绝内网、环回与元数据地址；投递失败进入带重试的 outbox；飞书回调校验时间戳。
+- 会话过期返回稳定的错误码。
+
+#### 4D 前端基础组件
+- 统一 `DataTable`：排序、多选、sticky 表头、虚拟化，替换现有 5 套表格实现与 3 种分页形态。
+- `useSearchState`：筛选、分页、选中项统一写入 URL。
+- 未保存离开保护：路由拦截加 Modal 在有改动时拦截关闭。
+- 表单校验层：复用 shared 的 zod schema，字段级错误。
+- 逐项审计 44 处 `<Confirm>`，可逆操作改为撤销窗口。
+- 统一加载与错误态组件、权限只读原因提示、套餐受限提示。
+- 全局账户上下文：账户切换器提到顶栏，导航时保留账户；侧边栏改为可折叠分组，为后续产品留位置。
+- 首屏瘦身：语言包按语言懒加载，图标不再并成单一首屏 chunk，路由 hover 预取。
+- 会话过期后登录回跳原页面；最近访问等本地偏好按用户隔离。
+- 乐观更新按条目回滚，并发 mutation 全部结束后再失效。
+
+#### 4E 契约、工具链与发布
+- 前后端共享 API schema（Hono RPC 客户端或 shared zod），替换前端约 2,600 行手写类型。
+- 引入 lint 与格式化；前端纯逻辑（意图解析、表达式解析、撤销、乐观更新）补单元测试。
+- 测试复用 demo 的假 Cloudflare，CI 增加 demo 启动加校验脚本，并用官方 schema 校验假接口的路径与方法。
+- 发布流程以 CI 通过为门禁；PR 上做一次不推送的镜像构建。
+- Docker 镜像以非 root 运行，基础镜像固定到与 `mise.toml` 一致的版本。
+- 结构化日志与请求 ID；`/api/health` 检查数据库并返回版本。
+- 依赖升级（见下表）。
+- 通知实时推送（SSE），替换 30 秒轮询；全局任务视图，查看所有批量任务。
+- 发版内置完整的 OpenAPI 预编译索引，替换 172 个操作的精选子集。
+
+**依赖现状（2026-12-16）**
+
+| 依赖 | 当前 | 最新 | 处理 |
+| :--- | :--- | :--- | :--- |
+| `@tanstack/react-query`、`@types/react`、`@cloudflare/kumo`、`drizzle-orm`、`pnpm` | — | 小版本落后 | 直接升级 |
+| `vite` | 6.4 | 8.4 | 升级，连同 `@vitejs/plugin-react` 4 → 6 |
+| `zod` | 3.25 | 4.6 | 升级，需同步核对 MCP SDK 对 zod 的要求 |
+| `hono` | 4.13 | 5.0 | 升级，与"共享 API 契约"一起做 |
+| `i18next` / `react-i18next` | 25 / 15 | 27 / 18 | 升级，与"语言包懒加载"一起做 |
+| `@simplewebauthn/*` | 13 | 14 | 升级，需回归通行密钥注册与登录 |
+| `typescript` | 5.9 | 7.0 | 最后单独升级，先确认编辑器与构建链兼容 |
+
+**验收**：从 v0.3.3 的数据库原地升级不丢数据；重启后没有卡死的批量任务；万级 DNS 记录的域名滚动流畅；所有列表的筛选与分页可通过 URL 复现。
 
 ---
 
-## Phase 3（V3）：生态扩展与极致打磨
+### Phase 5（v0.5）：站点核心补齐
 
-### 核心交付物
-- 社区 Power Tweaks 规则包导入/分享机制（JSON/YAML 插件化定义新隐藏开关）。
-- 跨账号成本与配额大盘（Workers 请求数、R2 存储/流量、免费额度预警）。
-- 可选 OIDC / Cloudflare Access JWT 外部单点登录扩展。
-- CLI 伴侣工具（`flarehub-cli`），复用意图明确的终端快捷命令与批量脚本能力。
+**目标**：单个域名的日常运维不再需要回到官方面板。
+
+#### 5A SSL/TLS 证书
+- 边缘证书列表、高级证书包的订购与删除、证书验证状态与重新验证。
+- Total TLS、证书透明度告警。
+- Origin CA 证书的签发、列表、吊销。
+- 客户端证书（mTLS）与按主机名启用。
+- Authenticated Origin Pulls（域名级与按主机名）。
+- 自定义证书上传与优先级（Business 及以上）；Keyless SSL 只读。
+
+#### 5B DNS
+- DNS 设置：CNAME 展平、多提供商、SOA、NS TTL 等。
+- DNSSEC 高级项的 UI（多签名方、预签名、NSEC3），服务端已支持。
+- 记录扫描导入；自定义名称服务器；Secondary DNS 只读概览。
+
+#### 5C 安全
+- 托管 WAF 规则集：部署、敏感度与动作覆盖、例外。
+- HTTP DDoS 覆盖规则。
+- Bot 管理页：把服务端已有的可写字段全部开放（AI 爬虫拦截、Super Bot Fight Mode 各项等），不再只有 `enable_js`。
+- 安全事件分析：按动作、规则、国家、路径、IP 聚合，可下钻到单条事件。
+- IP 访问规则补编辑，并支持账户级；User-Agent 封禁；Zone Lockdown。
+- 泄露凭据检测的自定义检测项。
+- Page Shield（客户端安全）与 API Shield 的只读概览。
+- `security.txt`、Zone Hold。
+
+#### 5D 规则
+- Lists 完整管理（IP、主机名、ASN、重定向列表及其条目），并在表达式编辑器里可引用。
+- Bulk Redirects。
+- Snippets 及其规则。
+- 自定义错误规则与自定义错误页。
+- Managed Transforms、URL 规范化。
+- Page Rules：只读展示，并提供迁移到现代规则的转换器。
+- 账户级规则集（Enterprise）。
+
+#### 5E 缓存与性能
+- Cache Reserve（含清空）、区域分层缓存、Argo Smart Routing、缓存变体。
+- Observatory 测速、Web Analytics（RUM）站点管理。
+
+#### 5F 分析
+- HTTP 自适应数据集：按国家、主机名、路径、状态码、缓存状态、数据中心的维度拆分。
+- 本地归档扩展到安全事件。
+
+**验收**：订购一张高级证书、部署托管 WAF 并添加一条例外、创建 IP 列表并在自定义规则中引用、查看过去 24 小时被拦截请求的来源分布，全程不离开 Flarehub。
+
+---
+
+### Phase 6（v0.6）：账户与治理
+
+**目标**：账户层面的管理动作可以在 Flarehub 完成，并纳入同一套审计。
+
+- **成员与角色**：成员列表、邀请、角色与策略调整、移除。
+- **API Token 管理**：用户级与账户级 Token 的创建（按权限组与资源范围）、轮换、删除；创建后可一键存入凭证保险库。
+- **官方审计日志**：账户审计日志查询，与 Flarehub 自身审计日志并排对照。
+- **告警通知**：通知策略、Webhook 与 PagerDuty 目的地、告警历史。
+- **订阅与用量**（只读）：域名套餐、账户订阅、可计费用量；并入原 Phase 3 的"成本与配额大盘"。
+- **域名套餐变更**与可用套餐查询。
+- **Registrar**：域名列表、自动续费、锁定状态、到期提醒。
+- **Turnstile**：站点小组件的创建、密钥轮换、删除。
+- **Flarehub 自身**：审计日志补时间范围、操作者筛选与导出。
+
+**验收**：为新同事发出邀请并限定到两个域名；创建一个仅 DNS 编辑权限的 Token 并直接接入 Flarehub；域名到期前收到提醒。
+
+---
+
+### Phase 7（v0.7）：开发者平台补齐
+
+**目标**：已有的五个产品补到完整，并覆盖其余常用的开发者产品。
+
+- **Workers**：
+  - 实时日志尾随（Phase 2 遗留）。
+  - 版本详情与灰度发布（按百分比分流）。
+  - 全类型绑定编辑器（KV、D1、R2、Queue、Durable Object、Service、Hyperdrive、Vectorize、AI 等）。
+  - 请求数、错误率、CPU 时间的分析。
+  - 账户子域名、Durable Objects 命名空间与对象列表。
+- **Pages**：部署钩子、Git 源信息、手动触发部署。
+- **KV**：批量写入与导入导出。
+- **D1**：导入与导出。
+- **R2**：用量指标、Sippy 增量迁移、分片上传大文件。
+- **Queues**：完整管理（队列、消费者、消息预览与清空），现在只有给 R2 通知用的只读列表。
+- **新增产品**：Hyperdrive、Vectorize、Workflows、Secrets Store、Workers AI 模型目录、AI Gateway（网关与日志）。
+- **Email Routing 之外**：Email Sending 的子域与抑制列表。
+
+**验收**：把一个 Worker 的新版本按 10% 灰度发布并盯着实时日志；给它加一个 Queue 绑定；在面板里查看队列积压。
+
+---
+
+### Phase 8（v0.8）：流量、可靠性与应用服务
+
+**目标**：覆盖付费套餐上常见的流量类产品。
+
+- **Load Balancing**：负载均衡器、源站池、监控、健康事件。
+- **Health Checks**：独立健康检查。
+- **Waiting Room**：等候室、事件、规则。
+- **Custom Hostnames（Cloudflare for SaaS）**：自定义主机名、回退源站、验证状态。
+- **Spectrum**：应用列表与配置。
+- **Logpush**：作业、目的地校验、字段选择；Instant Logs。
+- **Images 与 Stream**：资源列表、变体与签名密钥等基础管理。
+- **Zaraz**：配置只读与发布历史。
+
+**验收**：为一个域名建立双源站负载均衡并看到健康状态；为 SaaS 客户添加一个自定义主机名并跟踪到证书签发完成。
+
+---
+
+### Phase 9（v0.9 及以后）：Zero Trust 与生态
+
+- **Access**：应用、策略、身份提供商、服务令牌、组。
+- **Gateway**：DNS / 网络 / HTTP 策略、列表、位置。
+- **网络**：Tunnel 虚拟网络的增删改（现为只读）、设备列表与注册策略。
+- **原 Phase 3 遗留**：社区 Power Tweaks 规则包、OIDC / Cloudflare Access JWT 单点登录、`flarehub-cli`。
+
+---
+
+## 非目标
+
+以下产品继续只通过 OpenAPI 引擎覆盖，不做专用 UI：
+
+- Magic Transit / Magic WAN / 网络互联、IP 地址管理（BYOIP）。
+- Radar、威胁情报（Cloudforce One）、品牌保护、URL 扫描。
+- Email Security、DLP、CASB、浏览器隔离、DEX。
+- 账单的写操作（支付方式、发票）。
+- 已被官方标记废弃的旧接口（旧版 Firewall Rules、旧版 Rate Limits、WAF packages）。
+
+## 已定决策（2026-12-16）
+
+1. **范围**：专用 UI 做到 Phase 9，包含 Zero Trust。
+2. **顺序**：先做 Phase 4 中会被后续每个功能踩到的阻塞项（版本化迁移、统一调用层、统一 DataTable、孤儿数据修复），之后 Phase 5 的功能与 Phase 4 的剩余项交替发版。
+3. **依赖**：所有大版本在 Phase 4 内一次升完。
