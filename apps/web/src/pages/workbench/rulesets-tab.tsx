@@ -1,7 +1,7 @@
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import {
-  ArrowsClockwiseIcon, BooksIcon, BracketsCurlyIcon, LockSimpleIcon, MagnifyingGlassIcon, PlusIcon, ShieldCheckIcon, WarningIcon,
+  ArrowsClockwiseIcon, BooksIcon, BracketsCurlyIcon, GearSixIcon, LockSimpleIcon, MagnifyingGlassIcon, PlusIcon, ShieldCheckIcon, WarningIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
@@ -22,10 +22,12 @@ import { ruleFromTemplate, templateRuleFrom } from './rule-templates';
 import { RuleTester } from './rules-tools';
 import { ErrorAssetsPanel } from './rules/error-assets-panel';
 import { ErrorPagesPanel } from './rules/error-pages-panel';
+import { ManagedTransformsPanel } from './rules/managed-transforms-panel';
 import { SnippetsListItem, SnippetsPanel } from './rules/snippets-panel';
 import { PhaseJsonEditor } from './rules/phase-json-editor';
 import { phaseDescription, phaseLabel } from './rules/phases';
 import { RuleDetail, RuleEditor } from './rules/rule-editor';
+import { UrlNormalizationPanel } from './rules/url-normalization-panel';
 import { usesRegex } from './rules/rule-model';
 import { RulesTable, type RuleRowAction } from './rules/rules-table';
 import { TemplateFormModal, type TemplateFormTarget } from './rules/template-form';
@@ -63,6 +65,9 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const data = overview.data;
   const phases = data?.phases ?? [];
   const snippetsView = view === 'snippets';
+  // Zone-wide settings of the rules engine: URL normalization and Managed Transforms.
+  const settingsView = view === 'settings';
+  const phaseView = !snippetsView && !settingsView;
   const current = phases.find((phase) => phase.phase === view) ?? phases[0];
   const label = (phase: PhaseState) => phaseLabel(t, phase.phase, phase.label);
 
@@ -186,7 +191,7 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
 
   const phaseList = <Panel title={t('rul_phases')} actions={<PlanBadge id={plan} />}>
     <nav className="fh-list" aria-label={t('rul_phases')}>
-      {phases.map((phase) => <ListItem key={phase.phase} selected={!snippetsView && phase.phase === current.phase}
+      {phases.map((phase) => <ListItem key={phase.phase} selected={phaseView && phase.phase === current.phase}
         onSelect={() => { setFilter(''); setSearch({ view: phase.phase, item: undefined }); }}
         title={label(phase)}
         trailing={phase.error
@@ -195,13 +200,16 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
         meta={<span className="mt-1 block pr-1"><QuotaBar used={phase.used ?? 0} limit={phase.limit} label={t('rul_quotaOf', { phase: label(phase) })} /></span>} />)}
       <SnippetsListItem zoneId={zoneId} plan={plan} selected={snippetsView}
         onSelect={() => { settlePending(); setSearch({ view: 'snippets', item: undefined }); }} />
+      <ListItem selected={settingsView} title={t('rs_title')} trailing={<GearSixIcon size={14} className="text-kumo-subtle" aria-hidden />}
+        onSelect={() => { settlePending(); setSearch({ view: 'settings', item: undefined }); }} />
     </nav>
   </Panel>;
 
   return <div className="grid gap-4">
     <SplitView listWidth="17rem" list={phaseList}>
       {snippetsView ? <SnippetsPanel zoneId={zoneId} plan={plan} regexAllowed={regexAllowed} item={item}
-        onItem={(next) => setSearch({ view: 'snippets', item: next }, next !== undefined)} /> : <>
+        onItem={(next) => setSearch({ view: 'snippets', item: next }, next !== undefined)} />
+      : settingsView ? <><UrlNormalizationPanel zoneId={zoneId} /><ManagedTransformsPanel zoneId={zoneId} /></> : <>
         <Panel
           title={label(current)}
           description={phaseDescription(t, current.phase)}
@@ -238,18 +246,20 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
           </>}
         </Panel>
         {current.phase === 'http_custom_errors' && !unavailable && <><ErrorAssetsPanel zoneId={zoneId} /><ErrorPagesPanel zoneId={zoneId} /></>}
+        {current.phase === 'http_request_late_transform' && <ManagedTransformsPanel zoneId={zoneId} direction="request" />}
+        {current.phase === 'http_response_headers_transform' && <ManagedTransformsPanel zoneId={zoneId} direction="response" />}
         {!unavailable && <RuleTester zoneId={zoneId} zoneName={data.zone.name} phase={current.phase} phaseLabel={label(current)} />}
       </>}
     </SplitView>
 
-    {!snippetsView && item === 'new' && canWrite && !current.error && <RuleEditor key={'new:' + current.phase} zoneId={zoneId} phase={current} plan={plan}
+    {phaseView && item === 'new' && canWrite && !current.error && <RuleEditor key={'new:' + current.phase} zoneId={zoneId} phase={current} plan={plan}
       regexAllowed={regexAllowed} target={{ kind: 'create', seed }} onClose={closeEditor}
       onSaved={(result) => {
         applyResult(result);
         notify.success(t('rul_ruleCreated'), result.rule ? ruleName(result.rule, t('rul_untitled')) : undefined);
         closeEditor();
       }} />}
-    {!snippetsView && editing >= 0 && (canWrite
+    {phaseView && editing >= 0 && (canWrite
       ? <RuleEditor key={'edit:' + item} zoneId={zoneId} phase={current} plan={plan} regexAllowed={regexAllowed}
         target={{ kind: 'edit', rule: current.rules[editing]! }} onClose={closeEditor}
         onSaved={(result) => {
