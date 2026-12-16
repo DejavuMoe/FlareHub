@@ -27,7 +27,8 @@ import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
 import { ImportDialog } from './dns-import';
-import { DataTable, tableColumns } from '../../components/data-table';
+import { DataTable, VirtualRows, type TableColumn } from '../../components/data-table';
+import { sortRows, useUrlSort } from '../../lib/table-sort';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
@@ -156,7 +157,8 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }:
 }
 
 export function DnsTab({ zoneId }: { zoneId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
   const canWrite = hasCapability(user, 'dns:write');
   const navigate = useNavigate();
@@ -267,6 +269,15 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
   const filtered = records.filter((record) => (!type || record.type === type) && (!needle ||
     record.name.toLowerCase().includes(needle) || record.content.toLowerCase().includes(needle) ||
     (record.comment ?? '').toLowerCase().includes(needle)));
+  const sorted = sortRows(filtered, sort, {
+    type: (record) => record.type,
+    name: (record) => record.name,
+    content: (record) => record.content,
+    proxied: (record) => (PROXIABLE.has(record.type) ? Number(Boolean(record.proxied)) : null),
+    // "Auto" is TTL 1 on the wire; it reads as the shortest.
+    ttl: (record) => record.ttl,
+    comment: (record) => record.comment,
+  }, i18n.resolvedLanguage);
   const allSelected = filtered.length > 0 && filtered.every((record) => selected.has(record.id));
   const someSelected = filtered.some((record) => selected.has(record.id));
   const selectedIds = [...selected].filter((id) => records.some((record) => record.id === id));
@@ -313,10 +324,16 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
 
   const busy = batch.isPending;
   const writeError = save.error ?? batch.error ?? quickAdd.error ?? exporter.error ?? refresh.error;
-  const headers = [
-    ...(canWrite ? [<Checkbox key="all" aria-label={t('selectAll')} checked={allSelected} indeterminate={someSelected && !allSelected}
-      onCheckedChange={(checked) => toggleAll(Boolean(checked))} />] : []), t('recordType'), t('recordName'), t('recordContent'), t('proxied'), t('ttl'), t('comment'),
-    ...(canWrite ? [t('actions')] : []),
+  const columns: TableColumn[] = [
+    ...(canWrite ? [{ width: '2.75rem', header: <Checkbox aria-label={t('selectAll')} checked={allSelected} indeterminate={someSelected && !allSelected}
+      onCheckedChange={(checked) => toggleAll(Boolean(checked))} /> }] : []),
+    { header: t('recordType'), width: '6rem', sortKey: 'type' },
+    { header: t('recordName'), width: '24%', sortKey: 'name' },
+    { header: t('recordContent'), sortKey: 'content' },
+    { header: t('proxied'), width: '6rem', sortKey: 'proxied' },
+    { header: t('ttl'), width: '6rem', sortKey: 'ttl' },
+    { header: t('comment'), width: '13%', sortKey: 'comment' },
+    ...(canWrite ? [{ header: t('actions'), width: '6rem' }] : []),
   ];
 
   return <>
@@ -384,10 +401,10 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
       <SuccessNote>{notice}</SuccessNote>
       {writeError && <PanelError error={writeError} />}
       {list.isPending ? <SkeletonRows rows={8} columns={6} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
-        : (filtered.length > 0 || editing === 'new') && <DataTable label={t('dnsRecords')} minWidth="60rem" columns={tableColumns(headers, [...(canWrite ? ['2.75rem'] : []), '6rem', '24%', '', '6rem', '6rem', '13%', ...(canWrite ? ['6rem'] : [])])}>
+        : (filtered.length > 0 || editing === 'new') && <DataTable label={t('dnsRecords')} minWidth="60rem" columns={columns} sort={sort} onSort={toggleSort}>
         {editing === 'new' && <EditRow isNew draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
           onSave={() => save.mutate()} onCancel={() => setEditing(null)} />}
-        {filtered.map((record) => editing === record.id
+        <VirtualRows items={sorted} colSpan={columns.length} estimate={52} row={(record) => editing === record.id
           ? <EditRow key={record.id} isNew={false} draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
             onSave={() => save.mutate()} onCancel={() => setEditing(null)} />
           : <Table.Row key={record.id} onDoubleClick={() => canWrite && startEdit(record)}>
@@ -423,7 +440,7 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
                   {...rowAction('delete')} onClick={() => remove([record])} />
               </div>
             </Table.Cell>}
-          </Table.Row>)}
+          </Table.Row>} />
       </DataTable>}
       {list.isSuccess && !filtered.length && editing !== 'new' && (records.length
         // Filtered to nothing: say what was searched and offer the next step instead of a dead end.
