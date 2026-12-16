@@ -153,6 +153,7 @@ export const enV2 = {
   reconcileSummary: "{{applied}} settings applied, {{errors}} errors.",
   reconcileAfter: "Check after reconcile",
   eventDriftDetected: "Send configuration drift alerts (drift.detected)",
+  eventCredentialAttention: "Send credential alerts (expiring soon, rejected)",
 
   // Terraform
   terraformExport: "Terraform export",
@@ -322,6 +323,7 @@ export const zhCNV2 = {
   reconcileSummary: "已应用 {{applied}} 项配置，{{errors}} 项出错。",
   reconcileAfter: "修复后的检查结果",
   eventDriftDetected: "推送配置漂移告警（drift.detected）",
+  eventCredentialAttention: "推送凭证告警（即将到期、已失效）",
 
   terraformExport: "Terraform 导出",
   terraformDescription: "根据站点线上配置生成 Terraform HCL（cloudflare/cloudflare provider v5）。",

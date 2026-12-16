@@ -11,6 +11,8 @@ import { users } from '../db/schema';
 
 export const approvalEvent = 'approval.pending';
 export const driftEvent = 'drift.detected';
+/** A stored Cloudflare credential needs attention: it expires soon, or Cloudflare stopped accepting it. */
+export const credentialEvent = 'credential.attention';
 const httpsUrl = z.string().url().max(2048).refine((value) => {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
@@ -83,7 +85,7 @@ async function sendWebhook(url: string, payload: unknown, headers?: Record<strin
 }
 
 type Notification = {
-  event: typeof approvalEvent | typeof driftEvent | 'notification.test';
+  event: typeof approvalEvent | typeof driftEvent | typeof credentialEvent | 'notification.test';
   title: string;
   body: string;
   approvalId?: string;
