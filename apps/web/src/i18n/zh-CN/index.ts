@@ -5,6 +5,7 @@ import { zhCNCommon } from './common';
 import { zhCNCompute } from './compute';
 import { zhCNDns } from './dns';
 import { zhCNFirewall } from './firewall';
+import { zhCNLists } from './lists';
 import { zhCNNetwork } from './network';
 import { zhCNRules } from './rules';
 import { zhCNSecurity } from './security';
@@ -19,5 +20,5 @@ import { zhCNV4 } from './v4';
 
 export default {
   ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNForm, ...zhCNStorage, ...zhCNUx,
+  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNForm, ...zhCNStorage, ...zhCNUx,
 };

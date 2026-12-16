@@ -207,6 +207,12 @@ const r2 = createRoute({
   validateSearch: resourceSearch,
   component: lazyRouteComponent(() => import('./pages/r2'), 'R2Page'),
 });
+const lists = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/lists',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/lists'), 'ListsPage'),
+});
 const tunnels = createRoute({
   getParentRoute: () => authLayout,
   path: '/tunnels',
@@ -260,7 +266,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, legacyDev, legacyNetwork, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, lists, legacyDev, legacyNetwork, drift, ...legacy,
   ]),
 ]);
 

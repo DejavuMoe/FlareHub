@@ -1,7 +1,7 @@
 import {
   ArchiveIcon, BellIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
-  ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, ShieldCheckeredIcon, SlidersHorizontalIcon,
+  ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, ScrollIcon, ShieldCheckIcon, ShieldCheckeredIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
@@ -42,6 +42,7 @@ export const NAV_ICONS = {
   r2: ArchiveIcon,
   tunnels: PathIcon,
   emailRouting: EnvelopeSimpleIcon,
+  lists: ListChecksIcon,
   openapi: TerminalWindowIcon,
   mcp: PlugIcon,
   notifications: BellIcon,
@@ -82,6 +83,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },
+  { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists')] },
   {
     id: 'integrations', label: 'navg_integrations', items: [
       item('openapi', '/openapi', { capability: 'openapi:read' }), item('mcp', '/integrations/mcp'), item('notifications', '/notifications'),

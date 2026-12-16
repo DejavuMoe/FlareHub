@@ -4,7 +4,7 @@ import { requireAuth, requireCapability } from '../auth/session';
 import { cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
-import { accountFromRequest, accountPath, auditedWrite } from '../services/dev-platform';
+import { auditedWrite } from '../services/dev-platform';
 import { evaluateRulesetDryRun, explainExpression, MAX_EXPRESSION_LENGTH, probeLiveUrl } from '../services/rule-evaluator';
 import {
   TemplateImportSchema, TemplateInputSchema, createTemplate, deleteTemplate, exportTemplates, getTemplate, importTemplates,
@@ -111,9 +111,4 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, '/dnssec'), { method: 'PATCH', body, priority: ctx.priority }));
     return c.json({ dnssec: result });
-  })
-  .get('/accounts/:accountId/rules/lists', requireAuth, async (c) => {
-    const ctx = await accountFromRequest(c);
-    const { result } = await cfFetch(ctx.auth, accountPath(ctx, '/rules/lists'), { priority: ctx.priority });
-    return c.json({ lists: result });
   });
