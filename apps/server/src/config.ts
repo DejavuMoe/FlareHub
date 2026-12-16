@@ -30,6 +30,8 @@ export interface AppConfig {
    * 0 (the default) ignores the header: anyone can send it, so trusting it blindly lets a client pick its own IP.
    */
   trustProxy: number;
+  /** Release the server was built from (`v0.4.0`), or `dev` outside a release image. */
+  version: string;
   /** Lets notification webhooks point at private and loopback addresses (a receiver on the LAN). Off by default. */
   webhookAllowPrivate: boolean;
 }
@@ -117,6 +119,7 @@ export function loadConfig(env: Env, cwd = process.cwd()): AppConfig {
     origin,
     webDistDir: resolve(blank(env.FLAREHUB_WEB_DIST) ?? resolve(cwd, '../web/dist')),
     sessionTtlMs: values.FLAREHUB_SESSION_TTL_DAYS * 24 * 60 * 60 * 1000,
+    version: blank(env.FLAREHUB_VERSION) ?? 'dev',
     trustProxy: values.FLAREHUB_TRUST_PROXY,
     webhookAllowPrivate: values.FLAREHUB_WEBHOOK_ALLOW_PRIVATE,
     retention: {
