@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import { ClampedCode, EmptyState, PanelError, SearchField, SkeletonRows, Toolbar } from '../../components/layout';
 import { DateValue, Select } from '../../components/ui';
+import { UnsavedChangesGuard } from '../../components/unsaved';
 import { Panel, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, dnsApi, hasCapability, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput,
@@ -47,6 +48,9 @@ function quickToDraft(quick: QuickRecord): Draft {
     priority: quick.priority === undefined ? '' : String(quick.priority), comment: '',
   };
 }
+
+/** Sorting, filtering and dialogs keep the table and its open row; only another tab replaces them. */
+const DNS_PLACE = ['tab'] as const;
 
 function toDraft(record?: DnsRecord): Draft {
   return {
@@ -168,6 +172,8 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(toDraft());
+  // What the open row started from; a record typed into the palette arrives as a draft that is already unsaved work.
+  const [origin, setOrigin] = useState<Draft>(toDraft());
   const [importing, setImporting] = useState(false);
   const [batchTtl, setBatchTtl] = useState(1);
   const [notice, setNotice] = useState('');
@@ -296,6 +302,7 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
   function startEdit(record?: DnsRecord, preset?: Draft) {
     save.reset();
     setEditing(record?.id ?? 'new');
+    setOrigin(toDraft(record));
     setDraft(preset ?? toDraft(record));
   }
 
@@ -399,6 +406,8 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
           options={[{ value: '', label: t('allTypes') }, ...types.map((item) => ({ value: item, label: item }))]} />
       </Toolbar>}
       <SuccessNote>{notice}</SuccessNote>
+      <UnsavedChangesGuard watch={DNS_PLACE} busy={save.isPending}
+        dirty={editing !== null && JSON.stringify(draft) !== JSON.stringify(origin)} />
       {writeError && <PanelError error={writeError} />}
       {list.isPending ? <SkeletonRows rows={8} columns={6} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
         : (filtered.length > 0 || editing === 'new') && <DataTable label={t('dnsRecords')} minWidth="60rem" columns={columns} sort={sort} onSort={toggleSort}>

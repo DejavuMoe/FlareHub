@@ -7,6 +7,7 @@ import { Select as KumoSelect } from '@cloudflare/kumo/components/select';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../lib/api';
+import { DiscardChanges, useLeaveGuard, useTypedEdits } from './unsaved';
 
 /** Page title block. Same markup as `PageHeader` in components/layout (kept here for existing pages). */
 export function PageHeading({ title, description, actions, meta }: {
@@ -207,7 +208,16 @@ export function TotpInput({ required = false }: { required?: boolean }) {
  */
 export type ModalSize = 'base' | 'lg' | 'xl' | 'full';
 
-export function Modal({ title, description, children, onClose, busy, wide, size }: {
+/** A dialog closes itself by editing the URL's search, so only a move to another page leaves it. */
+const NO_KEYS: readonly string[] = [];
+
+/**
+ * A dialog that keeps what was typed into it: once a field holds something new, Escape, a click outside, the
+ * browser's back button, moving to another page or closing the tab ask before discarding it. Its own buttons
+ * (Cancel, a save that closes it) are not asked about. Pass `dirty` for work that is not typed: items picked or
+ * reordered, tags.
+ */
+export function Modal({ title, description, children, onClose, busy, wide, size, dirty }: {
   title: string;
   description?: ReactNode;
   children: ReactNode;
@@ -215,14 +225,31 @@ export function Modal({ title, description, children, onClose, busy, wide, size 
   busy?: boolean;
   wide?: boolean;
   size?: ModalSize;
+  dirty?: boolean;
 }) {
   const resolved = size ?? (wide ? 'xl' : 'lg');
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+  const typed = useTypedEdits();
+  const unsaved = () => Boolean(dirty) || typed.edited();
+  const leave = useLeaveGuard(unsaved, { busy, watch: NO_KEYS });
+  const [asking, setAsking] = useState(false);
+  const blocked = leave.status === 'blocked';
+  return <Dialog.Root open onOpenChange={(open) => {
+    if (open || busy) return;
+    if (unsaved()) setAsking(true);
+    else onClose();
+  }}>
     <Dialog size={resolved === 'full' ? 'xl' : resolved}
       className={'max-h-[90dvh] overflow-y-auto p-6' + (resolved === 'full' ? ' sm:w-[min(72rem,calc(100vw-4rem))]' : '')}>
       <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
       {description ? <Dialog.Description className="mt-1 text-sm text-kumo-subtle">{description}</Dialog.Description> : null}
-      <div className="mt-5">{children}</div>
+      <div className="mt-5" ref={typed.ref}>{children}</div>
+      {(asking || blocked) && <DiscardChanges leaving={blocked}
+        onKeep={() => { setAsking(false); leave.reset?.(); }}
+        onDiscard={() => {
+          setAsking(false);
+          if (blocked) leave.proceed();
+          else onClose();
+        }} />}
     </Dialog>
   </Dialog.Root>;
 }

@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, Section, SkeletonRows } from '../../components/layout';
 import { CodeField, Truncate, useCanWriteStorage } from '../../components/storage-ui';
 import { Confirm, ErrorNotice, FormActions, Modal } from '../../components/ui';
+import { UnsavedChangesGuard } from '../../components/unsaved';
 import { CopyButton, Segmented } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
 import {
@@ -245,6 +246,7 @@ export function R2CorsTab({ accountId, bucket }: { accountId: string; bucket: Bu
     </Panel>
     {clearing && <Confirm title={t('sto_r2CorsRemoveAll')} description={t('sto_r2CorsRemovePrompt', { bucket: bucket.name })}
       action={t('sto_r2CorsRemoveAll')} busy={save.isPending} error={save.error} onClose={() => setClearing(false)} onConfirm={() => save.mutate([])} />}
+    <UnsavedChangesGuard dirty={dirty} busy={save.isPending} />
   </form>;
 }
 

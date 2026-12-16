@@ -7,6 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PanelError, SearchField, SkeletonRows } from '../../components/layout';
+import { UnsavedChangesGuard } from '../../components/unsaved';
 import { Panel, PlanBadge } from '../../components/workbench-ui';
 import {
   ApiError, hasCapability, queryClient, zoneSettingsApi, type BlueprintValue, type PlanId, type ZoneSettingState,
@@ -81,6 +82,8 @@ function SettingItem({ zoneId, entry, state, plan, canWrite }: {
         <Button size="sm" variant="ghost" icon={ArrowCounterClockwiseIcon} disabled={!draft || save.isPending} onClick={() => setDraft(null)}>{t('zs_reset')}</Button>
         <Button size="sm" variant="primary" icon={FloppyDiskIcon} disabled={!dirty} loading={save.isPending} onClick={() => draft && save.mutate(draft.value)}>{t('save')}</Button>
       </div>}
+      <UnsavedChangesGuard busy={save.isPending}
+        dirty={draft !== null && (Boolean(draft.jsonError) || JSON.stringify(draft.value) !== JSON.stringify(live))} />
     </div>
   </div>;
 }
