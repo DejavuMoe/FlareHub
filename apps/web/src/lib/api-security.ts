@@ -403,3 +403,81 @@ export const accessRulesApi = {
   remove: (owner: AccessRuleOwner, ruleId: string) =>
     api<{ deleted: true; id: string }>(endpoint(ownerPath(owner), ruleId), { method: 'DELETE' }),
 };
+
+// ---- User Agent Blocking and Zone Lockdown ------------------------------------------------------------------------
+
+export const UA_RULE_MODES = ['block', 'managed_challenge', 'js_challenge', 'challenge'] as const;
+export type UaRuleMode = (typeof UA_RULE_MODES)[number];
+
+export interface UaRule {
+  id: string;
+  mode: UaRuleMode | string;
+  userAgent: string;
+  description: string;
+  paused: boolean;
+}
+
+/** `limit`: rules the zone's plan allows. */
+export interface UaRuleList {
+  zone: { name: string; plan: PlanId };
+  limit: number;
+  rules: UaRule[];
+}
+
+export interface UaRuleInput {
+  mode: UaRuleMode;
+  userAgent: string;
+  description: string;
+  paused: boolean;
+}
+
+export interface Lockdown {
+  id: string;
+  description: string;
+  urls: string[];
+  /** IP addresses and ranges that may reach the URLs. */
+  addresses: string[];
+  /** Lower runs first; `null` when none was set. */
+  priority: number | null;
+  paused: boolean;
+  createdOn: string | null;
+  modifiedOn: string | null;
+}
+
+/** `limit`: rules the zone's plan allows (none on Free). */
+export interface LockdownList {
+  zone: { name: string; plan: PlanId };
+  limit: number;
+  rules: Lockdown[];
+}
+
+export type LockdownInput = Pick<Lockdown, 'description' | 'urls' | 'addresses' | 'priority' | 'paused'>;
+
+export const uaRulesKey = (zoneId: string) => ['zone', zoneId, 'ua-rules'] as const;
+export const lockdownsKey = (zoneId: string) => ['zone', zoneId, 'lockdowns'] as const;
+
+const uaPath = (zoneId: string) => `${endpoint('/zones', zoneId)}/firewall/ua-rules`;
+const lockdownPath = (zoneId: string) => `${endpoint('/zones', zoneId)}/firewall/lockdowns`;
+
+export const uaRulesApi = {
+  list: (zoneId: string, signal?: AbortSignal) => api<UaRuleList>(uaPath(zoneId), { signal }),
+  create: (zoneId: string, input: UaRuleInput) => api<{ rule: UaRule }>(uaPath(zoneId), { method: 'POST', body: input }),
+  /** Cloudflare replaces the whole rule: pausing sends the rule with `paused` changed. */
+  update: (zoneId: string, ruleId: string, input: UaRuleInput) =>
+    api<{ rule: UaRule }>(endpoint(uaPath(zoneId), ruleId), { method: 'PUT', body: input }),
+  remove: (zoneId: string, ruleId: string) => api<{ deleted: true; id: string }>(endpoint(uaPath(zoneId), ruleId), { method: 'DELETE' }),
+};
+
+export const lockdownsApi = {
+  list: (zoneId: string, signal?: AbortSignal) => api<LockdownList>(lockdownPath(zoneId), { signal }),
+  create: (zoneId: string, input: LockdownInput) => api<{ rule: Lockdown }>(lockdownPath(zoneId), { method: 'POST', body: input }),
+  update: (zoneId: string, ruleId: string, input: LockdownInput) =>
+    api<{ rule: Lockdown }>(endpoint(lockdownPath(zoneId), ruleId), { method: 'PUT', body: input }),
+  remove: (zoneId: string, ruleId: string) => api<{ deleted: true; id: string }>(endpoint(lockdownPath(zoneId), ruleId), { method: 'DELETE' }),
+};
+
+/** What a UA rule or lockdown sends back to Cloudflare: the fields the PUT replaces. */
+export const uaRuleInput = (rule: UaRule): UaRuleInput => ({ mode: rule.mode as UaRuleMode, userAgent: rule.userAgent, description: rule.description, paused: rule.paused });
+export const lockdownInput = (rule: Lockdown): LockdownInput => ({
+  description: rule.description, urls: rule.urls, addresses: rule.addresses, priority: rule.priority, paused: rule.paused,
+});

@@ -1,4 +1,5 @@
 import { registerComputeRoutes } from './fake-compute';
+import { registerFirewallToolRoutes } from './fake-firewall-tools';
 import { registerNetworkRoutes } from './fake-network';
 import { registerStorageRoutes } from './fake-storage';
 import { registerZoneRoutes } from './fake-zone';
@@ -13,6 +14,7 @@ export function registerFakeRoutes(): void {
   if (registered) return;
   registered = true;
   registerZoneRoutes();
+  registerFirewallToolRoutes();
   registerComputeRoutes();
   registerStorageRoutes();
   registerNetworkRoutes();

@@ -18,6 +18,7 @@ import { customCertificateRoutes } from './routes/custom-certificates';
 import { originPullRoutes } from './routes/origin-pulls';
 import { clientCertificateRoutes } from './routes/client-certificates';
 import { accountAccessRuleRoutes, zoneAccessRuleRoutes } from './routes/access-rules';
+import { firewallToolRoutes } from './routes/firewall-tools';
 import { dnsAccountRoutes } from './routes/dns-account';
 import { dnsSettingsRoutes } from './routes/dns-settings';
 import { rulesetRoutes } from './routes/rulesets';
@@ -170,6 +171,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/bots', botRoutes)
     .route('/api/zones/:zoneId/security-events', securityEventRoutes)
     .route('/api/zones/:zoneId/firewall/access-rules', zoneAccessRuleRoutes)
+    .route('/api/zones/:zoneId/firewall', firewallToolRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
     .route('/api/zones/:zoneId/settings', zoneSettingRoutes)
