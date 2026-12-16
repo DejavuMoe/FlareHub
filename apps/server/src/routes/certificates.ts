@@ -83,7 +83,7 @@ const packsPath = (ctx: ZoneContext) => `/zones/${seg('zoneId', ctx.zone.cfZoneI
 
 export const CERTIFICATE_AUTHORITIES = ['google', 'lets_encrypt', 'ssl_com'] as const;
 
-const HOSTNAME = /^(\*\.)?(?=.{1,253}$)(?!-)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/;
+export const HOSTNAME = /^(\*\.)?(?=.{1,253}$)(?!-)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/;
 
 const OrderSchema = z
   .object({
@@ -95,8 +95,17 @@ const OrderSchema = z
   })
   .strict();
 
+/** The hostnames that are neither the zone itself nor below it. */
+export function foreignHosts(zoneName: string, hosts: string[]): string[] {
+  const zone = zoneName.toLowerCase();
+  return hosts.filter((host) => {
+    const bare = host.toLowerCase().replace(/^\*\./, '');
+    return bare !== zone && !bare.endsWith(`.${zone}`);
+  });
+}
+
 /** Runs a write against Cloudflare and records it, whether it worked or not. */
-async function audited<T>(ctx: ZoneContext, actor: Actor, action: string, summary: string, run: () => Promise<T>): Promise<T> {
+export async function audited<T>(ctx: ZoneContext, actor: Actor, action: string, summary: string, run: () => Promise<T>): Promise<T> {
   const started = Date.now();
   const entry = { actorUserId: actor.userId, action, targetScope: `zone:${ctx.zone.cfZoneId}`, ip: actor.ip ?? null };
   try {
@@ -137,10 +146,7 @@ export const certificateRoutes = new Hono<AppEnv>()
     const body = c.req.valid('json');
     const zoneName = ctx.zone.name.toLowerCase();
     const hosts = [...new Set(body.hosts)];
-    const foreign = hosts.filter((host) => {
-      const bare = host.replace(/^\*\./, '');
-      return bare !== zoneName && !bare.endsWith(`.${zoneName}`);
-    });
+    const foreign = foreignHosts(zoneName, hosts);
     if (foreign.length) throw new ApiError(400, `Not part of ${zoneName}: ${foreign.join(', ')}`);
     // Cloudflare requires the zone apex on every advanced certificate.
     if (!hosts.includes(zoneName)) throw new ApiError(400, `The certificate must include the zone apex ${zoneName}`);

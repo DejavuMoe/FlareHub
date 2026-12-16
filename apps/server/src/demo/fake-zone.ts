@@ -1,5 +1,5 @@
 import { ZONE_SETTINGS, findZoneSetting, planAllows, zoneSettingValueError, type ZoneSettingDef } from '@flarehub/shared';
-import { accountById, zoneById, type DemoAccount, type DemoPlan, type DemoZone } from './data';
+import { accountById, allZones, zoneById, zoneByName, type DemoAccount, type DemoPlan, type DemoZone } from './data';
 import { registerAnalyticsRoutes } from './fake-analytics';
 import { onZoneDeleted, registerCoreRoutes } from './fake-core';
 import { registerDnsRoutes } from './fake-dns';
@@ -667,6 +667,68 @@ function certificatePacks(zone: DemoZone): CertificatePack[] {
 }
 
 // ---------------------------------------------------------------------------------------
+// Origin CA certificates (account-wide collection, listed per zone)
+// ---------------------------------------------------------------------------------------
+
+type OriginCertificate = { id: string; zoneId: string; hostnames: string[]; request_type: string; requested_validity: number; expires_on: string; certificate: string };
+let originCertificates: OriginCertificate[] | null = null;
+/** Origin CA prints times the way Go does. */
+const goTime = (days: number) => `${inDays(days).slice(0, 19).replace('T', ' ')} +0000 UTC`;
+const fakePem = (seed: string) => {
+  const body = Buffer.from(Array.from({ length: 12 }, (_, i) => hex(`${seed}:${i}`)).join('')).toString('base64');
+  return `-----BEGIN CERTIFICATE-----\n${body.match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`;
+};
+
+function originCertificateList(): OriginCertificate[] {
+  if (!originCertificates) {
+    const seeded = (name: string, n: number, hostnames: string[], type: string, validity: number, left: number): OriginCertificate => {
+      const zone = zoneByName(name);
+      const id = hex(`origin-ca:${zone.id}:${n}`, 48);
+      return { id, zoneId: zone.id, hostnames, request_type: type, requested_validity: validity, expires_on: goTime(left), certificate: fakePem(id) };
+    };
+    originCertificates = [
+      seeded('northwind-shop.example', 1, ['northwind-shop.example', '*.northwind-shop.example'], 'origin-rsa', 5475, 4563),
+      seeded('northwind-shop.example', 2, ['pay.northwind-shop.example'], 'origin-ecc', 365, 21),
+      seeded('northwind.example', 1, ['northwind.example', '*.northwind.example'], 'origin-ecc', 5475, 5110),
+    ];
+  }
+  return originCertificates;
+}
+
+function registerOriginCaRoutes(): void {
+  const view = ({ zoneId: _zone, ...cert }: OriginCertificate) => clone(cert);
+  const owned = (req: { account: DemoAccount }, id: string | undefined) =>
+    originCertificateList().find((cert) => cert.id === id && zoneById(cert.zoneId)?.accountId === req.account.id)
+    ?? fail(404, 1101, 'Certificate not found');
+  route('GET', '/certificates', (req) => {
+    const zone = zoneById(req.query.get('zone_id') ?? '');
+    if (!zone || zone.accountId !== req.account.id) fail(400, 1010, 'A valid zone_id is required');
+    return page(originCertificateList().filter((cert) => cert.zoneId === zone.id).map(view), req.query);
+  });
+  route('GET', '/certificates/:certificateId', (req) => view(owned(req, req.params.certificateId)));
+  route('POST', '/certificates', (req) => {
+    const hostnames: string[] = Array.isArray(req.body?.hostnames) ? req.body.hostnames : [];
+    if (typeof req.body?.csr !== 'string' || !req.body.csr.includes('BEGIN CERTIFICATE REQUEST')) fail(400, 1002, 'The CSR could not be parsed');
+    const apex = hostnames[0]?.replace(/^\*\./, '') ?? '';
+    const zone = allZones().filter((item) => item.accountId === req.account.id).find((item) => apex === item.name || apex.endsWith(`.${item.name}`))
+      ?? fail(403, 1009, `You do not control ${apex}`);
+    const id = newId('origin-ca', 48);
+    const validity = Number(req.body?.requested_validity ?? 5475);
+    const cert: OriginCertificate = {
+      id, zoneId: zone.id, hostnames, request_type: String(req.body?.request_type ?? 'origin-rsa'),
+      requested_validity: validity, expires_on: goTime(validity), certificate: fakePem(id),
+    };
+    originCertificateList().push(cert);
+    return { ...view(cert), csr: req.body.csr };
+  });
+  route('DELETE', '/certificates/:certificateId', (req) => {
+    const cert = owned(req, req.params.certificateId);
+    originCertificates = originCertificateList().filter((item) => item !== cert);
+    return { id: cert.id, revoked_at: nowIso() };
+  });
+}
+
+// ---------------------------------------------------------------------------------------
 // Read-only extras for the OpenAPI explorer / MCP raw calls
 // ---------------------------------------------------------------------------------------
 
@@ -764,6 +826,7 @@ export function registerZoneRoutes(): void {
   registerRulesetRoutes();
   registerAnalyticsRoutes();
   registerExplorerRoutes();
+  registerOriginCaRoutes();
   onZoneDeleted((zone) => {
     settingsStore.delete(zone.id);
     extrasStore.delete(zone.id);
