@@ -25,6 +25,7 @@ import {
 import { dnsIndexCoverage, refreshDnsIndex, syncZoneIndex, waitForSyncs } from '../services/dns-index';
 import { DnsChangeError, executeDnsChange } from '../services/snapshots';
 import {
+  bulkJobsDraining,
   createBulkJob,
   finalizeBulkJob,
   getBulkJob,
@@ -436,6 +437,8 @@ export const dnsRoutes = new Hono<AppEnv>()
 
     const exhausted = new Set<string>();
     for (const [zoneId, zoneItems] of itemsByZone) {
+      // Shutting down: stop between zones, finalizeBulkJob closes what is left as interrupted.
+      if (bulkJobsDraining()) break;
       let ctx: ZoneContext;
       try {
         ctx = await resolveZoneFor(principal, zoneId, 'dns:write', 'background');

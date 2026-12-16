@@ -796,7 +796,7 @@ export interface BlueprintDryRun {
   zones: Array<ZoneDryRun | { cfZoneId: string; error: string }>;
   summary: { zones: number; accounts: number; changes: number; errors: number };
 }
-export type BulkJobStatus = 'queued' | 'running' | 'completed' | 'completed_with_errors' | 'failed';
+export type BulkJobStatus = 'queued' | 'running' | 'completed' | 'completed_with_errors' | 'failed' | 'interrupted';
 export interface BulkJob {
   job: {
     id: string;

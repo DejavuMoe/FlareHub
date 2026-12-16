@@ -22,6 +22,7 @@ import {
   getBulkJob,
   resolveTarget,
   runBlueprintJob,
+  trackBulkJob,
   validateBlueprintItems,
   type ZoneDryRun,
 } from '../services/power-tweaks';
@@ -336,7 +337,7 @@ export const blueprintRoutes = new Hono<AppEnv>()
       status: 'ok',
       ip: actor.ip ?? null,
     });
-    const run = runBlueprintJob(jobId, contexts, items, actor);
+    const run = trackBulkJob(jobId, runBlueprintJob(jobId, contexts, items, actor));
     if (c.req.valid('query').wait === 'true') {
       await run;
       return c.json(serializeJob(jobId), 200);
