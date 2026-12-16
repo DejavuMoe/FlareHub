@@ -3,6 +3,7 @@ import { extname, resolve, sep } from 'node:path';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { config } from './config';
+import { sqlite } from './db';
 import { authRoutes } from './routes/auth';
 import { rbacRoutes } from './routes/rbac';
 import { credentialRoutes } from './routes/credentials';
@@ -91,9 +92,16 @@ export function createApp(opts: { webDistDir?: string } = {}) {
   const app = new Hono<AppEnv>()
     .use(securityHeaders)
     .use('/api/*', sameOriginWrites)
-    .get('/api/health', (c) =>
-      c.json({ status: 'ok', uptimeMs: Date.now() - startedAt, time: new Date().toISOString() })
-    )
+    .get('/api/health', (c) => {
+      const base = { version: config.version, uptimeMs: Date.now() - startedAt, time: new Date().toISOString() };
+      try {
+        // The process answering is not enough: a server that cannot read its database serves nothing useful.
+        sqlite.query('SELECT 1').get();
+        return c.json({ status: 'ok', ...base });
+      } catch {
+        return c.json({ status: 'unavailable', ...base }, 503);
+      }
+    })
     .route('/api/auth', authRoutes)
     .route('/api/rbac', rbacRoutes)
     .route('/api/credentials', credentialRoutes)
