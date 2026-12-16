@@ -66,10 +66,12 @@ const RbacPage = lazyRouteComponent(() => import('./pages/rbac'), 'RbacPage');
 const zones = createRoute({
   getParentRoute: () => authLayout,
   path: '/',
-  validateSearch: (search: Record<string, unknown>): { zone?: string; account?: string; sort?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { zone?: string; account?: string; sort?: string; q?: string; status?: string } => ({
     sort: formatSort(parseSort(search.sort)),
     zone: typeof search.zone === 'string' ? search.zone : undefined,
     account: typeof search.account === 'string' ? search.account : undefined,
+    q: typeof search.q === 'string' && search.q ? search.q : undefined,
+    status: typeof search.status === 'string' && search.status ? search.status : undefined,
   }),
   component: lazyRouteComponent(() => import('./pages/zones'), 'ZonesPage'),
 });

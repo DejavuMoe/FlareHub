@@ -143,4 +143,9 @@ export const enUx = {
   acc_planSentence: "{{needs}}; this domain is on {{current}}.",
   acc_planCurrent: "This domain is on {{plan}}.",
   acc_planCurrentAfter: "{{text}} This domain is on {{plan}}.",
+
+  acm_label: "Account: {{name}}. Switch account",
+  acm_switchTo: "Switch to {{name}}",
+  acm_zonesOf: "Zones in {{name}}",
+  acm_add: "Add an account…",
 };

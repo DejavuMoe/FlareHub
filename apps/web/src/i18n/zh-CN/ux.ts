@@ -145,4 +145,9 @@ export const zhCNUx: typeof enUx = {
   acc_planSentence: "{{needs}}，此域名当前为{{current}}。",
   acc_planCurrent: "此域名当前为{{plan}}。",
   acc_planCurrentAfter: "{{text}}此域名当前为{{plan}}。",
+
+  acm_label: "当前账户：{{name}}。切换账户",
+  acm_switchTo: "切换到 {{name}}",
+  acm_zonesOf: "{{name}} 的域名",
+  acm_add: "添加账户…",
 };

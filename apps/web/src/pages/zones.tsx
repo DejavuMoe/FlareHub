@@ -5,7 +5,7 @@ import {
   ListMagnifyingGlassIcon, MagnifyingGlassIcon, PlusIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link, getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
+import { Link, useNavigate, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable, VirtualRows } from '../components/data-table';
@@ -20,30 +20,38 @@ import { useCommands, useRecentZones } from '../lib/commands';
 import { hotkey } from '../lib/hotkeys';
 import { isHostname, isIp } from '../lib/intents';
 import { zoneTransitionName } from '../lib/navigation';
-import { sortRows, useUrlSort } from '../lib/table-sort';
+import { formatSort, sortRows, useUrlSort } from '../lib/table-sort';
+import { useSearchState, useSearchText } from '../lib/search-state';
+import { rememberAccount } from '../lib/account-context';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 import { can } from '../lib/permissions';
 import { ReadOnlyHint } from '../components/access';
 
-const overview = getRouteApi('/_app/');
+const STATUS_FILTERS = ['all', 'active', 'pending', 'paused'] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
 
-type StatusFilter = 'all' | 'active' | 'pending' | 'paused';
-
+/**
+ * Every zone of every account. The search, the account, the status and the order are in the URL (`q`, `account`,
+ * `status`, `sort`), so a filtered list survives a refresh and can be shared; `zone` narrows it to one zone (links
+ * from notifications). Choosing an account also makes it the one account pages open in.
+ */
 export function ZonesPage() {
-  const { zone, account } = overview.useSearch();
-  return <ZonesOverview key={zone ?? account ?? ''} selectedZone={zone} selectedAccount={account} />;
-}
-
-function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: string; selectedAccount?: string }) {
   const { t, i18n } = useTranslation();
   const user = usePrincipal();
   const navigate = useNavigate();
   const router = useRouter();
   const [sort, toggleSort] = useUrlSort();
-  const [search, setSearch] = useState('');
-  const [account, setAccount] = useState(selectedAccount ?? '');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const [search, setSearch] = useSearchText('q');
+  const [filters, setFilters] = useSearchState({ account: '', status: 'all', zone: '' });
+  const account = filters.account;
+  const status: StatusFilter = STATUS_FILTERS.find((value) => value === filters.status) ?? 'all';
+  const selectedZone = filters.zone || undefined;
+  const setAccount = (next: string) => {
+    if (next) rememberAccount(next);
+    setFilters({ account: next });
+  };
+  const setStatus = (next: StatusFilter) => setFilters({ status: next });
   const [adding, setAdding] = useState(false);
   const zones = useQuery(zonesQuery);
   const accounts = useQuery(accountsQuery);
@@ -100,10 +108,8 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
   const preload = (zoneId: string) => void router.preloadRoute({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } }).catch(() => undefined);
   const term = search.trim();
   const filtering = Boolean(term || account || status !== 'all' || selectedZone);
-  const clearFilters = () => {
-    setSearch(''); setAccount(''); setStatus('all');
-    if (selectedZone || selectedAccount) void navigate({ to: '/', search: {} });
-  };
+  // Clears the filters, keeps the order.
+  const clearFilters = () => void navigate({ to: '/', search: { sort: formatSort(sort) }, replace: true });
   // A value that is not a zone name (an IP, a hostname inside a zone) is a DNS question: offer the reverse lookup.
   const lookup = term && (isIp(term) || isHostname(term)) ? term : null;
   const recent = useRecentZones().filter((item) => assets.some((asset) => asset.cfZoneId === item.zoneId)).slice(0, 5);

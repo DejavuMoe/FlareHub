@@ -7,8 +7,11 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, approvalsQuery, clearSession, findZoneByCfId, inboxQuery, zonesQuery, type Principal } from '../lib/api';
+import { accountSearch, useContextAccount, useOpenZone } from '../lib/account-context';
+import { api, approvalsQuery, clearSession, inboxQuery, type Principal } from '../lib/api';
 import { goKeyFor } from '../lib/hotkeys';
+import { onStorageUserChange, readUserItem, writeUserItem } from '../lib/user-storage';
+import { AccountMenu, useAccountMenuShown } from './account-menu';
 import { NAV_GROUPS, NAV_ICONS, findNav, type NavItem } from '../lib/navigation';
 import { themes, useDensity, useTheme } from '../lib/preferences';
 import { notify } from '../lib/toast';
@@ -43,11 +46,18 @@ function useOffline() {
 }
 
 
-function NavLink({ item, active, badge, onNavigate }: { item: NavItem; active: boolean; badge?: number; onNavigate: () => void }) {
+function NavLink({ item, active, badge, account, onNavigate }: {
+  item: NavItem;
+  active: boolean;
+  badge?: number;
+  /** The context account, carried to account pages. */
+  account: string | undefined;
+  onNavigate: () => void;
+}) {
   const { t } = useTranslation();
   const Icon = NAV_ICONS[item.key];
   const goKey = goKeyFor(item.key);
-  return <Link to={item.to} search={{} as never} activeOptions={{ exact: true, includeSearch: false }}
+  return <Link to={item.to} search={accountSearch(item.to, account) as never} activeOptions={{ exact: true, includeSearch: false }}
     className="fh-nav-item" data-active={active || undefined} onClick={onNavigate}
     aria-keyshortcuts={goKey ? `G ${goKey.toUpperCase()}` : undefined}>
     <Icon weight="regular" aria-hidden />
@@ -57,15 +67,40 @@ function NavLink({ item, active, badge, onNavigate }: { item: NavItem; active: b
   </Link>;
 }
 
-function Sidebar({ user, pathname, open, onClose, badges }: {
+const COLLAPSED_KEY = 'nav.collapsed';
+const readCollapsed = () => new Set((readUserItem(COLLAPSED_KEY) ?? '').split(',').filter(Boolean));
+
+/**
+ * Which sidebar groups are folded, per signed-in user. A group that holds the page being opened unfolds, so the
+ * current page is always visible in the sidebar.
+ */
+function useCollapsedGroups(activeGroup: string | undefined) {
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  useEffect(() => onStorageUserChange(() => setCollapsed(readCollapsed())), []);
+  const save = (next: Set<string>) => {
+    setCollapsed(next);
+    writeUserItem(COLLAPSED_KEY, [...next].join(','));
+  };
+  // Only when the page moves to another group: folding the current group by hand stays folded.
+  useEffect(() => {
+    if (activeGroup && collapsed.has(activeGroup)) save(new Set([...collapsed].filter((id) => id !== activeGroup)));
+  }, [activeGroup]);
+  const toggle = (id: string) => save(collapsed.has(id) ? new Set([...collapsed].filter((item) => item !== id)) : new Set([...collapsed, id]));
+  return [collapsed, toggle] as const;
+}
+
+function Sidebar({ user, pathname, open, onClose, badges, account }: {
   user: Principal;
   pathname: string;
   open: boolean;
   onClose: () => void;
   badges: Partial<Record<string, number>>;
+  account: string | undefined;
 }) {
   const { t } = useTranslation();
-  const active = findNav(pathname)?.item.key;
+  const current = findNav(pathname);
+  const active = current?.item.key;
+  const [collapsed, toggle] = useCollapsedGroups(current?.group.id);
   return <>
     {open && <div className="fixed inset-0 z-20 bg-black/30 md:hidden" aria-hidden onClick={onClose} />}
     <aside id="navigation" aria-label={t('navigation')}
@@ -75,20 +110,39 @@ function Sidebar({ user, pathname, open, onClose, badges }: {
         <button type="button" className="fh-icon-button md:hidden" aria-label={t('close')} onClick={onClose}><XIcon aria-hidden /></button>
       </div>
       <nav className="fh-sidebar-nav">
-        {visibleNav(user).map((group) => <div key={group.id} className="fh-nav-group">
-          {group.label && <span className="fh-nav-label">{t(group.label)}</span>}
-          <div className="grid gap-px">
-            {group.items.map((item) => <NavLink key={item.key} item={item} active={item.key === active}
-              badge={badges[item.key]} onNavigate={onClose} />)}
-          </div>
-        </div>)}
+        {visibleNav(user).map((group) => {
+          // The first group has no heading and does not fold.
+          const folded = Boolean(group.label) && collapsed.has(group.id);
+          // A folded group still shows what waits inside it (pending approvals, unread notifications).
+          const hidden = folded ? group.items.reduce((sum, item) => sum + (badges[item.key] ?? 0), 0) : 0;
+          return <div key={group.id} className="fh-nav-group">
+            {group.label && <button type="button" className="fh-nav-label fh-nav-toggle" aria-expanded={!folded}
+              aria-controls={'nav-group-' + group.id} onClick={() => toggle(group.id)}>
+              <span className="min-w-0 flex-1 truncate">{t(group.label)}</span>
+              {hidden > 0 && <span className="fh-nav-count" aria-label={t('pendingCount', { count: hidden })}>{hidden > 99 ? '99+' : hidden}</span>}
+              <CaretDownIcon size={11} aria-hidden className="fh-nav-caret" />
+            </button>}
+            <div id={'nav-group-' + group.id} className="fh-nav-items" data-collapsed={folded || undefined} inert={folded}>
+              <div className="grid gap-px">
+                {group.items.map((item) => <NavLink key={item.key} item={item} active={item.key === active}
+                  badge={badges[item.key]} account={account} onNavigate={onClose} />)}
+              </div>
+            </div>
+          </div>;
+        })}
       </nav>
       <PoweredByFooter className="border-t border-kumo-hairline py-3" />
     </aside>
   </>;
 }
 
-function Breadcrumbs({ pathname, zoneName, zoneTab }: { pathname: string; zoneName?: string; zoneTab?: string }) {
+function Breadcrumbs({ pathname, zoneName, zoneTab, afterAccount }: {
+  pathname: string;
+  zoneName?: string;
+  zoneTab?: string;
+  /** The account menu sits before the first crumb. */
+  afterAccount: boolean;
+}) {
   const { t } = useTranslation();
   const nav = findNav(pathname);
   const crumbs: string[] = [];
@@ -97,7 +151,7 @@ function Breadcrumbs({ pathname, zoneName, zoneTab }: { pathname: string; zoneNa
   if (!crumbs.length) return null;
   return <nav aria-label={t('breadcrumbs')} className="fh-crumbs hidden lg:flex">
     {crumbs.map((crumb, index) => <span key={index} className="contents">
-      {index > 0 && <span aria-hidden className="text-kumo-inactive">/</span>}
+      {(index > 0 || afterAccount) && <span aria-hidden className="text-kumo-inactive">/</span>}
       <span aria-current={index === crumbs.length - 1 ? 'page' : undefined} className={index === crumbs.length - 1 ? 'max-w-64' : ''}>{crumb}</span>
     </span>)}
   </nav>;
@@ -202,16 +256,15 @@ export function Shell({ user }: { user: Principal }) {
   });
   const openPalette = useCallback(() => { setHelpOpen(false); setSearchOpen(true); }, []);
   const openHelp = useCallback(() => { setSearchOpen(false); setHelpOpen(true); }, []);
-  const { goPending } = useGlobalKeys({ user, pathname, openPalette, openHelp, enabled: !searchOpen && !helpOpen });
+  const account = useContextAccount();
+  const { goPending } = useGlobalKeys({ user, pathname, account, openPalette, openHelp, enabled: !searchOpen && !helpOpen });
 
   const approvals = useQuery(approvalsQuery);
   const inbox = useQuery(inboxQuery);
-  const zoneMatch = /^\/zones\/([^/]+)/.exec(pathname);
-  const zones = useQuery({ ...zonesQuery, enabled: Boolean(zoneMatch) });
+  const { zoneId, zone } = useOpenZone();
+  const accountShown = useAccountMenuShown();
   const pendingApprovals = approvals.data?.approvals.filter((item) => item.status === 'pending').length ?? 0;
   const unread = inbox.data?.notifications.filter((item) => !item.readAt).length ?? 0;
-  const zoneId = zoneMatch ? decodeURIComponent(zoneMatch[1]!) : undefined;
-  const zone = zoneId ? findZoneByCfId(zones.data?.zones, zoneId) : undefined;
   const zoneName = zoneId ? zone?.name ?? zoneId : undefined;
   const zoneTab = zoneId ? String((location.search as { tab?: string }).tab ?? 'dns') : undefined;
 
@@ -219,17 +272,21 @@ export function Shell({ user }: { user: Principal }) {
     <div className="min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-kumo-base focus:p-3">{t('skip')}</a>
       <Sidebar user={user} pathname={pathname} open={navOpen} onClose={() => setNavOpen(false)}
-        badges={{ mcp: pendingApprovals, notifications: unread }} />
+        badges={{ mcp: pendingApprovals, notifications: unread }} account={account} />
       <div className="fh-main">
         <header className="fh-topbar">
           <button type="button" className="fh-icon-button md:hidden" aria-label={t('menu')} aria-controls="navigation"
             aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}><ListIcon aria-hidden /></button>
-          <Breadcrumbs pathname={pathname} zoneName={zoneName} zoneTab={zoneTab} />
+          <div className="flex min-w-0 items-center gap-1.5">
+            <AccountMenu user={user} />
+            <Breadcrumbs pathname={pathname} zoneName={zoneName} zoneTab={zoneTab} afterAccount={accountShown} />
+          </div>
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
-            <button type="button" className="fh-search-trigger w-40 sm:w-72" onClick={openPalette}
+            {/* On a phone the bar also holds the menu button and the account: the search shrinks to its icon. */}
+            <button type="button" className="fh-search-trigger sm:w-72" onClick={openPalette}
               aria-keyshortcuts={apple ? 'Meta+K' : 'Control+K'}>
               <MagnifyingGlassIcon size={15} aria-hidden />
-              <span className="truncate">{t('ux_paletteTrigger')}</span>
+              <span className="sr-only truncate sm:not-sr-only">{t('ux_paletteTrigger')}</span>
               <kbd className="hidden sm:inline-flex">{apple ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
             <InboxMenu approvals={pendingApprovals} unread={unread} />
@@ -244,7 +301,7 @@ export function Shell({ user }: { user: Principal }) {
           <Outlet />
         </main>
       </div>
-      <CommandCenter open={searchOpen} onClose={() => setSearchOpen(false)} user={user} contextZone={zone}
+      <CommandCenter open={searchOpen} onClose={() => setSearchOpen(false)} user={user} contextZone={zone} contextAccount={account}
         onShortcuts={openHelp} onLogout={() => logout.mutate()} />
       {helpOpen && <ShortcutSheet user={user} onClose={() => setHelpOpen(false)} />}
       {goPending && <GoHud user={user} />}
