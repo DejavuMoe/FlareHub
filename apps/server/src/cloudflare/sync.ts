@@ -79,6 +79,24 @@ export function purgeCredentialAssets(credentialId: string): void {
 }
 
 /**
+ * Drops cached data that no remaining zone or account owns: the DNS record cache and the search rows of zones that
+ * left `cf_zones`. The DNS cache is keyed by Cloudflare zone id, not by credential, because several credentials can
+ * reach one zone; so it is cleaned by what is left rather than by what was removed.
+ *
+ * Call after any step that deletes rows from `cf_zones` or `cf_accounts`. Scans the search index, so not for hot paths.
+ */
+export function purgeOrphanedAssets(): void {
+  sqlite.transaction(() => {
+    sqlite.run(`DELETE FROM cf_dns_records_cache WHERE cf_zone_id NOT IN (SELECT cf_zone_id FROM cf_zones)`);
+    sqlite.run(
+      `DELETE FROM cf_assets_fts WHERE asset_type = 'dns' AND cf_zone_id NOT IN (SELECT cf_zone_id FROM cf_zones)`
+    );
+    sqlite.run(`DELETE FROM cf_assets_fts WHERE asset_type = 'zone' AND asset_id NOT IN (SELECT id FROM cf_zones)`);
+    sqlite.run(`DELETE FROM cf_assets_fts WHERE asset_type = 'account' AND asset_id NOT IN (SELECT id FROM cf_accounts)`);
+  })();
+}
+
+/**
  * Writes fetched accounts/zones for one credential into cf_accounts, cf_zones and the
  * cf_assets_fts index in a single transaction; rows no longer returned by Cloudflare are removed.
  */
@@ -97,6 +115,7 @@ export function upsertCredentialAssets(
   }
   const zones = zonesIn.filter((z) => z?.id && z.name);
 
+  let removed = false;
   sqlite.transaction(() => {
     deleteFtsForCredential().run(credentialId);
 
@@ -106,7 +125,9 @@ export function upsertCredentialAssets(
       .where(eq(cfAccounts.credentialId, credentialId))
       .all();
     for (const row of existingAccounts) {
-      if (!accountMap.has(row.cfAccountId)) db.delete(cfAccounts).where(eq(cfAccounts.id, row.id)).run();
+      if (accountMap.has(row.cfAccountId)) continue;
+      db.delete(cfAccounts).where(eq(cfAccounts.id, row.id)).run();
+      removed = true;
     }
     for (const [cfAccountId, name] of accountMap) {
       db.insert(cfAccounts)
@@ -125,7 +146,9 @@ export function upsertCredentialAssets(
       .where(eq(cfZones.credentialId, credentialId))
       .all();
     for (const row of existingZones) {
-      if (!liveZoneIds.has(row.cfZoneId)) db.delete(cfZones).where(eq(cfZones.id, row.id)).run();
+      if (liveZoneIds.has(row.cfZoneId)) continue;
+      db.delete(cfZones).where(eq(cfZones.id, row.id)).run();
+      removed = true;
     }
     for (const z of zones) {
       const values = {
@@ -163,6 +186,7 @@ export function upsertCredentialAssets(
         `${z.name} ${z.cfZoneId} ${z.cfAccountId} ${z.planId} ${nameServers}`
       );
     }
+    if (removed) purgeOrphanedAssets();
   })();
 
   return { accounts: accountMap.size, zones: zones.length };
