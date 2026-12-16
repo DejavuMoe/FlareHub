@@ -20,6 +20,7 @@ import { clientCertificateRoutes } from './routes/client-certificates';
 import { dnsAccountRoutes } from './routes/dns-account';
 import { dnsSettingsRoutes } from './routes/dns-settings';
 import { rulesetRoutes } from './routes/rulesets';
+import { wafRoutes } from './routes/waf';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { openapiRoutes } from './routes/openapi';
@@ -160,6 +161,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/dns-settings', dnsSettingsRoutes)
     .route('/api/zones/:zoneId/cache', cacheRoutes)
     .route('/api/zones/:zoneId/rulesets', rulesetRoutes)
+    .route('/api/zones/:zoneId/waf', wafRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
     .route('/api/zones/:zoneId/settings', zoneSettingRoutes)

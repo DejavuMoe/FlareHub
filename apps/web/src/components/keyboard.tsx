@@ -20,7 +20,8 @@ import { NAV_GROUPS, NAV_ICONS, type NavItem } from '../lib/navigation';
 import { Modal } from './ui';
 
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="listbox"], [role="menu"], [role="option"], [role="menuitem"]';
-const ROWS = 'table tbody tr, .fh-list-item';
+/** Rows `J`/`K` walk: table rows, master-list items, and list rows that opt in with `data-kb-row`. */
+const ROWS = 'table tbody tr, .fh-list-item, [data-kb-row]';
 
 function isVisible(element: Element) {
   const rect = element.getBoundingClientRect();

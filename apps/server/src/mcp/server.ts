@@ -16,6 +16,8 @@ import {
 } from '../routes/origin-pulls';
 import { serializeClientCertificate, type CfClientCertificate } from '../routes/client-certificates';
 import { serializeDnsSettings, type CfDnsSettings } from '../routes/dns-settings';
+import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/managed-waf';
+import { normalizePlan } from '../services/zone-context';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -278,6 +280,32 @@ export function createMcpServer(identity: McpIdentity) {
         peers: outgoing.peers ?? [], status: typeof status === 'string' ? status : null, soaSerial: outgoing.soa_serial ?? null,
         lastTransferredAt: outgoing.last_transferred_time ?? null,
       } : null,
+    };
+  }));
+  server.registerTool('get_managed_waf', {
+    description: 'Read a zone\'s WAF managed rules: the managed rulesets it can deploy, the deployed ones with their scope and overrides (OWASP: paranoia level, anomaly score threshold, action), and the exceptions that skip them. Exceptions only affect deployments listed after them.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const read = (path: string) => guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool: 'get_managed_waf', method: 'GET', path }));
+    type Entrypoint = { id?: string; rules?: Array<Record<string, unknown>> };
+    let entrypoint: Entrypoint | null = null;
+    try {
+      entrypoint = (await read(`/zones/${zone_id}/rulesets/phases/${MANAGED_PHASE}/entrypoint`)).result as Entrypoint;
+    } catch (err) {
+      // No entry point yet: nothing deployed.
+      if (!(err instanceof CloudflareApiError && err.status === 404)) throw err;
+    }
+    const plan = normalizePlan(zone.planId);
+    const listed = managedRulesetsOf(plan, (await read(`/zones/${zone_id}/rulesets`)).result);
+    const overview = buildOverview(plan, { id: entrypoint?.id ?? null, rules: Array.isArray(entrypoint?.rules) ? entrypoint.rules : [] }, listed);
+    return {
+      zone: zone.name,
+      plan,
+      rulesets: overview.rulesets.map(({ id, name, available, deprecated }) => ({ id, name, available, deprecated })),
+      deployments: overview.deployments.map(({ ruleId: _ruleId, ...deployment }) => deployment),
+      exceptions: overview.exceptions.map(({ ruleId: _ruleId, ...exception }) => exception),
+      otherRules: overview.otherRules,
     };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
