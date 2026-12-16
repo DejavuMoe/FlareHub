@@ -14,6 +14,7 @@ import {
 } from '../../lib/api';
 import { usePrincipal } from '../auth';
 import { CertificatesPanel } from './certificates-panel';
+import { OriginCaPanel } from './origin-ca-panel';
 
 const SSL_MODES: SslMode[] = ['off', 'flexible', 'full', 'strict'];
 const TLS_VERSIONS: TlsVersion[] = ['1.0', '1.1', '1.2', '1.3'];
@@ -354,5 +355,6 @@ export function SslCacheTab({ zoneId }: { zoneId: string }) {
       <CachePanel zoneId={zoneId} />
     </div>
     <CertificatesPanel zoneId={zoneId} />
+    <OriginCaPanel zoneId={zoneId} />
   </div>;
 }

@@ -9,6 +9,7 @@ import { db, sqlite } from '../db';
 import { cfAccounts, cfZones } from '../db/schema';
 import { buildFtsQuery } from '../routes/assets';
 import { serializePack, type CfCertificatePack } from '../routes/certificates';
+import { serializeOriginCertificate, type CfOriginCertificate } from '../routes/origin-ca';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -130,6 +131,17 @@ export function createMcpServer(identity: McpIdentity) {
     }));
     return { zone: zone.name, packs: z.array(z.looseObject({ id: z.string(), type: z.string(), status: z.string() })).parse(result)
       .map((pack) => serializePack(pack as CfCertificatePack)) };
+  }));
+  server.registerTool('list_origin_certificates', {
+    description: 'List the Origin CA certificates issued for a zone (installed on origin servers for Full (strict)): hostnames, key type and expiry',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'list_origin_certificates', method: 'GET', path: '/certificates', query: { zone_id, per_page: 50 },
+    }));
+    return { zone: zone.name, certificates: z.array(z.looseObject({ id: z.string() })).parse(result)
+      .map((cert) => serializeOriginCertificate(cert as CfOriginCertificate)) };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },
