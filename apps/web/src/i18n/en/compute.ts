@@ -59,9 +59,6 @@ export const enCompute = {
   cmp_varUpdated: "{{name}} updated",
   cmp_varDeleted: "{{name}} deleted",
   cmp_noVariables: "No variables or secrets",
-  cmp_deleteVariableTitle: "Delete {{name}}?",
-  cmp_deleteVariableDescription: "The variable is removed and a new version of the Worker is deployed.",
-  cmp_deleteSecretDescription: "The secret is deleted permanently; code that reads it will get undefined.",
 
   // Runtime fields
   cmp_compatDate: "Compatibility date",
@@ -209,8 +206,6 @@ export const enCompute = {
   cmp_hostOutsideZone: "The hostname must be inside {{zone}}",
   cmp_domainAttached: "{{hostname}} attached",
   cmp_domainDetached: "{{hostname}} detached",
-  cmp_removeDomainTitle: "Remove {{hostname}}?",
-  cmp_removeDomainDescription: "The hostname stops routing to this Worker; its DNS record and certificate are removed.",
   cmp_routesHelp: "URL patterns in your zones that run this Worker.",
   cmp_addRoute: "Add route",
   cmp_editRoute: "Edit route",
@@ -228,8 +223,6 @@ export const enCompute = {
   cmp_noRoutesInZone: "This Worker has no routes in {{zone}}",
   cmp_otherRoutesInZone_one: "{{count}} more route in this zone belongs to other Workers.",
   cmp_otherRoutesInZone_other: "{{count}} more routes in this zone belong to other Workers.",
-  cmp_deleteRouteTitle: "Delete route?",
-  cmp_deleteRouteDescription: "Requests matching {{pattern}} will no longer run this Worker.",
   cmp_zonesLoadFailed: "Zones could not be loaded, so routes cannot be listed.",
   cmp_cronTriggers: "Cron Triggers",
   cmp_cronTriggersHelp: "Run the Worker's scheduled() handler on a schedule. Times are in UTC.",
@@ -244,8 +237,6 @@ export const enCompute = {
   cmp_cronSchedule: "Schedule",
   cmp_cronNextRun: "Next run",
   cmp_noCron: "No Cron Triggers",
-  cmp_deleteCronTitle: "Delete Cron Trigger?",
-  cmp_deleteCronDescription: "The schedule {{cron}} will stop triggering this Worker.",
   cmp_noScheduledHandler: "is not exported by this Worker, so Cron Triggers have no code to run.",
 
   // Pages — list & create
@@ -279,8 +270,6 @@ export const enCompute = {
   cmp_deleteProjectHelp: "Permanently delete the project with its deployments and custom domains.",
   cmp_projectDeleted: "Project {{name}} deleted",
   cmp_purgeBuildCache: "Purge build cache",
-  cmp_purgeBuildCacheTitle: "Purge build cache?",
-  cmp_purgeBuildCacheDescription: "The next build starts without cached dependencies and may take longer.",
   cmp_purgeBuildCacheHelp: "Delete cached dependencies and build output so the next build runs from scratch.",
   cmp_cachePurged: "Build cache purged",
 
@@ -314,7 +303,6 @@ export const enCompute = {
   cmp_domainInvalid: "Enter a hostname such as www.example.com",
   cmp_pagesDomainAdded: "{{domain}} added; validation is in progress",
   cmp_pagesDomainRemoved: "{{domain}} removed",
-  cmp_removePagesDomainDescription: "The domain stops serving this project. DNS records you created yourself are left in place.",
   cmp_validation: "Validation",
   cmp_verification: "Verification",
   cmp_validationError: "Validation error",
@@ -354,7 +342,6 @@ export const enCompute = {
   cmp_pagesVariableHelp: "Available to the build and to Pages Functions. Changes apply to new deployments.",
   cmp_pagesSecretHelp: "Encrypted; the value cannot be read back.",
   cmp_noVariablesEnv: "No variables for {{env}}",
-  cmp_deletePagesVariableDescription: "The variable is removed from this environment. Existing deployments keep it until the next deployment.",
   cmp_pagesRuntimeHelp: "Compatibility settings of Pages Functions, per environment.",
   cmp_pagesRuntimeNextDeploy: "Changes take effect with the next deployment.",
   cmp_alwaysLatestCompat: "This environment is set to always use the latest compatibility date.",

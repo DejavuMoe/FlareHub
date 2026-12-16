@@ -25,6 +25,7 @@ import {
   type R2LockCondition, type R2LockRule,
 } from '../../lib/api-storage';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo, serverData } from '../../lib/undo';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable } from '../../components/data-table';
 
@@ -265,16 +266,26 @@ function useRuleList<T extends { id: string; enabled: boolean }>(
     onSuccess: (result) => queryClient.setQueryData(key, result),
   });
   const rules = query.data?.rules ?? [];
+  // The list is written as a whole, so every write starts from the server's copy: a rule whose delete is still
+  // inside its undo window is hidden on screen but must survive an unrelated save.
+  const stored = () => serverData<{ rules: T[] }>(key)?.rules ?? rules;
   return {
     query,
     mutation,
     rules,
     upsert: (rule: T, previousId?: string) => {
-      const index = rules.findIndex((item) => item.id === (previousId ?? rule.id));
-      return mutation.mutateAsync(index >= 0 ? rules.map((item, i) => (i === index ? rule : item)) : [...rules, rule]);
+      const current = stored();
+      const index = current.findIndex((item) => item.id === (previousId ?? rule.id));
+      return mutation.mutateAsync(index >= 0 ? current.map((item, i) => (i === index ? rule : item)) : [...current, rule]);
     },
-    remove: (id: string) => mutation.mutateAsync(rules.filter((item) => item.id !== id)),
-    toggle: (id: string) => mutation.mutateAsync(rules.map((item) => (item.id === id ? { ...item, enabled: !item.enabled } : item))),
+    /** Hides the rule now and saves the list without it after the undo window. */
+    remove: (rule: T, message: string) => deleteWithUndo<{ rules: T[] }>({
+      queryKey: key,
+      hide: (data) => ({ ...data, rules: data.rules.filter((item) => item.id !== rule.id) }),
+      commit: () => store(stored().filter((item) => item.id !== rule.id)),
+      message,
+    }),
+    toggle: (id: string) => mutation.mutateAsync(stored().map((item) => (item.id === id ? { ...item, enabled: !item.enabled } : item))),
   };
 }
 
@@ -411,7 +422,6 @@ export function R2LifecycleTab({ accountId, bucket }: { accountId: string; bucke
     (rules) => storageApi.r2SetLifecycle(accountId, bucket, rules),
   );
   const [editing, setEditing] = useState<R2LifecycleRule | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<R2LifecycleRule | null>(null);
 
   const summary = (rule: R2LifecycleRule) => [
     rule.deleteObjectsTransition && t('sto_r2SumDelete', { when: label(rule.deleteObjectsTransition.condition) }),
@@ -441,7 +451,7 @@ export function R2LifecycleTab({ accountId, bucket }: { accountId: string; bucke
               <RowActions actions={canWrite ? [
                 { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(rule) },
                 { label: t(rule.enabled ? 'sto_disable' : 'sto_enable'), icon: ToggleLeftIcon, disabled: list.mutation.isPending, onSelect: () => void toggle(rule) },
-                { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { list.mutation.reset(); setDeleting(rule); } },
+                { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => list.remove(rule, t('sto_r2RuleDeletedNamed', { id: rule.id })) },
               ] : []} />
             </Table.Cell>
           </Table.Row>)}
@@ -451,9 +461,6 @@ export function R2LifecycleTab({ accountId, bucket }: { accountId: string; bucke
         await list.upsert(rule, editing === 'new' ? undefined : editing.id);
         notify.success(t('sto_r2RuleSaved'), rule.id);
       }} />}
-    {deleting && <Confirm title={t('sto_r2DeleteRule')} description={t('sto_r2DeleteRulePrompt', { id: deleting.id })} action={t('delete')}
-      busy={list.mutation.isPending} error={list.mutation.error} onClose={() => setDeleting(null)}
-      onConfirm={() => void list.remove(deleting.id).then(() => { notify.success(t('sto_r2RuleDeleted'), deleting.id); setDeleting(null); }, () => undefined)} />}
   </Panel>;
 }
 
@@ -535,7 +542,6 @@ export function R2LockTab({ accountId, bucket }: { accountId: string; bucket: Bu
     (rules) => storageApi.r2SetLock(accountId, bucket, rules),
   );
   const [editing, setEditing] = useState<R2LockRule | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<R2LockRule | null>(null);
   const retention = (condition: R2LockCondition) => (condition.type === 'Age'
     ? t('sto_r2ForNDays', { count: days(condition.maxAgeSeconds) })
     : condition.type === 'Date' ? t('sto_r2UntilValue', { date: formatDate(condition.date, i18n.resolvedLanguage) }) : t('sto_r2Indefinite'));
@@ -561,7 +567,7 @@ export function R2LockTab({ accountId, bucket }: { accountId: string; bucket: Bu
               <RowActions actions={canWrite ? [
                 { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(rule) },
                 { label: t(rule.enabled ? 'sto_disable' : 'sto_enable'), icon: ToggleLeftIcon, disabled: list.mutation.isPending, onSelect: () => void toggle(rule) },
-                { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { list.mutation.reset(); setDeleting(rule); } },
+                { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => list.remove(rule, t('sto_r2RuleDeletedNamed', { id: rule.id })) },
               ] : []} />
             </Table.Cell>
           </Table.Row>)}
@@ -571,8 +577,5 @@ export function R2LockTab({ accountId, bucket }: { accountId: string; bucket: Bu
         await list.upsert(rule, editing === 'new' ? undefined : editing.id);
         notify.success(t('sto_r2RuleSaved'), rule.id);
       }} />}
-    {deleting && <Confirm title={t('sto_r2DeleteRule')} description={t('sto_r2DeleteRulePrompt', { id: deleting.id })} action={t('delete')}
-      busy={list.mutation.isPending} error={list.mutation.error} onClose={() => setDeleting(null)}
-      onConfirm={() => void list.remove(deleting.id).then(() => { notify.success(t('sto_r2RuleDeleted'), deleting.id); setDeleting(null); }, () => undefined)} />}
   </Panel>;
 }

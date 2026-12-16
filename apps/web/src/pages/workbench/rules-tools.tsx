@@ -12,10 +12,11 @@ import { Confirm, DateValue, ErrorNotice, Loading, Select } from '../../componen
 import { Panel, Segmented } from '../../components/workbench-ui';
 import {
   ACCESS_RULE_MODES, ACCESS_RULE_TARGETS, accessRulesApi, hasCapability, queryClient,
-  type AccessRuleInput, type AccessRuleMode, type AccessRuleTarget,
+  type AccessRule, type AccessRuleInput, type AccessRuleMode, type AccessRuleTarget,
 } from '../../lib/api';
 import { rulesApi, type DryRunEvaluation, type ProbeResult, type RuleExplanation } from '../../lib/api-rules';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import { explainAction, explainExpression, langOf, type Lang } from '../../lib/wirefilter';
 import { usePrincipal } from '../auth';
 import { DataTable, tableColumns } from '../../components/data-table';
@@ -288,7 +289,6 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
   const [value, setValue] = useState('');
   const [notes, setNotes] = useState('');
   const [pending, setPending] = useState<AccessRuleInput | null>(null);
-  const [deleting, setDeleting] = useState<{ id: string; label: string } | null>(null);
   const rules = useQuery({ queryKey: accessRulesKey(zoneId), queryFn: ({ signal }) => accessRulesApi.list(zoneId, signal), retry: false });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: accessRulesKey(zoneId) });
   const create = useMutation({
@@ -301,13 +301,11 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
       return invalidate();
     },
   });
-  const remove = useMutation({
-    mutationFn: (id: string) => accessRulesApi.remove(zoneId, id),
-    onSuccess: () => {
-      setDeleting(null);
-      notify.success(t('accessRuleDeleted'));
-      return invalidate();
-    },
+  const remove = (rule: AccessRule, label: string) => deleteWithUndo<AccessRule[]>({
+    queryKey: accessRulesKey(zoneId),
+    hide: (data) => data.filter((item) => item.id !== rule.id),
+    commit: () => accessRulesApi.remove(zoneId, rule.id),
+    message: t('ux_deleted', { name: label }),
   });
   const trimmed = value.trim();
   const normalized = target === 'country' ? trimmed.toUpperCase() : target === 'asn' ? trimmed.toUpperCase().replace(/^(?!AS)/, 'AS') : trimmed;
@@ -338,7 +336,7 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
       {trimmed && !valid && <p className="text-xs text-kumo-danger lg:col-span-5">{t('targetInvalid_' + target)}</p>}
     </form>}
     <div className="grid gap-2 px-3 pt-3 empty:hidden sm:px-4">
-      {!pending && !deleting && <ErrorNotice error={create.error ?? remove.error} />}
+      {!pending && <ErrorNotice error={create.error} />}
     </div>
     {rules.isPending ? <Loading /> : rules.isError ? <div className="p-3 sm:px-4">
       <ErrorNotice error={rules.error} retry={() => void rules.refetch()} />
@@ -351,7 +349,7 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
         <Table.Cell>{rule.created_on ? <DateValue value={Date.parse(rule.created_on)} /> : '—'}</Table.Cell>
         <Table.Cell className="text-right">
           {canWrite && <Button size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('delete')} title={t('delete')}
-            onClick={() => { remove.reset(); setDeleting({ id: rule.id, label: `${t('mode_' + rule.mode, { defaultValue: rule.mode })} · ${targetText(rule.configuration)}` }); }} />}
+            onClick={() => remove(rule, `${t('mode_' + rule.mode, { defaultValue: rule.mode })} · ${targetText(rule.configuration)}`)} />}
         </Table.Cell>
       </Table.Row>)}
     </DataTable>}
@@ -368,15 +366,6 @@ export function AccessRulesPanel({ zoneId }: { zoneId: string }) {
       error={create.error}
       onClose={() => setPending(null)}
       onConfirm={() => create.mutate(pending)}
-    />}
-    {deleting && <Confirm
-      title={t('deleteAccessRule')}
-      description={t('deleteAccessRulePrompt', { rule: deleting.label })}
-      action={t('delete')}
-      busy={remove.isPending}
-      error={remove.error}
-      onClose={() => setDeleting(null)}
-      onConfirm={() => remove.mutate(deleting.id)}
     />}
   </Panel>;
 }

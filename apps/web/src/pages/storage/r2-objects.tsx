@@ -10,7 +10,7 @@ import { Input } from '@cloudflare/kumo/components/input';
 import {
   ArrowSquareOutIcon, ArrowsClockwiseIcon, CloudArrowUpIcon, DownloadSimpleIcon, EyeIcon, FileIcon, FolderSimpleIcon, TrashIcon, UploadSimpleIcon,
 } from '@phosphor-icons/react';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, type InfiniteData } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SearchField, Section, SkeletonRows, Toolbar } from '../../components/layout';
@@ -21,9 +21,10 @@ import { CopyButton, Segmented, formatBytes } from '../../components/workbench-u
 import { queryClient } from '../../lib/api';
 import {
   R2_BULK_DELETE_MAX, R2_DOWNLOAD_LIMIT_BYTES, R2_STORAGE_CLASSES, R2_UPLOAD_LIMIT_BYTES, encodeBucketRef, fileToBase64, storageApi, storageKeys,
-  type BucketRef, type R2Object,
+  type BucketRef, type R2Object, type R2ObjectList,
 } from '../../lib/api-storage';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable } from '../../components/data-table';
 
@@ -31,7 +32,6 @@ const PAGE_SIZE = 200;
 
 type Dialog =
   | { kind: 'view'; object: R2Object }
-  | { kind: 'delete'; object: R2Object }
   | { kind: 'bulk' }
   | { kind: 'upload'; files: File[] };
 
@@ -276,8 +276,9 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
   useEffect(() => setSelected(new Set()), [listPrefix, mode]);
   useEffect(() => setFilter(''), [prefix]);
 
+  const objectsKey = storageKeys.r2(accountId, 'bucket', item, 'objects', listPrefix, mode);
   const objects = useInfiniteQuery({
-    queryKey: storageKeys.r2(accountId, 'bucket', item, 'objects', listPrefix, mode),
+    queryKey: objectsKey,
     queryFn: ({ pageParam, signal }) => storageApi.r2Objects(accountId, bucket, {
       prefix: listPrefix || undefined, delimiter: mode === 'folders' ? '/' : undefined, cursor: pageParam, perPage: PAGE_SIZE,
     }, signal),
@@ -289,15 +290,18 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
   const files = useMemo(() => pages.flatMap((page) => page.objects), [objects.data]);
   const invalidate = () => queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', item, 'objects') });
 
-  const removeOne = useMutation({
-    mutationFn: (key: string) => storageApi.r2DeleteObject(accountId, bucket, key),
-    onSuccess: async (result) => {
-      setDialog(null);
-      setSelected((current) => { const next = new Set(current); next.delete(result.key); return next; });
-      notify.success(t('sto_r2ObjectDeleted'), result.key);
-      await invalidate();
-    },
-  });
+  // One object is hidden at once and deleted after the undo window; R2 keeps no copy once it is sent.
+  const removeOne = (object: R2Object) => {
+    setDialog(null);
+    setSelected((current) => { const next = new Set(current); next.delete(object.key); return next; });
+    deleteWithUndo<InfiniteData<R2ObjectList>>({
+      queryKey: objectsKey,
+      hide: (data) => ({ ...data, pages: data.pages.map((page) => ({ ...page, objects: page.objects.filter((entry) => entry.key !== object.key) })) }),
+      commit: () => storageApi.r2DeleteObject(accountId, bucket, object.key),
+      message: t('ux_deleted', { name: object.key }),
+      invalidate: [storageKeys.r2(accountId, 'bucket', item, 'objects')],
+    });
+  };
   const removeMany = useMutation({
     mutationFn: (keys: string[]) => storageApi.r2DeleteObjects(accountId, bucket, keys),
     onSuccess: async (result) => {
@@ -383,7 +387,7 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
                 { label: t('sto_download'), icon: DownloadSimpleIcon, disabled: (object.size ?? 0) > R2_DOWNLOAD_LIMIT_BYTES,
                   onSelect: () => triggerDownload(storageApi.r2DownloadUrl(accountId, bucket, object.key)) },
                 publicBase ? { label: t('sto_r2OpenPublic'), icon: ArrowSquareOutIcon, onSelect: () => { window.open(publicUrl(publicBase, object.key), '_blank', 'noopener,noreferrer'); } } : null,
-                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { removeOne.reset(); setDialog({ kind: 'delete', object }); } },
+                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => removeOne(object) },
               ]} />
             </Table.Cell>
           </Table.Row>)}
@@ -393,13 +397,9 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
       summary={!empty ? t('sto_r2ListedSummary', { folders: fmt(folders.length), objects: fmt(files.length) }) : undefined} />}
 
     {dialog?.kind === 'view' && <ObjectDetail accountId={accountId} bucket={bucket} object={dialog.object} publicBase={publicBase} canWrite={canWrite}
-      onClose={() => setDialog(null)} onDelete={() => { removeOne.reset(); setDialog({ kind: 'delete', object: dialog.object }); }} />}
+      onClose={() => setDialog(null)} onDelete={() => removeOne(dialog.object)} />}
     {dialog?.kind === 'upload' && <UploadDialog accountId={accountId} bucket={bucket} prefix={prefix} initialFiles={dialog.files}
       onClose={() => setDialog(null)} onUploaded={() => void invalidate()} />}
-    {dialog?.kind === 'delete' && <Confirm title={t('sto_r2DeleteObjectTitle')}
-      description={t('sto_r2DeleteObjectPrompt', { key: dialog.object.key, bucket: bucket.name })}
-      action={t('delete')} busy={removeOne.isPending} error={removeOne.error}
-      onClose={() => setDialog(null)} onConfirm={() => removeOne.mutate(dialog.object.key)} />}
     {dialog?.kind === 'bulk' && <Confirm title={t('sto_r2BulkDeleteTitle', { count })}
       description={t('sto_r2BulkDeletePrompt', { count, bucket: bucket.name, sample: [...selected].slice(0, 5).join('\n') })}
       action={t('sto_deleteCount', { count })} busy={removeMany.isPending} error={removeMany.error}

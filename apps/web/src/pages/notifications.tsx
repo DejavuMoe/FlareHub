@@ -11,7 +11,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
-import { Confirm, DateValue, ErrorNotice, FormActions, Modal, Select, formText } from '../components/ui';
+import { DateValue, ErrorNotice, FormActions, Modal, Select, formText } from '../components/ui';
 import { CopyButton, Panel, Segmented } from '../components/workbench-ui';
 import {
   APPROVAL_EVENT, ApiError, CHANNEL_TYPES, CREDENTIAL_EVENT, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
@@ -19,6 +19,7 @@ import {
 } from '../lib/api';
 import { optimistic } from '../lib/optimistic';
 import { notify } from '../lib/toast';
+import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
 
@@ -190,7 +191,6 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationCh
 function Channels() {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<NotificationChannel | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<NotificationChannel | null>(null);
   const channels = useQuery({ queryKey: channelsKey, queryFn: ({ signal }) => notificationsApi.channels(signal) });
   const toggle = useMutation({
     mutationFn: ({ channel, enabled }: { channel: NotificationChannel; enabled: boolean }) => notificationsApi.updateChannel(channel.id, { enabled }),
@@ -202,13 +202,11 @@ function Channels() {
     onSuccess: (_, channel) => notify.success(t('testSent'), channel.name),
     onError: (error, channel) => notify.error(channel.name, error instanceof ApiError ? error.detail ?? t('error') : t('error')),
   });
-  const remove = useMutation({
-    mutationFn: (channel: NotificationChannel) => notificationsApi.removeChannel(channel.id),
-    onSuccess: async (_, channel) => {
-      setDeleting(null);
-      notify.success(t('nt_channelDeleted'), channel.name);
-      await queryClient.invalidateQueries({ queryKey: channelsKey });
-    },
+  const remove = (channel: NotificationChannel) => deleteWithUndo<{ channels: NotificationChannel[] }>({
+    queryKey: channelsKey,
+    hide: (data) => ({ ...data, channels: data.channels.filter((item) => item.id !== channel.id) }),
+    commit: () => notificationsApi.removeChannel(channel.id),
+    message: t('ux_deleted', { name: channel.name }),
   });
   const list = channels.data?.channels ?? [];
   const origin = window.location.origin;
@@ -240,7 +238,7 @@ function Channels() {
                   disabled={test.isPending} onClick={() => test.mutate(channel)}>{t('sendTest')}</Button>
                 <RowActions actions={[
                   { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(channel) },
-                  { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(channel); } },
+                  { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(channel) },
                 ]} />
               </div>
             </Table.Cell>
@@ -249,15 +247,12 @@ function Channels() {
       </DataTable>}
     {editing && <ChannelDialog channel={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
       onSaved={() => { setEditing(null); notify.success(t('saved')); }} />}
-    {deleting && <Confirm title={t('deleteChannel')} description={t('deleteChannelPrompt', { name: deleting.name })} action={t('delete')}
-      busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
   </Panel>;
 }
 
 function Bindings() {
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
-  const [deleting, setDeleting] = useState<ImBinding | null>(null);
   const [platform, setPlatform] = useState<ImPlatform>('telegram');
   const bindings = useQuery({ queryKey: bindingsKey, queryFn: ({ signal }) => notificationsApi.bindings(signal) });
   const users = useQuery({ queryKey: ['rbac', 'users'], queryFn: ({ signal }) => api<{ users: User[] }>('/rbac/users', { signal }) });
@@ -272,9 +267,11 @@ function Bindings() {
     }),
     onSuccess: async () => { setAdding(false); notify.success(t('saved')); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
   });
-  const remove = useMutation({
-    mutationFn: (binding: ImBinding) => notificationsApi.removeBinding(binding.id),
-    onSuccess: async () => { setDeleting(null); notify.success(t('removed')); await queryClient.invalidateQueries({ queryKey: bindingsKey }); },
+  const remove = (binding: ImBinding) => deleteWithUndo<{ bindings: ImBinding[] }>({
+    queryKey: bindingsKey,
+    hide: (data) => ({ ...data, bindings: data.bindings.filter((item) => item.id !== binding.id) }),
+    commit: () => notificationsApi.removeBinding(binding.id),
+    message: t('ux_deleted', { name: binding.displayLabel ?? binding.externalUserId }),
   });
   const list = bindings.data?.bindings ?? [];
 
@@ -290,7 +287,7 @@ function Bindings() {
           <Table.Cell><span className="block truncate text-sm" title={userLabel(binding.userId)}>{userLabel(binding.userId)}</span></Table.Cell>
           <Table.Cell className="text-kumo-subtle"><DateValue value={binding.createdAt} /></Table.Cell>
           <Table.Cell className="text-right"><RowActions actions={[
-            { label: t('delete'), icon: TrashIcon, danger: true, onSelect: () => { remove.reset(); setDeleting(binding); } },
+            { label: t('delete'), icon: TrashIcon, danger: true, onSelect: () => remove(binding) },
           ]} /></Table.Cell>
         </Table.Row>)}
       </DataTable>}
@@ -309,8 +306,6 @@ function Bindings() {
         <FormActions submit={t('addBinding')} onClose={() => setAdding(false)} busy={create.isPending} />
       </form>
     </Modal>}
-    {deleting && <Confirm title={t('deleteBinding')} description={t('deleteBindingPrompt', { id: deleting.externalUserId })} action={t('delete')}
-      busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
   </Panel>;
 }
 
