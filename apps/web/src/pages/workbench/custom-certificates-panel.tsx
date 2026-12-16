@@ -43,10 +43,10 @@ function statusOf(status: string): { key: string; variant: BadgeVariant } {
   return { key: 'crt_status_deploying', variant: 'warning' };
 }
 
-type PemErrors = { certificate?: string | null; privateKey?: string | null };
+export type PemErrors = { certificate?: string | null; privateKey?: string | null };
 
 /** What is wrong with the pasted text, before it is sent: the same checks the server makes first, without the round trip. */
-function usePemChecks() {
+export function usePemChecks() {
   const { t } = useTranslation();
   return (certificate: string, privateKey: string): PemErrors => ({
     certificate: !certificate.trim() ? t('cc_errCertificateEmpty')
@@ -58,7 +58,7 @@ function usePemChecks() {
 }
 
 /** Server refusals that belong to one field, shown under that field instead of above the buttons. */
-function useServerFieldErrors() {
+export function useServerFieldErrors() {
   const { t, i18n } = useTranslation();
   return (error: unknown): PemErrors | null => {
     if (!(error instanceof ApiError) || !error.code || !FIELD_CODES.includes(error.code)) return null;
@@ -72,7 +72,7 @@ function useServerFieldErrors() {
 }
 
 /** A PEM text box that can also be filled from a file. */
-function PemField({ label, value, onChange, error, description, placeholder, accept }: {
+export function PemField({ label, value, onChange, error, description, placeholder, accept }: {
   label: string; value: string; onChange: (value: string) => void; error?: string | null; description?: string; placeholder: string; accept: string;
 }) {
   const { t } = useTranslation();

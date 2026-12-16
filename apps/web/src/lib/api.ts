@@ -672,6 +672,58 @@ export const customCertificatesApi = {
     api<{ ok: true }>(zonePath(zoneId, `/custom-certificates/${encodeURIComponent(certificateId)}`) + '?confirm=true', { method: 'DELETE' }),
 };
 
+// Authenticated Origin Pulls with the zone's own certificates — /api/zones/:zoneId/origin-pulls
+export interface ClientAuthCertificate {
+  id: string;
+  issuer: string | null;
+  serialNumber: string | null;
+  signature: string | null;
+  /** `initializing`, `pending_deployment`, `active`, `pending_deletion`, or one of the `*_timed_out` states. */
+  status: string;
+  expiresOn: string | null;
+  uploadedOn: string | null;
+}
+export interface OriginPullHostname {
+  hostname: string;
+  certificateId: string | null;
+  enabled: boolean | null;
+  status: string | null;
+  updatedAt: string | null;
+}
+export interface OriginPullsState {
+  zone: { name: string };
+  /** Cloudflare's own certificate for every request (the `tls_client_auth` setting); null when unreadable. */
+  global: OnOff | null;
+  /** The zone's own certificate for every request; null when unreadable. */
+  zoneLevel: { enabled: boolean | null };
+  zoneCertificates: ClientAuthCertificate[];
+  hostnameCertificates: ClientAuthCertificate[];
+  associations: OriginPullHostname[];
+}
+export interface CertificatePair { certificate: string; privateKey: string }
+/** `enabled: null` removes the hostname. */
+export interface OriginPullHostnameChange { hostname: string; certificateId: string; enabled: boolean | null }
+
+export const originPullsApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<OriginPullsState>(zonePath(zoneId, '/origin-pulls'), { signal }),
+  /** Switching off has been confirmed by the caller. */
+  setZoneLevel: (zoneId: string, enabled: boolean) =>
+    api<{ zoneLevel: { enabled: boolean } }>(zonePath(zoneId, '/origin-pulls/zone-level') + (enabled ? '' : '?confirm=true'), { method: 'PUT', body: { enabled } }),
+  uploadZoneCertificate: (zoneId: string, pair: CertificatePair) =>
+    api<{ certificate: ClientAuthCertificate }>(zonePath(zoneId, '/origin-pulls/zone-certificates'), { method: 'POST', body: pair }),
+  removeZoneCertificate: (zoneId: string, certificateId: string) =>
+    api<{ ok: true }>(zonePath(zoneId, `/origin-pulls/zone-certificates/${encodeURIComponent(certificateId)}`) + '?confirm=true', { method: 'DELETE' }),
+  uploadHostnameCertificate: (zoneId: string, pair: CertificatePair) =>
+    api<{ certificate: ClientAuthCertificate }>(zonePath(zoneId, '/origin-pulls/hostname-certificates'), { method: 'POST', body: pair }),
+  removeHostnameCertificate: (zoneId: string, certificateId: string) =>
+    api<{ ok: true }>(zonePath(zoneId, `/origin-pulls/hostname-certificates/${encodeURIComponent(certificateId)}`) + '?confirm=true', { method: 'DELETE' }),
+  /** Anything that stops a hostname presenting its certificate has been confirmed by the caller. */
+  setHostnames: (zoneId: string, config: OriginPullHostnameChange[]) =>
+    api<{ associations: OriginPullHostname[] }>(zonePath(zoneId, '/origin-pulls/hostnames') + (config.some((entry) => entry.enabled !== true) ? '?confirm=true' : ''), {
+      method: 'PUT', body: { config },
+    }),
+};
+
 // Origin CA certificates — /api/zones/:zoneId/origin-certificates
 export interface OriginCertificate {
   id: string;
