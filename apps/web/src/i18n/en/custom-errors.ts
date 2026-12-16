@@ -39,7 +39,6 @@ export const enCustomErrors = {
   cep_colPage: "Page",
   cep_colState: "Uses",
   cep_colSource: "Source",
-  cep_colTokens: "Required token",
   cep_colModified: "Last changed",
   cep_stateCustom: "Custom",
   cep_stateDefault: "Default",

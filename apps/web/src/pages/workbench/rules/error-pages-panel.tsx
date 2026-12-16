@@ -56,12 +56,11 @@ export function ErrorPagesPanel({ zoneId }: { zoneId: string }) {
     {overview.isPending ? <SkeletonRows rows={4} columns={5} />
       : overview.isError ? <div className="p-4"><ErrorNotice error={overview.error} retry={() => void overview.refetch()} /></div>
         : <div className="overflow-x-auto">
-          <Table layout="fixed" className="data-table min-w-[52rem] text-sm" aria-label={t('cep_title')}>
+          <Table layout="fixed" className="data-table min-w-[44rem] text-sm" aria-label={t('cep_title')}>
             <colgroup>
-              <col className="w-[28%]" />
-              <col className="w-28" />
+              <col className="w-[36%]" />
+              <col className="w-24" />
               <col />
-              <col className="w-56" />
               <col className="w-40" />
               <col className="w-14" />
             </colgroup>
@@ -70,7 +69,6 @@ export function ErrorPagesPanel({ zoneId }: { zoneId: string }) {
                 <Table.Head>{t('cep_colPage')}</Table.Head>
                 <Table.Head>{t('cep_colState')}</Table.Head>
                 <Table.Head>{t('cep_colSource')}</Table.Head>
-                <Table.Head>{t('cep_colTokens')}</Table.Head>
                 <Table.Head>{t('cep_colModified')}</Table.Head>
                 <Table.Head><span className="sr-only">{t('moreActions')}</span></Table.Head>
               </Table.Row>
@@ -92,16 +90,6 @@ export function ErrorPagesPanel({ zoneId }: { zoneId: string }) {
                         <span className="truncate">{page.url}</span><ArrowSquareOutIcon size={12} className="shrink-0" aria-hidden />
                       </a>
                       : <span className="text-kumo-subtle">{t('cep_cloudflareDefault')}</span>}
-                  </Table.Cell>
-                  <Table.Cell>
-                    {page.required_tokens.length
-                      ? <span className="flex min-w-0 flex-wrap items-center gap-1">
-                        {page.required_tokens.map((token) => <span key={token} className="inline-flex min-w-0 items-center gap-0.5">
-                          <code className="truncate font-mono text-xs" title={token}>{token}</code>
-                          <CopyIconButton text={token} label={t('cep_copyToken', { token })} />
-                        </span>)}
-                      </span>
-                      : <span className="text-kumo-subtle">—</span>}
                   </Table.Cell>
                   <Table.Cell>{custom && page.modified_on ? <DateValue value={Date.parse(page.modified_on)} /> : <span className="text-kumo-subtle">—</span>}</Table.Cell>
                   <Table.Cell className="text-right">

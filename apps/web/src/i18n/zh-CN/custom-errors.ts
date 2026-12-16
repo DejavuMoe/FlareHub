@@ -41,7 +41,6 @@ export const zhCNCustomErrors = {
   cep_colPage: "页面",
   cep_colState: "使用",
   cep_colSource: "页面来源",
-  cep_colTokens: "必需标记",
   cep_colModified: "最近修改",
   cep_stateCustom: "自定义",
   cep_stateDefault: "默认",
