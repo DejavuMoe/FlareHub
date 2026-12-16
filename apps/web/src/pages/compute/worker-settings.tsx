@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { CompatDateField, CompatFlagsField, Trunc, useCanWriteCompute, VarTypeBadge, VarValue } from '../../components/compute-ui';
 import { Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../../components/layout';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
+import { UnsavedChangesGuard } from '../../components/unsaved';
 import { SettingRow } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
 import {
@@ -196,6 +197,7 @@ function RuntimePanel({ accountId, name, settings }: { accountId: string; name: 
         <Button type="submit" variant="primary" icon={FloppyDiskIcon} loading={save.isPending} disabled={!dirty}>{t('cmp_saveAndDeploy')}</Button>
       </div>}
     </form>
+    <UnsavedChangesGuard dirty={dirty} busy={save.isPending} />
   </Panel>;
 }
 
@@ -263,6 +265,7 @@ function ObservabilityPanel({ accountId, name, settings, workers }: {
         </div>}
       </div>}
     </form>
+    <UnsavedChangesGuard dirty={dirty} busy={save.isPending} />
   </Panel>;
 }
 

@@ -60,6 +60,8 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
   const actionOptions = (draft.action && !actions.includes(draft.action) ? [draft.action, ...actions] : actions)
     .map((value) => ({ value, label: t('rul_act_' + value, { defaultValue: value }) }));
   const rule = useMemo(() => ruleFromDraft(draft, phaseKey), [draft, phaseKey]);
+  // Conditions picked in the builder are not typed, so the dialog cannot notice them by itself.
+  const [pristine] = useState(() => JSON.stringify(rule));
   const errors = validateDraft(draft, phaseKey);
   const valid = Object.keys(errors).length === 0;
   const error = (field: string) => (attempted && errors[field] ? t(errors[field]!) : null);
@@ -82,7 +84,7 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
     save.mutate();
   }
 
-  return <Modal size="full" busy={save.isPending} onClose={onClose}
+  return <Modal size="full" busy={save.isPending} onClose={onClose} dirty={JSON.stringify(rule) !== pristine}
     title={t(editing ? 'rul_editRuleTitle' : 'rul_newRuleTitle', { phase: phaseLabel(t, phaseKey, phase.label) })}
     description={phaseDescription(t, phaseKey)}>
     <form className="grid gap-6" onSubmit={submit} noValidate>

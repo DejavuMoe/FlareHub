@@ -200,6 +200,9 @@ export function BlueprintEditor({ blueprint, initial, onClose, onSaved }: {
     key: nextKey.current++, target: item.target, value: item.value,
   })));
   const [showErrors, setShowErrors] = useState(false);
+  // Items are added and set by clicking, which the dialog cannot notice by itself.
+  const contents = JSON.stringify([name, description, items.map(({ target, value }) => [target, value])]);
+  const [pristine] = useState(contents);
 
   const save = useMutation({
     mutationFn: (input: BlueprintInput) => blueprint ? blueprintsApi.update(blueprint.id, input) : blueprintsApi.create(input),
@@ -229,7 +232,8 @@ export function BlueprintEditor({ blueprint, initial, onClose, onSaved }: {
     });
   }
 
-  return <Modal size="full" title={t(blueprint ? 'bp_editorEdit' : 'bp_editorCreate')} busy={save.isPending} onClose={onClose}>
+  return <Modal size="full" title={t(blueprint ? 'bp_editorEdit' : 'bp_editorCreate')} busy={save.isPending} onClose={onClose}
+    dirty={contents !== pristine}>
     <form className="grid gap-5" onSubmit={submit}>
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
         <Input label={t('bp_name')} placeholder={t('bp_namePlaceholder')} required minLength={2} maxLength={100}

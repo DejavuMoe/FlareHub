@@ -225,7 +225,7 @@ export function TypedConfirm({ title, description, name, action, busy, error, on
   return <Modal title={title} busy={busy} onClose={onClose}>
     <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (typed === name) onConfirm(); }}>
       <div className="text-sm text-kumo-default">{description}</div>
-      <Input label={t('typeToConfirm', { name })} value={typed} autoComplete="off" spellCheck={false}
+      <Input label={t('typeToConfirm', { name })} value={typed} autoComplete="off" spellCheck={false} data-unsaved-ignore
         onChange={(event) => setTyped(event.target.value)} />
       <ErrorNotice error={error} />
       <div className="flex justify-end gap-2">

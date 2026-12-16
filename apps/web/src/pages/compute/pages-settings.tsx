@@ -13,6 +13,7 @@ import { CompatDateField, CompatFlagsField, sourceLabel, Trunc, useCanWriteCompu
 import { DetailList, Panel, RowActions } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
+import { UnsavedChangesGuard } from '../../components/unsaved';
 import { Segmented, SettingRow } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
 import {
@@ -83,6 +84,7 @@ function GeneralPanel({ accountId, project }: { accountId: string; project: Page
         <ErrorNotice error={save.error} />
       </form>
     </div>
+    <UnsavedChangesGuard dirty={branch.trim() !== initial} busy={save.isPending} />
   </Panel>;
 }
 
@@ -127,6 +129,7 @@ function BuildPanel({ accountId, project }: { accountId: string; project: PagesP
         </div>
       </div>}
     </form>
+    <UnsavedChangesGuard dirty={dirty} busy={save.isPending} />
   </Panel>;
 }
 
@@ -248,6 +251,7 @@ function RuntimeForm({ accountId, project, env }: { accountId: string; project: 
         {t('cmp_discard')}</Button>
       <Button type="submit" variant="primary" icon={FloppyDiskIcon} loading={save.isPending} disabled={!dirty}>{t('save')}</Button>
     </div>}
+    <UnsavedChangesGuard dirty={dirty} busy={save.isPending} />
   </form>;
 }
 
