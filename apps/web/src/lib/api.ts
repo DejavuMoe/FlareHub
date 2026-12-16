@@ -21,6 +21,8 @@ export interface AuthStatus {
   setupTokenRequired?: boolean;
   authenticated: boolean;
   user?: Principal;
+  /** Set in this tab only, after a deliberate sign-out. */
+  signedOut?: boolean;
 }
 
 export interface Account {
@@ -136,9 +138,13 @@ function clearPrivateData() {
   queryClient.getMutationCache().clear();
 }
 
-export function clearSession() {
+/**
+ * Ends the session in this tab. `signedOut` tells a deliberate sign-out from a session that ran out: only the
+ * latter leads back to the page after the next sign-in.
+ */
+export function clearSession(signedOut = false) {
   void queryClient.cancelQueries({ queryKey: authKey });
-  queryClient.setQueryData<AuthStatus>(authKey, { authenticated: false, needsBootstrap: false });
+  queryClient.setQueryData<AuthStatus>(authKey, { authenticated: false, needsBootstrap: false, signedOut });
   clearPrivateData();
 }
 
