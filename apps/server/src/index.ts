@@ -4,6 +4,7 @@ import { initDatabase } from './db';
 import { purgeAuthFailures } from './auth/login-limiter';
 import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
+import { startOutbox } from './notifications/outbox';
 import { startCredentialWatch } from './services/credential-watch';
 import { startAnalyticsArchiver } from './services/analytics';
 import { startDnsIndexer } from './services/dns-index';
@@ -52,6 +53,9 @@ const stopRetention = startRetention();
 // Every 6 hours: is each credential still accepted, what can it see now, and does it expire soon.
 const stopCredentialWatch = startCredentialWatch();
 
+// Notifications a channel did not accept are retried from the outbox.
+const stopOutbox = startOutbox();
+
 let shuttingDown = false;
 function shutdown(signal: string) {
   if (shuttingDown) return;
@@ -61,6 +65,7 @@ function shutdown(signal: string) {
   stopDnsIndexer();
   stopRetention();
   stopCredentialWatch();
+  stopOutbox();
   clearInterval(sweep);
   // Let in-flight requests finish, but never hang on long-lived streams (MCP, keep-alive).
   setTimeout(() => process.exit(0), 10_000).unref?.();

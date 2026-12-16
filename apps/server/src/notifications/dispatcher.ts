@@ -8,6 +8,8 @@ import { decryptSecret, encryptSecret } from '../crypto/vault';
 import { db } from '../db';
 import { inAppNotifications, notificationChannels, type approvalRequests } from '../db/mcp-tables';
 import { users } from '../db/schema';
+import { assertPublicDestination } from './egress';
+import { deliver } from './outbox';
 
 export const approvalEvent = 'approval.pending';
 export const driftEvent = 'drift.detected';
@@ -38,7 +40,7 @@ export const channelConfigSchemas = {
   feishu: z.union([feishuApp, webhook.extend({ secret: secret.optional() })]),
 };
 
-type Channel = typeof notificationChannels.$inferSelect;
+export type Channel = typeof notificationChannels.$inferSelect;
 type ChannelType = Channel['type'];
 type Approval = typeof approvalRequests.$inferSelect;
 export type TelegramConfig = z.output<typeof telegram>;
@@ -79,12 +81,18 @@ export async function telegramCall<T>(settings: TelegramConfig, method: 'sendMes
   return envelope.result;
 }
 
+/** POST to a URL an administrator typed in: only public destinations (see egress.ts). */
+async function postToChannelUrl(url: string, payload: unknown, headers?: Record<string, string>) {
+  await assertPublicDestination(url);
+  return post(url, payload, headers);
+}
+
 async function sendWebhook(url: string, payload: unknown, headers?: Record<string, string>) {
-  const response = await post(url, payload, headers);
+  const response = await postToChannelUrl(url, payload, headers);
   await response.body?.cancel();
 }
 
-type Notification = {
+export type Notification = {
   event: typeof approvalEvent | typeof driftEvent | typeof credentialEvent | 'notification.test';
   title: string;
   body: string;
@@ -147,7 +155,7 @@ export async function sendNotification(channel: Channel, notification: Notificat
         const signature = settings.secret ? {
           timestamp, sign: createHmac('sha256', `${timestamp}\n${settings.secret}`).digest('base64'),
         } : {};
-        const response = await post(settings.webhookUrl, { msg_type: 'text', content: { text }, ...signature });
+        const response = await postToChannelUrl(settings.webhookUrl, { msg_type: 'text', content: { text }, ...signature });
         const result = await response.json() as { code?: number; StatusCode?: number };
         if ((result.code ?? result.StatusCode) !== 0) throw new Error('Feishu rejected the message');
       }
@@ -192,11 +200,5 @@ export async function dispatchApproval(approval: Approval, tokenName: string) {
     }
   }
   const notification = { event: approvalEvent, title, body, approvalId: approval.id, link: new URL(link, config.origin).href } as const;
-  await Promise.all(activeChannels().map(async (channel) => {
-    try {
-      if ((JSON.parse(channel.eventsJson) as string[]).includes(approvalEvent)) await sendNotification(channel, notification);
-    } catch {
-      console.warn('[flarehub] approval notification delivery failed', channel.id, approval.id);
-    }
-  }));
+  await Promise.all(activeChannels().map((channel) => deliver(channel, notification)));
 }
