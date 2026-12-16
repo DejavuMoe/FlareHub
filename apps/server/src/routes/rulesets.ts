@@ -9,7 +9,7 @@ import { jsonBody, queryParams, type AppEnv } from '../lib/http';
 import { MAX_EXPRESSION_LENGTH } from '../services/rule-evaluator';
 import { auditZoneRulesets } from '../services/rule-templates';
 import {
-  RULESET_PHASES, SUPPORTED_PHASES, applyRuleOperation, regexAllowed, validateRuleset, type RuleInput,
+  RULESET_PHASES, SUPPORTED_PHASES, applyRuleOperation, missingAssetIssues, regexAllowed, validateRuleset, type RuleInput,
 } from '../services/rulesets';
 import { applyResourceChange } from '../services/snapshots';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
@@ -131,6 +131,7 @@ export const rulesetRoutes = new Hono<AppEnv>()
     const phase = c.req.param('phase');
     const body = c.req.valid('json');
     const issues = validateRuleset(phase, ctx.plan, body.rules);
+    if (!issues.length) issues.push(...await missingAssetIssues(ctx, phase, body.rules.map((rule, index) => ({ rule, index }))));
     if (issues.length) {
       throw new ApiError(422, issues.map((i) => i.message).join(' '), { issues, plan: ctx.plan, phase });
     }

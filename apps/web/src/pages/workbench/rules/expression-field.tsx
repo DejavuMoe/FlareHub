@@ -16,7 +16,7 @@ import {
 } from '../../../lib/expression-lists';
 import { can } from '../../../lib/permissions';
 import {
-  RULE_FIELDS, buildExpression, fieldDef, langOf, listReferences, operatorsFor, parseExpression,
+  buildExpression, builderFields, fieldDef, langOf, listReferences, operatorsFor, parseExpression,
   type BuilderOperator, type Condition,
 } from '../../../lib/wirefilter';
 import { usePrincipal } from '../../auth';
@@ -74,9 +74,9 @@ function conditionOf(node: Node): Condition | null {
 }
 
 /** Reads an expression back into builder rows, or `null` when it is beyond the builder. */
-export function conditionsFromExpression(expression: string): { conditions: Condition[]; combiner: 'and' | 'or' } | null {
+export function conditionsFromExpression(expression: string, phase?: string): { conditions: Condition[]; combiner: 'and' | 'or' } | null {
   const trimmed = expression.trim();
-  if (!trimmed) return { conditions: [emptyCondition()], combiner: 'and' };
+  if (!trimmed) return { conditions: [emptyCondition(phase)], combiner: 'and' };
   const node = parseExpression(trimmed);
   if (!node) return null;
   const combiner = node.kind === 'or' ? 'or' : 'and';
@@ -86,7 +86,10 @@ export function conditionsFromExpression(expression: string): { conditions: Cond
   return { conditions: conditions as Condition[], combiner };
 }
 
-export const emptyCondition = (): Condition => ({ field: 'http.request.uri.path', operator: 'starts_with', value: '' });
+/** A new builder row: custom error rules start from the response status, everything else from the URI path. */
+export const emptyCondition = (phase?: string): Condition => phase === 'http_custom_errors'
+  ? { field: 'http.response.code', operator: 'ge', value: '' }
+  : { field: 'http.request.uri.path', operator: 'starts_with', value: '' };
 
 interface AccountLists {
   lists: RuleList[];
@@ -121,10 +124,11 @@ function useChoiceDetail() {
   return (choice: ListChoice) => choice.managed ? t('rul_listManaged') : t('ls_itemsCount', { count: choice.items ?? 0 });
 }
 
-function ConditionRows({ conditions, combiner, lists, onChange }: {
+function ConditionRows({ conditions, combiner, lists, phase, onChange }: {
   conditions: Condition[];
   combiner: 'and' | 'or';
   lists: AccountLists | null;
+  phase?: string;
   onChange: (conditions: Condition[], combiner: 'and' | 'or') => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -157,7 +161,7 @@ function ConditionRows({ conditions, combiner, lists, onChange }: {
       return <div key={index} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.4fr)_2rem]">
         <Select size="sm" aria-label={t('rul_field')} className="w-full" value={condition.field}
           onChange={(value) => update(index, { field: value })}
-          options={RULE_FIELDS.map((item) => ({ value: item.field, label: lang === 'zh' ? item.zh : item.en }))} />
+          options={builderFields(phase).map((item) => ({ value: item.field, label: lang === 'zh' ? item.zh : item.en }))} />
         <Select size="sm" aria-label={t('rul_operator')} className="w-full" value={condition.operator}
           onChange={(value) => update(index, { operator: value as BuilderOperator })}
           options={operatorsFor(condition.field).map((op) => ({ value: op, label: t('rul_op_' + op) }))} />
@@ -178,7 +182,7 @@ function ConditionRows({ conditions, combiner, lists, onChange }: {
       </div>;
     })}
     <div>
-      <Button size="sm" icon={PlusIcon} onClick={() => onChange([...conditions, emptyCondition()], combiner)}>{t('rul_addCondition')}</Button>
+      <Button size="sm" icon={PlusIcon} onClick={() => onChange([...conditions, emptyCondition(phase)], combiner)}>{t('rul_addCondition')}</Button>
     </div>
   </div>;
 }
@@ -200,8 +204,10 @@ function useProblemText() {
  * Wirefilter editor, plus the natural-language reading of the result. Typing `$` in the editor
  * completes the names of the account's lists; references the account cannot satisfy are flagged.
  */
-export function ExpressionField({ zoneId, value, onChange, regexAllowed, error, action, parameters, label }: {
+export function ExpressionField({ zoneId, phase, value, onChange, regexAllowed, error, action, parameters, label }: {
   zoneId: string;
+  /** The rule's phase: response phases offer the response fields in the builder. */
+  phase?: string;
   value: string;
   onChange: (expression: string) => void;
   regexAllowed: boolean;
@@ -214,9 +220,9 @@ export function ExpressionField({ zoneId, value, onChange, regexAllowed, error, 
   const lists = useAccountLists(zoneId);
   const detail = useChoiceDetail();
   const problemText = useProblemText();
-  const initial = conditionsFromExpression(value);
+  const initial = conditionsFromExpression(value, phase);
   const [mode, setMode] = useState<'builder' | 'editor'>(() => (initial && !value.trim()) ? 'builder' : 'editor');
-  const [rows, setRows] = useState(() => initial ?? { conditions: [emptyCondition()], combiner: 'and' as const });
+  const [rows, setRows] = useState(() => initial ?? { conditions: [emptyCondition(phase)], combiner: 'and' as const });
   const [builderBlocked, setBuilderBlocked] = useState(false);
   /** The builder's "incomplete" hint waits for the first edit instead of greeting an empty form with an error. */
   const [touched, setTouched] = useState(false);
@@ -241,7 +247,7 @@ export function ExpressionField({ zoneId, value, onChange, regexAllowed, error, 
 
   function switchMode(next: 'builder' | 'editor') {
     if (next === 'builder') {
-      const parsed = conditionsFromExpression(value);
+      const parsed = conditionsFromExpression(value, phase);
       if (!parsed) {
         setBuilderBlocked(true);
         return;
@@ -297,7 +303,7 @@ export function ExpressionField({ zoneId, value, onChange, regexAllowed, error, 
         options={[{ value: 'builder', label: t('rul_modeBuilder') }, { value: 'editor', label: t('rul_modeEditor') }]} />
     </div>
     {builderBlocked && <Banner variant="alert" size="sm" description={t('rul_builderTooComplex')} />}
-    {mode === 'builder' && <ConditionRows conditions={rows.conditions} combiner={rows.combiner} lists={lists} onChange={changeRows} />}
+    {mode === 'builder' && <ConditionRows conditions={rows.conditions} combiner={rows.combiner} lists={lists} phase={phase} onChange={changeRows} />}
     <div className="grid gap-1">
       <div className="relative">
         <textarea

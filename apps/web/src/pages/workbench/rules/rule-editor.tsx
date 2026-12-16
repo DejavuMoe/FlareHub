@@ -107,7 +107,7 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
           </Section>
 
           <Section title={t('rul_secWhen')} description={t('rul_secWhenHint')}>
-            <ExpressionField zoneId={zoneId} value={draft.expression} regexAllowed={regexAllowed} error={error('expression')}
+            <ExpressionField zoneId={zoneId} phase={phaseKey} value={draft.expression} regexAllowed={regexAllowed} error={error('expression')}
               action={draft.action} parameters={rule.action_parameters}
               onChange={(expression) => setDraft((current) => ({ ...current, expression }))} />
           </Section>
@@ -126,7 +126,7 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
                 <span className="text-kumo-subtle">{t('rul_action')}: </span>
                 <span className="font-medium">{actionLabel(t, draft.action)}</span>
               </p>}
-            <ActionParams phase={phaseKey} plan={plan} draft={draft} onChange={setDraft} error={error} />
+            <ActionParams phase={phaseKey} plan={plan} zoneId={zoneId} draft={draft} onChange={setDraft} error={error} />
           </Section>
         </div>
 

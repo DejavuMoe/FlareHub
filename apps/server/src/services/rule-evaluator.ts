@@ -25,6 +25,8 @@ const fields: Record<string, [zh: string, en: string]> = {
   'cf.client.bot': ['已验证的机器人', 'Verified bot'],
   'cf.bot_management.verified_bot': ['已验证的机器人', 'Verified bot'],
   'cf.verified_bot_category': ['已验证的机器人类别', 'Verified bot category'],
+  'http.response.code': ['响应状态码', 'Response status code'],
+  'cf.response.error_type': ['Cloudflare 错误类型', 'Cloudflare error type'],
   ssl: ['使用 HTTPS', 'Uses HTTPS'],
 };
 

@@ -54,6 +54,7 @@ export const zhCNForm = {
   fv_fmt_ipOrCidr: "请输入 IP 地址或网段，例如 203.0.113.10 或 2001:db8::/32",
   fv_fmt_listName: "只能包含小写字母、数字和“_”",
   fv_fmt_listHostname: "请输入主机名，例如 example.com 或 *.example.com",
+  fv_fmt_assetName: "只能包含字母、数字和“_”",
   fv_fmt_redirectSource: "请输入网址，例如 example.com/path，可省略 http:// 或 https://",
   fv_fmt_redirectTarget: "请输入完整网址，例如 https://example.com/path",
 
@@ -70,6 +71,7 @@ export const zhCNForm = {
   fv_duplicate: "此值重复出现",
   fv_tooBig: "超出大小上限",
   fv_quota: "已达到套餐上限",
+  fv_webUrl: "请输入以 http:// 或 https:// 开头的网址",
   fv_duplicateLine: "与第 {{line}} 行的值相同",
   fv_noSuchList: "没有此名称的列表",
   fv_notRedirectList: "请选择重定向列表",

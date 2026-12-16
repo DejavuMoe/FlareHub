@@ -85,6 +85,10 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     if (!flaky) ctx.check(snippets?.limit === snippetLimit && Array.isArray(snippets.snippets) && Array.isArray(snippets.rules)
       && snippets.snippets.length <= snippets.limit && snippets.rules.every((rule: any) => snippets.snippets.some((item: any) => item.name === rule.snippet_name)),
       `${zone.name}: snippets`, JSON.stringify(snippets).slice(0, 160));
+    const errorAssets = await read('error-assets');
+    if (!flaky) ctx.check(errorAssets?.limit === snippetLimit && Array.isArray(errorAssets.assets) && Array.isArray(errorAssets.uses)
+      && errorAssets.assets.length <= errorAssets.limit && errorAssets.uses.every((use: any) => errorAssets.assets.some((asset: any) => asset.name === use.asset)),
+      `${zone.name}: custom error assets`, JSON.stringify(errorAssets).slice(0, 160));
     const clientSide = await read('client-security');
     const listOk = (list: any) => list?.available === true ? Array.isArray(list.items) && list.total >= list.items.length
       : ['plan', 'not_entitled'].includes(list?.reason);
@@ -791,6 +795,42 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     && !snippetsAfter.rules.some((rule: any) => rule.snippet_name === 'verify_snippet'), 'snippet delete removes its rule',
     `${snippetsBefore?.snippets?.length} -> ${snippetsAfter?.snippets?.length}`);
   await ctx.get(`${snippetZone}/snippets/verify_snippet`, { expect: 404 });
+
+  // Custom errors: refused on the Free scratch zone; on a Pro zone an asset is stored and fetched again, a rule serves
+  // it (so it cannot be deleted), then the rule and the asset go.
+  const pageUrl = 'https://northwind-cdn.example/errors/verify.html';
+  const serveAsset = (asset: string) => ({ rule: { description: 'verify custom error', expression: '(http.response.code eq 503)', action: 'serve_error',
+    action_parameters: { content_type: 'text/html', asset_name: asset }, enabled: true } });
+  await ctx.send('POST', `${base}/error-assets`, { name: 'verify_page', url: pageUrl }, { expect: 422 });
+  await ctx.send('POST', `${base}/rulesets/http_custom_errors/rules`, { rule: { description: 'verify', expression: '(http.response.code eq 503)', action: 'serve_error',
+    action_parameters: { content_type: 'text/plain', content: 'down' } } }, { expect: 422 });
+  const cerZone = snippetZone;
+  const assetsBefore = await ctx.get(`${cerZone}/error-assets`);
+  await ctx.send('POST', `${cerZone}/error-assets`, { name: 'Verify-Page', url: pageUrl }, { expect: 400 });
+  await ctx.send('POST', `${cerZone}/error-assets`, { name: 'verify_page', url: 'ftp://northwind-cdn.example/verify.html' }, { expect: 400 });
+  await ctx.send('POST', `${cerZone}/error-assets`, { name: 'verify_gone', url: 'https://gone.invalid/verify.html' }, { expect: 422 });
+  const createdAsset = await ctx.send('POST', `${cerZone}/error-assets`, { name: 'verify_page', description: 'verify', url: pageUrl }, { expect: 201 });
+  ctx.check(createdAsset?.asset?.name === 'verify_page' && createdAsset.asset.size_bytes > 0 && createdAsset.asset.url === pageUrl,
+    'custom error asset create', JSON.stringify(createdAsset).slice(0, 200));
+  await ctx.send('POST', `${cerZone}/error-assets`, { name: 'verify_page', url: pageUrl }, { expect: 400 });
+  const refetchedAsset = await ctx.send('PUT', `${cerZone}/error-assets/verify_page`, { description: 'verify (again)', url: pageUrl });
+  ctx.check(refetchedAsset?.asset?.description === 'verify (again)' && refetchedAsset.asset.size_bytes > 0, 'custom error asset fetched again',
+    JSON.stringify(refetchedAsset).slice(0, 200));
+  await ctx.send('POST', `${cerZone}/rulesets/http_custom_errors/rules`, serveAsset('missing_page'), { expect: 422 });
+  await ctx.send('POST', `${cerZone}/rulesets/http_custom_errors/rules`, serveAsset('verify_page'), { expect: [200, 201] });
+  const assetUsed = await ctx.get(`${cerZone}/error-assets`);
+  ctx.check(assetUsed?.uses?.some((use: any) => use.asset === 'verify_page' && use.description === 'verify custom error'), 'custom error rule uses the asset',
+    JSON.stringify(assetUsed?.uses ?? null).slice(0, 200));
+  await ctx.send('DELETE', `${cerZone}/error-assets/verify_page`, undefined, { expect: 409 });
+  const cerRules: any[] = ((await ctx.get(`${cerZone}/rulesets`))?.phases ?? []).find((p: any) => p.phase === 'http_custom_errors')?.rules ?? [];
+  for (const extra of cerRules.filter((r) => r.description === 'verify custom error')) {
+    await ctx.send('DELETE', `${cerZone}/rulesets/http_custom_errors/rules/${extra.id}`);
+  }
+  await ctx.send('DELETE', `${cerZone}/error-assets/verify_page`);
+  const assetsAfter = await ctx.get(`${cerZone}/error-assets`);
+  ctx.check(assetsAfter?.assets?.length === assetsBefore?.assets?.length && !assetsAfter.assets.some((asset: any) => asset.name === 'verify_page')
+    && !assetsAfter.uses.some((use: any) => use.asset === 'verify_page'), 'custom error asset delete', `${assetsBefore?.assets?.length} -> ${assetsAfter?.assets?.length}`);
+  await ctx.send('PUT', `${cerZone}/error-assets/verify_page`, { description: '', url: pageUrl }, { expect: 404 });
 
   // Client-side security: switched on on the Free scratch zone (off in the demo), then rolled back from its snapshot.
   const clientPath = `${base}/client-security`;

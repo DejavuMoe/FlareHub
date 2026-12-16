@@ -101,3 +101,4 @@ export * from './mcp';
 export * from './dns';
 export * from './lists';
 export * from './snippets';
+export * from './custom-errors';

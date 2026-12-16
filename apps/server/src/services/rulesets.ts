@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { CUSTOM_ERROR_LIMITS, CUSTOM_ERRORS_PHASE, ERROR_CONTENT_MAX_BYTES, ERROR_CONTENT_TYPES, errorContentBytes } from '@flarehub/shared';
 import { eq } from 'drizzle-orm';
 import { recordAudit } from '../audit/logger';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
@@ -7,6 +8,7 @@ import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { db } from '../db';
 import { configSnapshots } from '../db/workbench-tables';
 import { ApiError } from '../lib/errors';
+import { listErrorAssets } from './custom-errors';
 import { applyResourceChange, captureSnapshot } from './snapshots';
 import type { Actor, PlanId, ZoneContext } from './zone-context';
 import { jsonEqual, readResource, writableRule, zonePath, type RulesetState } from './zone-resources';
@@ -37,6 +39,7 @@ export const RULESET_PHASES: Record<string, PhaseInfo> = {
   http_request_origin: { label: 'Origin Rules', limits: { free: 10, pro: 25, business: 50, enterprise: 300 } },
   http_ratelimit: { label: 'Rate Limiting Rules', limits: { free: 1, pro: 2, business: 5, enterprise: 100 } },
   http_response_compression: { label: 'Compression Rules', limits: STANDARD },
+  http_custom_errors: { label: 'Custom Error Rules', limits: CUSTOM_ERROR_LIMITS },
 };
 
 export const SUPPORTED_PHASES = Object.keys(RULESET_PHASES);
@@ -135,6 +138,7 @@ export function validateRule(
       }
     }
   }
+  if (phase === 'http_custom_errors') issues.push(...serveErrorIssues(rule, index, label));
   if (phase === 'http_ratelimit' && plan === 'free') {
     const rl = (rule.ratelimit ?? {}) as { period?: unknown; characteristics?: unknown; mitigation_timeout?: unknown };
     if (rl.period !== undefined && rl.period !== 10) {
@@ -155,6 +159,51 @@ export function validateRule(
     }
   }
   return issues;
+}
+
+/** A custom error rule serves either an asset or an inline body of a known type, optionally with its own status. */
+function serveErrorIssues(rule: Record<string, unknown>, index: number, label: string): RulesetIssue[] {
+  const issue = (message: string): RulesetIssue => ({ code: 'invalid_rule', message: `${label}: ${message}`, ruleIndex: index });
+  if (rule.action !== 'serve_error') return [issue(`custom error rules use the 'serve_error' action`)];
+  const params = (rule.action_parameters && typeof rule.action_parameters === 'object' ? rule.action_parameters : {}) as Record<string, unknown>;
+  const issues: RulesetIssue[] = [];
+  const asset = typeof params.asset_name === 'string' && params.asset_name !== '';
+  const content = typeof params.content === 'string' && params.content !== '';
+  if (asset === content) issues.push(issue(`set either 'asset_name' or 'content'`));
+  if (!(ERROR_CONTENT_TYPES as readonly unknown[]).includes(params.content_type)) {
+    issues.push(issue(`'content_type' must be one of ${ERROR_CONTENT_TYPES.join(', ')}`));
+  }
+  if (content && errorContentBytes(params.content as string) > ERROR_CONTENT_MAX_BYTES) {
+    issues.push(issue(`the inline response is larger than ${ERROR_CONTENT_MAX_BYTES / 1024} KB`));
+  }
+  const status = params.status_code;
+  if (status !== undefined && (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 999)) {
+    issues.push(issue(`'status_code' must be a whole number from 400 to 999`));
+  }
+  return issues;
+}
+
+/**
+ * Custom error rules may only serve assets the zone holds; Cloudflare refuses the write otherwise, so say which rule
+ * names which missing asset first. Asks Cloudflare for the assets only when a rule names one.
+ */
+export async function missingAssetIssues(
+  ctx: ZoneContext,
+  phase: string,
+  rules: Array<{ rule: Record<string, unknown>; index: number; label?: string }>
+): Promise<RulesetIssue[]> {
+  if (phase !== CUSTOM_ERRORS_PHASE) return [];
+  const named = rules.flatMap(({ rule, index, label }) => {
+    const asset = (rule?.action_parameters as { asset_name?: unknown } | undefined)?.asset_name;
+    return typeof asset === 'string' && asset ? [{ asset, index, label: label ?? ruleLabel(rule, index) }] : [];
+  });
+  if (!named.length) return [];
+  const held = new Set((await listErrorAssets(ctx)).map((asset) => asset.name));
+  return named.filter((item) => !held.has(item.asset)).map((item) => ({
+    code: 'invalid_rule' as const,
+    message: `${item.label}: custom error asset '${item.asset}' does not exist on this zone`,
+    ruleIndex: item.index,
+  }));
 }
 
 export function validateRuleset(phase: string, plan: PlanId, rules: Array<Record<string, unknown>>): RulesetIssue[] {
@@ -318,10 +367,12 @@ export async function applyRuleOperation(
       const rule = cleanRule(op.rule as RuleInput & Record<string, unknown>);
       if (isEmptyObject(rule.action_parameters)) delete rule.action_parameters;
       const slot = op.position && 'index' in op.position ? op.position.index - 1 : rules.length;
+      const label = `New rule${rule.description ? ` ('${String(rule.description)}')` : ''}`;
       rejectIssues(phase, ctx.plan, [
         ...[quotaIssue(phase, ctx.plan, rules.length + 1)].filter((issue): issue is RulesetIssue => !!issue),
-        ...validateRule(phase, ctx.plan, rule, slot, `New rule${rule.description ? ` ('${String(rule.description)}')` : ''}`),
+        ...validateRule(phase, ctx.plan, rule, slot, label),
       ]);
+      rejectIssues(phase, ctx.plan, await missingAssetIssues(ctx, phase, [{ rule, index: slot, label }]));
       checkPosition(rules, op.position, null, rules.length + 1);
       summary = `Create rule ${describeRule(rule)} in ${info.label} (${phase})`;
       if (!before.id) {
@@ -361,7 +412,10 @@ export async function applyRuleOperation(
       // `action_parameters: {}` clears them (an editor removed every parameter).
       if (isEmptyObject(merged.action_parameters)) delete merged.action_parameters;
       const touchesContent = CONTENT_KEYS.some((key) => key in patch);
-      if (touchesContent) rejectIssues(phase, ctx.plan, validateRule(phase, ctx.plan, merged, index));
+      if (touchesContent) {
+        rejectIssues(phase, ctx.plan, validateRule(phase, ctx.plan, merged, index));
+        rejectIssues(phase, ctx.plan, await missingAssetIssues(ctx, phase, [{ rule: merged, index }]));
+      }
       checkPosition(rules, op.position, op.ruleId, rules.length);
       const moves = !!op.position && !('index' in op.position && op.position.index === index + 1);
       if (jsonEqual(current, merged) && !moves) {
