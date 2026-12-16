@@ -4,9 +4,10 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Dialog } from '@cloudflare/kumo/components/dialog';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Select as KumoSelect } from '@cloudflare/kumo/components/select';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../lib/api';
+import { allShownAtFields, issueText, serverIssues } from '../lib/form-check';
 import { DiscardChanges, useLeaveGuard, useTypedEdits } from './unsaved';
 
 /** Page title block. Same markup as `PageHeader` in components/layout (kept here for existing pages). */
@@ -30,9 +31,16 @@ export function PageHeading({ title, description, actions, meta }: {
   );
 }
 
-export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
+/**
+ * A failed request, in words. A 400 with field problems lists each one; pass `fields` (from `useFormCheck`) and the
+ * problems already shown next to their fields are left out, so nothing is said twice (and nothing at all when
+ * every problem is at a field).
+ */
+export function ErrorNotice({ error, retry, fields }: { error: unknown; retry?: () => void; fields?: (path: string) => boolean }) {
   const { t } = useTranslation();
   if (!error) return null;
+  if (fields && allShownAtFields(error, fields)) return null;
+  const listed = serverIssues(error).filter((issue) => !fields?.(issue.path));
 
   let message = 'networkError';
   if (error instanceof ApiError) {
@@ -53,15 +61,22 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
   }
   // An unexpected server failure has nothing to show but the id that finds it in the server log.
   const requestId = error instanceof ApiError && typeof error.details.requestId === 'string' ? error.details.requestId : undefined;
-  const detail = error instanceof ApiError ? error.detail ?? (requestId && t('requestIdNote', { id: requestId })) : undefined;
+  // With the problems listed, the server's one-line summary ("Invalid request") adds nothing.
+  const detail = listed.length ? undefined
+    : error instanceof ApiError ? error.detail ?? (requestId && t('requestIdNote', { id: requestId })) : undefined;
   return (
     <Banner
       role="alert"
       variant="error"
       size="sm"
-      description={detail ? <>
+      description={detail || listed.length ? <>
         {t(message)}
-        <span className="mt-1 block text-xs break-words opacity-80">{detail}</span>
+        {detail && <span className="mt-1 block text-xs break-words opacity-80">{detail}</span>}
+        {listed.length > 0 && <ul className="mt-1 grid gap-0.5 text-xs">
+          {listed.map((issue, index) => <li key={index} className="break-words">
+            {issue.path && <code className="mr-1.5 font-mono opacity-80">{issue.path}</code>}{issueText(t, issue)}
+          </li>)}
+        </ul>}
       </> : t(message)}
       action={retry && <Button size="sm" onClick={retry}>{t('retry')}</Button>}
     />
@@ -129,7 +144,7 @@ const EMPTY_OPTION = '__flarehub_empty__';
  */
 export function Select({
   label, options, value, defaultValue = '', onChange, placeholder, name, required, disabled,
-  size = 'base', className, description, 'aria-label': ariaLabel,
+  size = 'base', className, description, error, 'aria-label': ariaLabel,
 }: {
   label?: string;
   'aria-label'?: string;
@@ -144,6 +159,8 @@ export function Select({
   size?: 'xs' | 'sm' | 'base' | 'lg';
   className?: string;
   description?: ReactNode;
+  /** Shown under the select in place of the description (see `useFormCheck`). */
+  error?: string;
 }) {
   const triggerId = useId();
   const [inner, setInner] = useState(defaultValue);
@@ -157,6 +174,7 @@ export function Select({
       label={label}
       aria-label={label ? undefined : ariaLabel}
       description={description}
+      error={error}
       placeholder={placeholder}
       size={size}
       className={className ?? (label ? 'w-full' : 'min-w-32')}
@@ -179,6 +197,8 @@ export function Select({
       value through native constraint validation (a visually hidden, non-readonly input so it is validated);
       when the browser focuses it as the first invalid control, focus moves to the Select trigger.
     */}
+    {/* The trigger cannot carry aria-invalid; this marks it for `useFormCheck`, which moves focus to the first problem. */}
+    {error && <span hidden data-fh-invalid-target={triggerId} />}
     {name && <input
       className="sr-only" tabIndex={-1} aria-hidden
       name={name} value={current} required={required} disabled={disabled}
@@ -188,7 +208,9 @@ export function Select({
   </>;
 }
 
-export function TotpInput({ required = false }: { required?: boolean }) {
+/** A 6-digit authenticator code. Uncontrolled (`name="code"`) unless given `value` and `onChange`. */
+export function TotpInput({ required = false, ...control }: { required?: boolean } & Pick<ComponentProps<typeof Input>,
+  'value' | 'onChange' | 'error' | 'aria-invalid'>) {
   const { t } = useTranslation();
   return <Input
     label={t(required ? 'totpCode' : 'optionalTotp')}
@@ -198,7 +220,9 @@ export function TotpInput({ required = false }: { required?: boolean }) {
     autoComplete="one-time-code"
     pattern="[0-9]{6}"
     maxLength={6}
-    required={required}
+    // The optional label already says when to fill it in; `false` would add Kumo's "(optional)" mark as well.
+    required={required || undefined}
+    {...control}
   />;
 }
 

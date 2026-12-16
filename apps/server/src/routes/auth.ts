@@ -12,7 +12,7 @@ import {
   type AuthenticatorTransport,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { BootstrapOwnerSchema, BUILTIN_ROLE_IDS, LoginSchema } from '@flarehub/shared';
+import { BootstrapRequestSchema, BUILTIN_ROLE_IDS, ChangePasswordSchema, formatted, LoginSchema } from '@flarehub/shared';
 import { config } from '../config';
 import { db, sqlite } from '../db';
 import { userPasskeys, userRoleBindings, users } from '../db/schema';
@@ -29,12 +29,7 @@ import {
 } from '../auth/totp';
 import { consumeChallenge, storeChallenge } from '../auth/challenge-store';
 import { hashPassword, normalizeEmail, verifyPassword } from '../auth/password';
-import { clientIp, errorMessage, jsonBody, type AppEnv } from '../lib/http';
-
-const ChangePasswordSchema = z.object({
-  currentPassword: z.string().min(1).max(256),
-  newPassword: z.string().min(10, 'Password must be at least 10 characters').max(256),
-});
+import { clientIp, errorMessage, fieldError, jsonBody, type AppEnv } from '../lib/http';
 
 function countUsers(): number {
   const row = db.select({ n: count() }).from(users).get();
@@ -69,14 +64,11 @@ export function isValidSetupToken(provided: string | null | undefined): boolean 
   return timingSafeEqual(a, b);
 }
 
-const BootstrapRequestSchema = BootstrapOwnerSchema.extend({
-  setupToken: z.string().max(512).optional(),
-});
 
-const TotpCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/, 'Expected a 6-digit code') });
+const TotpCodeSchema = z.object({ code: formatted('totp') });
 const TotpDisableSchema = z
   .object({
-    code: z.string().regex(/^\d{6}$/).optional(),
+    code: formatted('totp').optional(),
     password: z.string().min(1).optional(),
   })
   .refine((v) => v.code || v.password, { message: 'Provide the current TOTP code or your password' });
@@ -263,10 +255,7 @@ export const authRoutes = new Hono<AppEnv>()
         actorUserId: user.id, action: 'auth.password_change', targetScope: 'global',
         summary: `Password change for ${user.email} rejected: wrong current password`, status: 'denied', ip,
       });
-      return c.json({ error: 'Current password is incorrect' }, 400);
-    }
-    if (body.newPassword === body.currentPassword) {
-      return c.json({ error: 'The new password must differ from the current one' }, 400);
+      return fieldError(c, 'currentPassword', 'wrongPassword', 'Current password is incorrect');
     }
     await db.update(users).set({ passwordHash: await hashPassword(body.newPassword), updatedAt: Date.now() }).where(eq(users.id, user.id));
     await revokeUserSessions(user.id);

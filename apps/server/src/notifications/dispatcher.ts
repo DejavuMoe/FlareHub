@@ -1,6 +1,10 @@
 import { createHmac } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { z } from 'zod';
+import {
+  APPROVAL_EVENT, CHANNEL_CONFIG_SCHEMAS, channelConfigSchema, CREDENTIAL_EVENT, DRIFT_EVENT, fieldIssues,
+  type FeishuAppConfigSchema, type FieldIssue, type TelegramConfigSchema,
+} from '@flarehub/shared';
+import type { z } from 'zod';
 import { hasCapability, loadPrincipal } from '../auth/rbac';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { config } from '../config';
@@ -11,43 +15,27 @@ import { users } from '../db/schema';
 import { assertPublicDestination } from './egress';
 import { deliver } from './outbox';
 
-export const approvalEvent = 'approval.pending';
-export const driftEvent = 'drift.detected';
+export const approvalEvent = APPROVAL_EVENT;
+export const driftEvent = DRIFT_EVENT;
 /** A stored Cloudflare credential needs attention: it expires soon, or Cloudflare stopped accepting it. */
-export const credentialEvent = 'credential.attention';
-const httpsUrl = z.string().url().max(2048).refine((value) => {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
-  return url.protocol === 'https:' && !url.username && !url.password;
-}, 'Use an HTTPS webhook URL');
-const secret = z.string().min(1).max(256);
-const webhook = z.object({ webhookUrl: httpsUrl }).strict();
-const telegram = z.object({
-  botToken: z.string().regex(/^\d+:[A-Za-z0-9_-]{10,128}$/),
-  chatId: z.string().regex(/^-?\d{1,16}$/),
-  secret: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/).optional(),
-  longPolling: z.boolean().default(false),
-}).strict();
-const feishuApp = z.object({
-  appId: secret, appSecret: secret, chatId: secret, secret, encryptKey: secret.optional(),
-}).strict();
-
-export const channelConfigSchemas = {
-  webhook: webhook.extend({ secret: secret.optional(), payload: z.record(z.string(), z.unknown()).optional() }),
-  slack: webhook,
-  discord: webhook,
-  telegram,
-  feishu: z.union([feishuApp, webhook.extend({ secret: secret.optional() })]),
-};
+export const credentialEvent = CREDENTIAL_EVENT;
+const channelConfigSchemas = CHANNEL_CONFIG_SCHEMAS;
 
 export type Channel = typeof notificationChannels.$inferSelect;
 type ChannelType = Channel['type'];
 type Approval = typeof approvalRequests.$inferSelect;
-export type TelegramConfig = z.output<typeof telegram>;
-export type FeishuConfig = z.output<typeof feishuApp>;
+export type TelegramConfig = z.output<typeof TelegramConfigSchema>;
+export type FeishuConfig = z.output<typeof FeishuAppConfigSchema>;
+
+/** What is wrong with a channel's settings, with paths under `config.`; null when they are valid. */
+export function channelConfigIssues(type: ChannelType, value: unknown): FieldIssue[] | null {
+  const parsed = channelConfigSchema(type, value).safeParse(value);
+  if (parsed.success) return null;
+  return fieldIssues(parsed.error.issues).map((issue) => ({ ...issue, path: issue.path ? 'config.' + issue.path : 'config' }));
+}
 
 export function encryptChannelConfig<T extends ChannelType>(id: string, type: T, value: unknown) {
-  const parsed = channelConfigSchemas[type].safeParse(value);
+  const parsed = channelConfigSchema(type, value).safeParse(value);
   return parsed.success ? encryptSecret(JSON.stringify(parsed.data), `notif_ch:${id}`) : null;
 }
 

@@ -104,7 +104,6 @@ export const enV4 = {
   sec_currentPassword: "Current password",
   sec_newPassword: "New password",
   sec_confirmPassword: "Confirm new password",
-  sec_mismatch: "The two new passwords do not match.",
   sec_passwordChanged: "Password changed",
   sec_otherSessions: "Other sessions have been signed out.",
   sec_totpEnabled: "Two-factor authentication enabled",

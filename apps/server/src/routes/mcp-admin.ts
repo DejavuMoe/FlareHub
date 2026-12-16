@@ -1,34 +1,26 @@
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { BindImUserSchema, CreateChannelSchema, EditChannelSchema } from '@flarehub/shared';
 import { z } from 'zod';
 import { resolveScopeFilter } from '../auth/scope';
 import { requireAuth, requireCapability } from '../auth/session';
 import { db } from '../db';
-import { approvalRequests, channelTypes, imPlatforms, imUserBindings, inAppNotifications, notificationChannels } from '../db/mcp-tables';
+import { approvalRequests, imUserBindings, inAppNotifications, notificationChannels } from '../db/mcp-tables';
 import { users } from '../db/schema';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
 import { canSeeApproval, decideApproval, expireApprovals, serializeApproval } from '../mcp/guardrails';
 import { createMcpToken, createMcpTokenSchema, listMcpTokens, McpError, revokeMcpToken } from '../mcp/tokens';
 import { startTelegramPolling } from '../notifications/callbacks';
-import { approvalEvent, credentialEvent, driftEvent, encryptChannelConfig, sendNotification } from '../notifications/dispatcher';
+import { channelConfigIssues, encryptChannelConfig, sendNotification } from '../notifications/dispatcher';
 
 const pagination = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
-const channelFields = z.object({
-  name: z.string().trim().min(1).max(100), enabled: z.boolean(), events: z.array(z.enum([approvalEvent, driftEvent, credentialEvent])).max(3),
-  config: z.record(z.string(), z.unknown()),
-});
-const createChannel = channelFields.extend({
-  type: z.enum(channelTypes), enabled: channelFields.shape.enabled.default(true), events: channelFields.shape.events.default([approvalEvent]),
-}).strict();
-const editChannel = channelFields.partial().strict();
-const bindImUser = z.object({
-  userId: z.string().min(1).max(100), platform: z.enum(imPlatforms), externalUserId: z.string().trim().min(1).max(128),
-  displayLabel: z.string().trim().max(100).nullable().optional(),
-}).strict().refine(({ platform, externalUserId }) => platform !== 'telegram' || /^\d{1,16}$/.test(externalUserId),
-  { path: ['externalUserId'], message: 'Telegram user ID must be numeric' });
+const createChannel = CreateChannelSchema;
+const editChannel = EditChannelSchema;
+const bindImUser = BindImUserSchema;
+const invalidConfig = 'Invalid channel configuration';
 
 function listApprovals(principal: Parameters<typeof canSeeApproval>[0], limit: number, offset: number) {
   expireApprovals();
@@ -48,9 +40,11 @@ const channels = new Hono<AppEnv>()
   .get('/', (c) => c.json({ channels: db.select().from(notificationChannels).orderBy(desc(notificationChannels.createdAt)).all().map(channelInfo) }))
   .post('/', jsonBody(createChannel), (c) => {
     const { config, type, events, ...input } = c.req.valid('json');
+    const issues = channelConfigIssues(type, config);
+    if (issues) return c.json({ error: invalidConfig, issues }, 400);
     const id = crypto.randomUUID();
     const configEnc = encryptChannelConfig(id, type, config);
-    if (!configEnc) return c.json({ error: 'Invalid channel configuration' }, 400);
+    if (!configEnc) return c.json({ error: invalidConfig }, 400);
     const saved = db.insert(notificationChannels).values({ ...input, id, type, configEnc,
       eventsJson: JSON.stringify(events), createdAt: Date.now() }).returning().get();
     startTelegramPolling();
@@ -60,8 +54,10 @@ const channels = new Hono<AppEnv>()
     const row = db.select().from(notificationChannels).where(eq(notificationChannels.id, c.req.param('id'))).get();
     if (!row) return c.json({ error: 'Channel not found' }, 404);
     const { config, events, ...input } = c.req.valid('json');
+    const issues = config ? channelConfigIssues(row.type, config) : null;
+    if (issues) return c.json({ error: invalidConfig, issues }, 400);
     const configEnc = config ? encryptChannelConfig(row.id, row.type, config) : row.configEnc;
-    if (!configEnc) return c.json({ error: 'Invalid channel configuration' }, 400);
+    if (!configEnc) return c.json({ error: invalidConfig }, 400);
     const saved = db.update(notificationChannels).set({ ...input, configEnc, eventsJson: events ? JSON.stringify(events) : undefined })
       .where(eq(notificationChannels.id, row.id)).returning().get();
     startTelegramPolling();

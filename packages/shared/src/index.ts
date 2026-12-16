@@ -1,157 +1,101 @@
 import { z } from 'zod';
+import { CapabilitySchema, ScopeTypeSchema } from './rbac';
+import { formatted, keyed, optionalFormatted } from './validation';
 
-/**
- * Granular RBAC capabilities defined in SPEC.md Section 5.1
- */
-export const CAPABILITIES = [
-  'asset:read',
-  'dns:write',
-  'cache:purge',
-  'ssl:write',
-  'rulesets:write',
-  'tweaks:write',
-  'platform:write',
-  'zone:manage',
-  'bulk:execute',
-  'openapi:read',
-  'openapi:execute_write',
-  'mcp:token_manage',
-  'approval:decide',
-  'credential:manage',
-  'system:admin',
-] as const;
-
-export type Capability = (typeof CAPABILITIES)[number];
-
-export const CapabilitySchema = z.enum(CAPABILITIES);
-
-/**
- * System-wide capabilities that only make sense globally: a binding scoped to an account or zone never
- * grants them (otherwise a zone-scoped Admin could manage users or credentials).
- */
-export const GLOBAL_ONLY_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
-  'system:admin',
-  'credential:manage',
-]);
-
-export const SCOPE_TYPES = ['global', 'account', 'zone'] as const;
-export type ScopeType = (typeof SCOPE_TYPES)[number];
-export const ScopeTypeSchema = z.enum(SCOPE_TYPES);
-
-export const BUILTIN_ROLE_IDS = {
-  OWNER: 'role_owner',
-  ADMIN: 'role_admin',
-  OPERATOR: 'role_operator',
-  VIEWER: 'role_viewer',
-} as const;
-
-export const BUILTIN_ROLES: Array<{
-  id: string;
-  name: string;
-  description: string;
-  capabilities: Capability[];
-}> = [
-  {
-    id: BUILTIN_ROLE_IDS.OWNER,
-    name: 'Owner',
-    description: 'Full unrestricted system ownership',
-    capabilities: [...CAPABILITIES],
-  },
-  {
-    id: BUILTIN_ROLE_IDS.ADMIN,
-    name: 'Admin',
-    description: 'Manage accounts, credentials, users, approvals, and all operations',
-    capabilities: [...CAPABILITIES],
-  },
-  {
-    id: BUILTIN_ROLE_IDS.OPERATOR,
-    name: 'Operator',
-    description: 'Read & operate DNS, cache, SSL, rulesets, tweaks, and scoped MCP tokens',
-    capabilities: [
-      'asset:read',
-      'dns:write',
-      'cache:purge',
-      'ssl:write',
-      'rulesets:write',
-      'tweaks:write',
-      'bulk:execute',
-      'openapi:read',
-      'mcp:token_manage',
-    ],
-  },
-  {
-    id: BUILTIN_ROLE_IDS.VIEWER,
-    name: 'Viewer',
-    description: 'Read-only access to assets, analytics, OpenAPI schema, and read-only MCP tokens',
-    capabilities: ['asset:read', 'openapi:read', 'mcp:token_manage'],
-  },
-];
+export * from './rbac';
 
 export const CF_AUTH_TYPES = ['user_token', 'account_token', 'global_key'] as const;
 export type CfAuthType = (typeof CF_AUTH_TYPES)[number];
 export const CfAuthTypeSchema = z.enum(CF_AUTH_TYPES);
 
+/** Passwords: at least 10 characters (FlareHub accounts are admin accounts); 256 keeps hashing cheap. */
+const NewPasswordSchema = z.string().min(10, 'Password must be at least 10 characters').max(256);
+
 export const BootstrapOwnerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(10, 'Password must be at least 10 characters'),
-  displayName: z.string().min(1).max(80).optional(),
+  email: z.string().trim().email(),
+  password: NewPasswordSchema,
+  displayName: z.string().trim().min(1).max(80).optional(),
+});
+
+/** First-run setup: the owner account, plus the setup token when `FLAREHUB_SETUP_TOKEN` is set. */
+export const BootstrapRequestSchema = BootstrapOwnerSchema.extend({
+  setupToken: z.string().max(512).optional(),
 });
 
 export const LoginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-  totpCode: z.string().length(6).optional(),
+  email: z.string().trim().email(),
+  password: z.string().min(1).max(512),
+  totpCode: formatted('totp').optional(),
+});
+
+export const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: NewPasswordSchema,
+}).refine((body) => body.newPassword !== body.currentPassword, {
+  path: ['newPassword'],
+  message: 'The new password must differ from the current one',
+  ...keyed('samePassword'),
 });
 
 export const CreateCredentialSchema = z
   .object({
-    name: z.string().min(1).max(100),
+    name: z.string().trim().min(1).max(100),
     authType: CfAuthTypeSchema,
-    secret: z.string().min(8),
-    accountIdHint: z.string().trim().optional(),
-    emailHint: z.string().email().optional(),
+    secret: z.string().trim().min(8).max(500),
+    /** The account an account token belongs to; found by the server when left out. */
+    accountIdHint: optionalFormatted('cfId'),
+    emailHint: z.string().trim().email().optional(),
     expiresAt: z.string().datetime().nullable().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.authType === 'global_key' && !val.emailHint) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['emailHint'],
         message: 'Global API Key requires Cloudflare account email',
+        ...keyed('required'),
       });
     }
   });
 
+export const UpdateCredentialSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    /** Replacement secret (token rotation). Verified with Cloudflare before it is stored. */
+    secret: z.string().trim().min(8).max(500).optional(),
+  })
+  .refine((body) => body.name !== undefined || body.secret !== undefined, { message: 'Nothing to update', ...keyed('nothingToUpdate') });
+
+/** A role granted at a scope: everywhere, in one Cloudflare account, or on one zone. */
+export const RoleBindingSchema = z
+  .object({
+    roleId: z.string().min(1),
+    scopeType: ScopeTypeSchema,
+    scopeId: z.string().trim().nullable().optional(),
+  })
+  .refine((binding) => binding.scopeType === 'global' || Boolean(binding.scopeId), {
+    path: ['scopeId'],
+    message: 'Choose the account or zone this role applies to',
+    ...keyed('scopeRequired'),
+  });
+
 export const CreateUserSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(10),
-  displayName: z.string().min(1).max(80).optional(),
-  bindings: z
-    .array(
-      z.object({
-        roleId: z.string().min(1),
-        scopeType: ScopeTypeSchema,
-        scopeId: z.string().nullable().optional(),
-      })
-    )
-    .min(1),
+  email: z.string().trim().email(),
+  password: NewPasswordSchema,
+  displayName: z.string().trim().min(1).max(80).optional(),
+  bindings: z.array(RoleBindingSchema).min(1),
 });
 
 export const CreateRoleSchema = z.object({
-  name: z.string().min(2).max(60),
-  description: z.string().max(240).optional(),
+  name: z.string().trim().min(2).max(60),
+  description: z.string().trim().max(240).optional(),
   capabilities: z.array(CapabilitySchema).min(1),
 });
 
 export const UpdateUserBindingsSchema = z.object({
-  bindings: z
-    .array(
-      z.object({
-        roleId: z.string().min(1),
-        scopeType: ScopeTypeSchema,
-        scopeId: z.string().nullable().optional(),
-      })
-    )
-    .min(1),
+  bindings: z.array(RoleBindingSchema).min(1),
 });
 export * from './zone-settings';
+export * from './validation';
+export * from './mcp';
+export * from './dns';

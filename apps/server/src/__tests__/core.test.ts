@@ -105,7 +105,7 @@ const ZONES = [
     paused: false,
     name_servers: ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'],
     plan: { legacy_id: 'free', name: 'Free Website' },
-    account: { id: 'acc-1', name: 'Acme Corp' },
+    account: { id: 'acc00000000000000000000000000001', name: 'Acme Corp' },
   },
   {
     id: 'zone-b',
@@ -114,7 +114,7 @@ const ZONES = [
     paused: false,
     name_servers: ['ada.ns.cloudflare.com'],
     plan: { legacy_id: 'pro', name: 'Pro Website' },
-    account: { id: 'acc-1', name: 'Acme Corp' },
+    account: { id: 'acc00000000000000000000000000001', name: 'Acme Corp' },
   },
   {
     id: 'zone-c',
@@ -155,7 +155,7 @@ setCloudflareFetch(async (input, init) => {
     if (auth === `Bearer ${MIN_PAGE_ACCOUNT_TOKEN}` && perPage === '1') {
       return cfJson({ success: false, errors: [{ code: 1000, message: 'per_page must be at least 5' }] }, 400);
     }
-    return cfJson({ success: true, result: [{ id: 'acc-1', name: 'Acme Corp' }] });
+    return cfJson({ success: true, result: [{ id: 'acc00000000000000000000000000001', name: 'Acme Corp' }] });
   }
   if (auth === `Bearer ${LEAKY_TOKEN}`) {
     return cfJson(
@@ -179,11 +179,11 @@ setCloudflareFetch(async (input, init) => {
   if (path === '/user/tokens/verify') {
     return cfJson({ success: true, errors: [], messages: [], result: { id: 'tok-1', status: 'active' } });
   }
-  if (isAccountToken && path === '/accounts/acc-1/tokens/verify') {
+  if (isAccountToken && path === '/accounts/acc00000000000000000000000000001/tokens/verify') {
     return cfJson({ success: true, result: { id: 'tok-account-1', status: 'active' } });
   }
-  if (isAccountToken && path === '/accounts/acc-1') {
-    return cfJson({ success: true, result: { id: 'acc-1', name: 'Acme Corp' } });
+  if (isAccountToken && path === '/accounts/acc00000000000000000000000000001') {
+    return cfJson({ success: true, result: { id: 'acc00000000000000000000000000001', name: 'Acme Corp' } });
   }
   if (path === '/accounts') {
     return cfJson({
@@ -191,7 +191,7 @@ setCloudflareFetch(async (input, init) => {
       errors: [],
       messages: [],
       result: [
-        { id: 'acc-1', name: 'Acme Corp' },
+        { id: 'acc00000000000000000000000000001', name: 'Acme Corp' },
         { id: 'acc-2', name: 'Beta Labs' },
       ],
       result_info: { page: 1, per_page: 50, total_pages: 1, count: 2, total_count: 2 },
@@ -342,6 +342,22 @@ describe('owner bootstrap & sessions', () => {
     // Restore the original password for the rest of the suite.
     expect((await owner.post('/api/auth/password', { currentPassword: 'brand-new-password-1', newPassword: OWNER.password })).status).toBe(200);
   });
+
+  test('an invalid body names each field with the zod code and limit, never the value', async () => {
+    const res = await owner.post('/api/auth/password', { currentPassword: '', newPassword: 'short-pw' });
+    expect(res.status).toBe(400);
+    expect(res.body.issues).toEqual([
+      expect.objectContaining({ path: 'currentPassword', code: 'too_small', origin: 'string', minimum: 1 }),
+      expect.objectContaining({ path: 'newPassword', code: 'too_small', origin: 'string', minimum: 10 }),
+    ]);
+    expect(JSON.stringify(res.body)).not.toContain('short-pw');
+
+    const scoped = await owner.post('/api/rbac/users', {
+      email: 'scoped@example.com', password: 'long-enough-password', bindings: [{ roleId: 'role_viewer', scopeType: 'zone', scopeId: '' }],
+    });
+    expect(scoped.status).toBe(400);
+    expect(scoped.body.issues).toEqual([expect.objectContaining({ path: 'bindings.0.scopeId', code: 'custom', params: { key: 'scopeRequired' } })]);
+  });
 });
 
 describe('TOTP 2FA', () => {
@@ -421,30 +437,30 @@ describe('credential vault & Cloudflare sync', () => {
   test.each([
     [
       'discovers an Account ID for an account token', 'account_token', ACCOUNT_TOKEN, ['5'],
-      ['/accounts', '/accounts/acc-1/tokens/verify'],
+      ['/accounts', '/accounts/acc00000000000000000000000000001/tokens/verify'],
     ],
     [
       'recognizes an account token entered as a user token', 'user_token', ACCOUNT_TOKEN, ['1'],
-      ['/user/tokens/verify', '/accounts', '/accounts/acc-1/tokens/verify'],
+      ['/user/tokens/verify', '/accounts', '/accounts/acc00000000000000000000000000001/tokens/verify'],
     ],
     [
       'retries account discovery with the minimum page size', 'user_token', MIN_PAGE_ACCOUNT_TOKEN, ['1', '5'],
-      ['/user/tokens/verify', '/accounts', '/accounts', '/accounts/acc-1/tokens/verify'],
+      ['/user/tokens/verify', '/accounts', '/accounts', '/accounts/acc00000000000000000000000000001/tokens/verify'],
     ],
   ] as const)('%s', async (_name, authType, secret, pages, verifyCalls) => {
     const start = cfCalls.length;
     const pageStart = discoveryPages.length;
     const res = await owner.post('/api/credentials', { name: 'Account token', authType, secret });
     expect(res.status).toBe(201);
-    expect(res.body.verification).toMatchObject({ valid: true, authType: 'account_token', accountId: 'acc-1' });
-    expect(res.body.credential).toMatchObject({ authType: 'account_token', accountIdHint: 'acc-1' });
+    expect(res.body.verification).toMatchObject({ valid: true, authType: 'account_token', accountId: 'acc00000000000000000000000000001' });
+    expect(res.body.credential).toMatchObject({ authType: 'account_token', accountIdHint: 'acc00000000000000000000000000001' });
     expect(res.body.sync).toMatchObject({ accounts: 1, zones: 2 });
     expect(cfCalls.slice(start, start + verifyCalls.length)).toEqual([...verifyCalls]);
     expect(discoveryPages.slice(pageStart)).toEqual([...pages]);
     const id = res.body.credential.id;
     const verifyStart = cfCalls.length;
     expect((await owner.post(`/api/credentials/${id}/verify`)).body.verification.valid).toBe(true);
-    expect(cfCalls.slice(verifyStart)).toEqual(['/accounts/acc-1/tokens/verify']);
+    expect(cfCalls.slice(verifyStart)).toEqual(['/accounts/acc00000000000000000000000000001/tokens/verify']);
     expect((await owner.del(`/api/credentials/${id}`)).status).toBe(200);
   });
 
@@ -459,9 +475,9 @@ describe('credential vault & Cloudflare sync', () => {
     expect(res.body.verification.httpStatus).toBe(status);
 
     const start = cfCalls.length;
-    const created = await owner.post('/api/credentials', { ...credential, accountIdHint: 'acc-1' });
+    const created = await owner.post('/api/credentials', { ...credential, accountIdHint: 'acc00000000000000000000000000001' });
     expect(created.status).toBe(201);
-    expect(cfCalls[start]).toBe('/accounts/acc-1/tokens/verify');
+    expect(cfCalls[start]).toBe('/accounts/acc00000000000000000000000000001/tokens/verify');
     expect((await owner.del(`/api/credentials/${created.body.credential.id}`)).status).toBe(200);
   });
 
@@ -473,7 +489,7 @@ describe('credential vault & Cloudflare sync', () => {
     const id = res.body.credential.id;
     const verified = await owner.post(`/api/credentials/${id}/verify`);
     expect(verified.status).toBe(200);
-    expect(verified.body.credential).toMatchObject({ authType: 'account_token', accountIdHint: 'acc-1', status: 'active' });
+    expect(verified.body.credential).toMatchObject({ authType: 'account_token', accountIdHint: 'acc00000000000000000000000000001', status: 'active' });
     expect((await owner.del(`/api/credentials/${id}`)).status).toBe(200);
   });
 
@@ -653,7 +669,7 @@ describe('credential vault & Cloudflare sync', () => {
 
     const accounts = await owner.get('/api/assets/search?q=acme&type=account');
     expect(accounts.body.results).toHaveLength(1);
-    expect(accounts.body.results[0]).toMatchObject({ type: 'account', cfAccountId: 'acc-1' });
+    expect(accounts.body.results[0]).toMatchObject({ type: 'account', cfAccountId: 'acc00000000000000000000000000001' });
 
     // FTS syntax in user input must not break the query.
     const hostile = await owner.get(`/api/assets/search?q=${encodeURIComponent('"exa* OR NEAR(')}`);
@@ -730,7 +746,7 @@ describe('RBAC enforcement', () => {
     expect(zones.body.zones.map((z: any) => z.cfZoneId)).toEqual(['zone-a']);
 
     const accounts = await operator.get('/api/assets/accounts');
-    expect(accounts.body.accounts.map((a: any) => a.cfAccountId)).toEqual(['acc-1']);
+    expect(accounts.body.accounts.map((a: any) => a.cfAccountId)).toEqual(['acc00000000000000000000000000001']);
     expect(accounts.body.accounts[0].zoneCount).toBe(1);
 
     const search = await operator.get('/api/assets/search?q=example');
@@ -859,7 +875,7 @@ describe('audit log', () => {
 
   test('scoped users only see entries targeting their authorized scopes', async () => {
     const ownerId = (await owner.get('/api/auth/me')).body.user.userId;
-    for (const targetScope of ['zone:zone-a', 'zone:zone-b', 'zone:zone-c', 'account:acc-1', 'account:acc-2']) {
+    for (const targetScope of ['zone:zone-a', 'zone:zone-b', 'zone:zone-c', 'account:acc00000000000000000000000000001', 'account:acc-2']) {
       await recordAudit({ actorUserId: ownerId, action: 'test.scoped', targetScope, summary: targetScope, status: 'ok' });
     }
     const scopesFor = async (client: Client) =>
@@ -872,7 +888,7 @@ describe('audit log', () => {
     const operatorAll = (await operator.get('/api/audit?pageSize=200')).body.entries;
     expect(operatorAll.some((e: any) => e.action === 'credential.create')).toBe(false); // owner's global actions
 
-    // Account-scoped Viewer (acc-1): the account plus every zone inside it.
+    // Account-scoped Viewer (acc00000000000000000000000000001): the account plus every zone inside it.
     const mkUser = async (email: string, scopeType: string, scopeId?: string) => {
       const res = await owner.post('/api/rbac/users', {
         email,
@@ -884,8 +900,8 @@ describe('audit log', () => {
       await client.post('/api/auth/login', { email, password: 'audit-user-password' });
       return client;
     };
-    const acctViewer = await mkUser('acct-viewer@example.com', 'account', 'acc-1');
-    expect(await scopesFor(acctViewer)).toEqual(['account:acc-1', 'zone:zone-a', 'zone:zone-b']);
+    const acctViewer = await mkUser('acct-viewer@example.com', 'account', 'acc00000000000000000000000000001');
+    expect(await scopesFor(acctViewer)).toEqual(['account:acc00000000000000000000000000001', 'zone:zone-a', 'zone:zone-b']);
 
     // Global Viewer: everything.
     const globalViewer = await mkUser('global-viewer@example.com', 'global');

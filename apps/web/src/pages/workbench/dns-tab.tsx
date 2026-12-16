@@ -8,9 +8,10 @@ import {
   ArrowsClockwiseIcon, BinocularsIcon, CloudArrowDownIcon, DownloadSimpleIcon, FileTextIcon, GlobeHemisphereWestIcon, ListMagnifyingGlassIcon,
   MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon, UploadSimpleIcon,
 } from '@phosphor-icons/react';
+import { DnsRecordSchema } from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import { ClampedCode, EmptyState, PanelError, SearchField, SkeletonRows, Toolbar } from '../../components/layout';
@@ -20,6 +21,7 @@ import { DnsSettingsView } from './dns-settings-panel';
 import { Panel, Segmented, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
 import { ApiError, dnsApi, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput } from '../../lib/api';
 import { useCommands } from '../../lib/commands';
+import { useFormCheck, type FormCheck } from '../../lib/form-check';
 import { hotkey, rowAction } from '../../lib/hotkeys';
 import { decodeQuickRecord, inferRecordType, isHostname, isIp, parseQuickRecord, type QuickRecord } from '../../lib/intents';
 import { describeError, optimistic } from '../../lib/optimistic';
@@ -90,7 +92,7 @@ function diffDraft(record: DnsRecord, draft: Draft): Partial<DnsRecordInput> {
   return patch;
 }
 
-function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }: {
+function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew, field, rowRef }: {
   draft: Draft;
   setDraft: (draft: Draft) => void;
   onSave: () => void;
@@ -99,6 +101,9 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }:
   selectable: boolean;
   /** New rows follow the value: the type is inferred from it until the user picks one. */
   isNew: boolean;
+  /** Error and aria-invalid for a field (see `useFormCheck`). */
+  field: FormCheck<unknown>['field'];
+  rowRef: RefObject<HTMLTableRowElement | null>;
 }) {
   const { t } = useTranslation();
   const [typePicked, setTypePicked] = useState(!isNew);
@@ -122,7 +127,7 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }:
     if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
   };
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft({ ...draft, [key]: value });
-  return <Table.Row className="bg-kumo-tint" onKeyDown={keys}>
+  return <Table.Row ref={rowRef} className="bg-kumo-tint align-top" onKeyDown={keys}>
     {selectable && <Table.Cell />}
     <Table.Cell>
       <Select aria-label={t('recordType')} value={draft.type} size="sm" className="min-w-24"
@@ -130,13 +135,14 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }:
         options={RECORD_TYPES.map((type) => ({ value: type, label: type }))} />
     </Table.Cell>
     <Table.Cell><Input size="sm" className="w-full min-w-24" aria-label={t('recordName')} value={draft.name} autoFocus
-      placeholder="@" onPaste={pasteRecord} onChange={(e) => set('name', e.target.value)} /></Table.Cell>
+      placeholder="@" onPaste={pasteRecord} onChange={(e) => set('name', e.target.value)} {...field('name')} /></Table.Cell>
     <Table.Cell>
       <div className="grid gap-1">
         <Input size="sm" className="w-full min-w-48" aria-label={t('recordContent')} value={draft.content}
-          placeholder="203.0.113.10" onChange={(e) => setContent(e.target.value)} />
+          placeholder="203.0.113.10" onChange={(e) => setContent(e.target.value)} {...field('content')} />
         {['MX', 'SRV', 'URI'].includes(draft.type) && <Input size="sm" className="w-full" type="number" min={0} max={65535}
-          aria-label={t('priority')} placeholder={t('priority')} value={draft.priority} onChange={(e) => set('priority', e.target.value)} />}
+          aria-label={t('priority')} placeholder={t('priority')} value={draft.priority} onChange={(e) => set('priority', e.target.value)}
+          {...field('priority')} />}
       </div>
     </Table.Cell>
     <Table.Cell>
@@ -152,7 +158,7 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }:
     <Table.Cell colSpan={2}>
       <div className="flex items-center gap-2">
         <Input size="sm" className="min-w-0 flex-1" aria-label={t('comment')} placeholder={t('comment')} value={draft.comment} maxLength={500}
-          onChange={(e) => set('comment', e.target.value)} />
+          onChange={(e) => set('comment', e.target.value)} {...field('comment')} />
         <Button size="sm" onClick={onCancel} disabled={busy}>{t('cancel')}</Button>
         <Button size="sm" variant="primary" onClick={onSave} loading={busy}>{t('save')}</Button>
       </div>
@@ -201,7 +207,6 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!draft.name.trim() || !draft.content.trim()) throw new ApiError(400);
       if (editing === 'new') return dnsApi.create(zoneId, draftToInput(draft));
       const record = list.data?.records.find((item) => item.id === editing);
       if (!record) throw new ApiError(404);
@@ -214,6 +219,12 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
       return afterWrite(snapshotId ? t('savedWithSnapshot', { id: snapshotId }) : t('saved'));
     },
   });
+
+  // The open row is checked like the server checks it; problems show under their fields, focus moves to the first.
+  const editRow = useRef<HTMLTableRowElement | null>(null);
+  const check = useFormCheck(DnsRecordSchema, draftToInput(draft), save.error,
+    { fields: ['type', 'name', 'content', 'priority', 'comment'], container: editRow });
+  const saveRow = check.submit(() => save.mutate());
 
   const batch = useMutation({
     mutationFn: (input: DnsBatchInput) => dnsApi.batch(zoneId, input),
@@ -304,6 +315,7 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
 
   function startEdit(record?: DnsRecord, preset?: Draft) {
     save.reset();
+    check.reset();
     setEditing(record?.id ?? 'new');
     setOrigin(toDraft(record));
     setDraft(preset ?? toDraft(record));
@@ -417,14 +429,14 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
       <SuccessNote>{notice}</SuccessNote>
       <UnsavedChangesGuard watch={DNS_PLACE} busy={save.isPending}
         dirty={editing !== null && JSON.stringify(draft) !== JSON.stringify(origin)} />
-      {writeError && <PanelError error={writeError} />}
+      {writeError && <PanelError error={writeError} fields={writeError === save.error ? check.shownAt : undefined} />}
       {list.isPending ? <SkeletonRows rows={8} columns={6} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
         : (filtered.length > 0 || editing === 'new') && <DataTable label={t('dnsRecords')} minWidth="60rem" columns={columns} sort={sort} onSort={toggleSort}>
         {editing === 'new' && <EditRow isNew draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
-          onSave={() => save.mutate()} onCancel={() => setEditing(null)} />}
+          field={check.field} rowRef={editRow} onSave={() => saveRow()} onCancel={() => setEditing(null)} />}
         <VirtualRows items={sorted} colSpan={columns.length} estimate={52} row={(record) => editing === record.id
           ? <EditRow key={record.id} isNew={false} draft={draft} setDraft={setDraft} busy={save.isPending} selectable={canWrite}
-            onSave={() => save.mutate()} onCancel={() => setEditing(null)} />
+            field={check.field} rowRef={editRow} onSave={() => saveRow()} onCancel={() => setEditing(null)} />
           : <Table.Row key={record.id} onDoubleClick={() => canWrite && startEdit(record)}>
             {canWrite && <Table.Cell className="w-8">
               <Checkbox aria-label={t('selectRecord', { name: record.name })} checked={selected.has(record.id)}

@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { fieldIssues } from '@flarehub/shared';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
@@ -522,10 +523,7 @@ export const storageAccountRoutes = new Hono<AppEnv>()
     }
     const parsed = D1ExecuteSchema.safeParse(raw);
     if (!parsed.success) {
-      return c.json(
-        { error: 'Invalid request', issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) },
-        400
-      );
+      return c.json({ error: 'Invalid request', issues: fieldIssues(parsed.error.issues) }, 400);
     }
     const { sql, params } = parsed.data;
     const result = await audited(

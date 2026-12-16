@@ -12,14 +12,16 @@ import {
   CheckCircleIcon, PencilSimpleIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, TrashIcon, UsersIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import type { z } from 'zod';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SearchField, SkeletonRows, Toolbar } from '../components/layout';
-import { ErrorNotice, FormActions, Modal, Select, StatusBadge, formText } from '../components/ui';
+import { ErrorNotice, FormActions, Modal, Select, StatusBadge } from '../components/ui';
 import {
   accountsQuery, api, ApiError, authQuery, endpoint, queryClient, zonesQuery, type Binding, type Role, type User,
 } from '../lib/api';
 import { CAPABILITY_LABEL_KEYS, ROLE_LABEL_KEYS } from '../lib/capabilities';
+import { useFormCheck } from '../lib/form-check';
 import { notify } from '../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
@@ -54,30 +56,13 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
   const nextId = useRef(bindings.length);
   const accounts = useQuery({ ...accountsQuery, enabled: bindings.some((binding) => binding.scopeType === 'account') });
   const zones = useQuery({ ...zonesQuery, enabled: bindings.some((binding) => binding.scopeType === 'zone') });
+  const [email, setEmail] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
   const save = useMutation({
-    mutationFn: async (form: FormData) => {
-      const payload = {
-        bindings: bindings.map(({ roleId, scopeType, scopeId }) => ({
-          roleId, scopeType, scopeId: scopeType === 'global' ? null : scopeId?.trim(),
-        })),
-      };
-      if (payload.bindings.some((item) => item.scopeType !== 'global' && !item.scopeId)) {
-        throw new ApiError(400);
-      }
-      if (user) {
-        const parsed = UpdateUserBindingsSchema.safeParse(payload);
-        if (!parsed.success) throw new ApiError(400);
-        await api(endpoint('/rbac/users', user.id) + '/bindings', { method: 'PUT', body: parsed.data });
-      } else {
-        const parsed = CreateUserSchema.safeParse({
-          ...payload,
-          email: formText(form, 'email').trim(),
-          password: formText(form, 'password'),
-          displayName: formText(form, 'displayName').trim() || undefined,
-        });
-        if (!parsed.success) throw new ApiError(400);
-        await api('/rbac/users', { method: 'POST', body: parsed.data });
-      }
+    mutationFn: async (body: object) => {
+      if (user) await api(endpoint('/rbac/users', user.id) + '/bindings', { method: 'PUT', body });
+      else await api('/rbac/users', { method: 'POST', body });
     },
     onSuccess: async () => {
       notify.success(t(user ? 'saved' : 'rb_userCreated'));
@@ -104,25 +89,30 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
     setBindings((previous) => previous.map((binding) => binding.draftId === id ? { ...binding, ...values } : binding));
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    save.mutate(new FormData(event.currentTarget));
-  }
+  const roleBindings = bindings.map(({ roleId, scopeType, scopeId }) => ({
+    roleId, scopeType, scopeId: scopeType === 'global' ? null : scopeId ?? '',
+  }));
+  // Editing changes only the bindings; adding a user also sends the account details.
+  const check = useFormCheck<z.ZodType<object, object>>(user ? UpdateUserBindingsSchema : CreateUserSchema, user ? { bindings: roleBindings } : {
+    email, password, displayName: displayName.trim() ? displayName : undefined, bindings: roleBindings,
+  }, save.error, { fields: user ? ['bindings'] : ['email', 'password', 'displayName', 'bindings'] });
 
   return <Modal title={user ? t('editBindingsFor', { name: user.displayName || user.email }) : t('addUser')}
     size="xl" onClose={onClose} busy={save.isPending}>
-    <form onSubmit={submit} className="grid gap-4">
+    <form noValidate onSubmit={check.submit((body) => save.mutate(body))} className="grid gap-4">
       {!user && <>
-        <Input name="email" type="email" autoComplete="off" label={t('email')} required />
-        <Input name="displayName" label={t('optionalDisplayName')} maxLength={80} />
-        <Input name="password" label={t('password')} type="password" autoComplete="new-password"
-          required minLength={10} description={t('passwordHint')} />
+        <Input type="email" autoComplete="off" label={t('email')} required value={email}
+          onChange={(event) => setEmail(event.target.value)} {...check.field('email')} />
+        <Input label={t('optionalDisplayName')} maxLength={80} value={displayName}
+          onChange={(event) => setDisplayName(event.target.value)} {...check.field('displayName')} />
+        <Input label={t('password')} type="password" autoComplete="new-password" required description={t('passwordHint')}
+          value={password} onChange={(event) => setPassword(event.target.value)} {...check.field('password')} />
       </>}
       <fieldset className="grid gap-3">
         <legend className="mb-2 text-sm font-semibold">{t('bindings')}</legend>
-        {bindings.map(({ draftId, scopeType, scopeId, roleId }) => (
+        {bindings.map(({ draftId, scopeType, scopeId, roleId }, index) => (
           <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-lg bg-kumo-recessed p-3" key={draftId}>
-            <Select label={t('role')} value={roleId} required placeholder={t('selectRole')}
+            <Select label={t('role')} value={roleId} required placeholder={t('selectRole')} error={check.error(`bindings.${index}.roleId`)}
               onChange={(value) => change(draftId, { roleId: value })}
               options={assignable.map((role) => ({ value: role.id, label: roleKeys[role.id] ? t(roleKeys[role.id]!) : role.name }))} />
             <Select label={t('scope')} value={scopeType}
@@ -133,6 +123,7 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
             {scopeType !== 'global' && <div className="col-span-3">
               <Select
                 label={t('scopeId')} value={scopeId ?? ''} required placeholder={t('selectResource')}
+                error={check.error(`bindings.${index}.scopeId`)}
                 onChange={(value) => change(draftId, { scopeId: value })}
                 options={scopeOptions(scopeType, scopeId)}
               />
@@ -144,7 +135,7 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
           setBindings((items) => [...items, { ...defaultBinding, draftId }]);
         }}>{t('addBinding')}</Button>
       </fieldset>
-      <ErrorNotice error={save.error} />
+      <ErrorNotice error={save.error} fields={check.shownAt} />
       <FormActions submit={t(user ? 'save' : 'addUser')} onClose={onClose} busy={save.isPending} />
     </form>
   </Modal>;
@@ -153,16 +144,12 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
 function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void }) {
   const { t } = useTranslation();
   const [capabilities, setCapabilities] = useState<Capability[]>(role?.capabilities ?? []);
+  const [name, setName] = useState(role?.name ?? '');
+  const [description, setDescription] = useState(role?.description ?? '');
   const save = useMutation({
-    mutationFn: async (form: FormData) => {
-      const parsed = CreateRoleSchema.safeParse({
-        name: formText(form, 'name').trim(),
-        description: formText(form, 'description').trim() || undefined,
-        capabilities,
-      });
-      if (!parsed.success) throw new ApiError(400);
-      if (role) await api(endpoint('/rbac/roles', role.id), { method: 'PUT', body: parsed.data });
-      else await api('/rbac/roles', { method: 'POST', body: parsed.data });
+    mutationFn: async (body: z.output<typeof CreateRoleSchema>) => {
+      if (role) await api(endpoint('/rbac/roles', role.id), { method: 'PUT', body });
+      else await api('/rbac/roles', { method: 'POST', body });
     },
     onSuccess: async () => {
       notify.success(t(role ? 'saved' : 'rb_roleCreated'));
@@ -171,18 +158,25 @@ function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void }) {
     },
   });
 
+  const check = useFormCheck(CreateRoleSchema, {
+    name, description: description.trim() ? description : undefined, capabilities,
+  }, save.error, { fields: ['name', 'description', 'capabilities'] });
+  const capabilitiesError = check.error('capabilities');
+
   return <Modal title={role ? t('rb_editRole', { name: role.name }) : t('addRole')} size="xl" onClose={onClose} busy={save.isPending}>
-    <form className="grid gap-4" onSubmit={(event) => {
-      event.preventDefault();
-      save.mutate(new FormData(event.currentTarget));
-    }}>
+    <form className="grid gap-4" noValidate onSubmit={check.submit((body) => save.mutate(body))}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input name="name" label={t('name')} required minLength={2} maxLength={60} defaultValue={role?.name} />
-        <Input name="description" label={t('description')} maxLength={240} defaultValue={role?.description} />
+        <Input label={t('name')} required maxLength={60} value={name} onChange={(event) => setName(event.target.value)}
+          {...check.field('name')} />
+        <Input label={t('description')} maxLength={240} value={description} onChange={(event) => setDescription(event.target.value)}
+          {...check.field('description')} />
       </div>
-      <fieldset className="grid gap-3">
+      <fieldset className="grid gap-3" aria-invalid={capabilitiesError ? true : undefined} tabIndex={capabilitiesError ? -1 : undefined}
+        aria-describedby={capabilitiesError ? 'role-capabilities-error' : undefined}>
         <legend className="mb-1 text-sm font-semibold">{t('capabilities')}</legend>
-        <p className="text-xs text-kumo-subtle">{t('chooseCapabilities')}</p>
+        {capabilitiesError
+          ? <p id="role-capabilities-error" role="alert" className="text-xs text-kumo-danger">{capabilitiesError}</p>
+          : <p className="text-xs text-kumo-subtle">{t('chooseCapabilities')}</p>}
         {CAPABILITY_GROUPS.map((group) => <div key={group.key} className="grid gap-1.5">
           <span className="fh-section-title">{t('rb_capGroup_' + group.key)}</span>
           <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
@@ -194,7 +188,7 @@ function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void }) {
           </div>
         </div>)}
       </fieldset>
-      <ErrorNotice error={save.error} />
+      <ErrorNotice error={save.error} fields={check.shownAt} />
       <FormActions submit={t(role ? 'save' : 'addRole')} onClose={onClose} busy={save.isPending} />
     </form>
   </Modal>;
