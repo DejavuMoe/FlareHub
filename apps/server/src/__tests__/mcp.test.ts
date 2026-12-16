@@ -26,6 +26,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
   const { sha256Hex } = await import('../crypto/vault');
   const { encryptCredentialSecret } = await import('../cloudflare/credential-store');
   const { setCloudflareFetch } = await import('../cloudflare/client');
+  const { answerSecurityEvents } = await import('../demo/fake-security-events');
   const realFetch = globalThis.fetch;
   const cfCalls: Array<{ method: string; path: string; body?: unknown }> = [];
   const deliveries: Array<{ method: string; body: any }> = [];
@@ -63,6 +64,10 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       const method = init?.method ?? 'GET';
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       cfCalls.push({ method, path, body });
+      if (path === '/graphql') {
+        const zone = { id: body.variables.zoneTag, name: 'a.example.test', accountKey: 'northwind', plan: 'free', status: 'active', paused: false, flaky: false } as any;
+        return Response.json(answerSecurityEvents(zone, body.query, body.variables));
+      }
       if (path.endsWith('/secondary_dns/incoming')) return Response.json({ success: false, errors: [{ code: 1003, message: 'Not a secondary zone' }] }, { status: 404 });
       if (path.endsWith('/failure')) return Response.json({ success: false, errors: [{ code: 1000, message: 'Rejected' }] }, { status: 400 });
       const result = path.endsWith('/dns_records') && method === 'GET' ? []
@@ -193,7 +198,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(21);
+      expect((await discovered.json() as any).result.tools).toHaveLength(22);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -265,6 +270,15 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         settings: { fight_mode: true, enable_js: true, ai_bots_protection: 'block' }, stale: { sbfm_definitely_automated: 'block' },
       });
       expect((await call(row.token, 'get_bot_management', { zone_id: 'zone-b' })).isError).toBe(true);
+      const events = (await call(row.token, 'get_security_events', { zone_id: 'zone-a', range: '7d', filters: { action: 'block' }, events: 2 })).structuredContent;
+      expect(events).toMatchObject({ zone: 'a.example.test', plan: 'free', available: true, basis: 'sample', range: '7d', filters: { action: 'block' } });
+      expect(events.note).toContain('estimated from sampled events');
+      expect(events.total).toBeGreaterThan(0);
+      expect(events.events).toHaveLength(2);
+      expect(events.events.every((event: { action: string }) => event.action === 'block')).toBe(true);
+      expect(sqlite.query("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'mcp.get_security_events' AND status = 'ok'").get()).toEqual({ n: 1 });
+      expect((await call(row.token, 'get_security_events', { zone_id: 'zone-a', filters: { country: 'Atlantis' } })).isError).toBe(true);
+      expect((await call(row.token, 'get_security_events', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

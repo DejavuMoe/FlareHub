@@ -7,7 +7,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DateValue, ErrorNotice, Loading, Select } from '../../components/ui';
 import { SkeletonBlock, Stat } from '../../components/layout';
-import { Panel, Segmented, SettingRow, compactNumber, formatBytes } from '../../components/workbench-ui';
+import { Panel, Segmented, SettingRow, compactNumber, formatBytes, niceCeil } from '../../components/workbench-ui';
 import {
   analyticsApi, hasCapability, queryClient, type AnalyticsRange, type ArchivePolicy, type Granularity,
 } from '../../lib/api';
@@ -19,13 +19,6 @@ const RANGES: AnalyticsRange[] = ['24h', '7d', '30d', 'archive'];
 interface Point { ts: number; value: number; secondary?: number }
 
 /** Lightweight responsive SVG time-series chart (bars or line), theme-aware via Kumo tokens. */
-/** Rounds an axis maximum up to 1, 2, 2.5 or 5 × 10ⁿ, so the half-way tick is a round number too. */
-function niceCeil(value: number) {
-  const magnitude = 10 ** Math.floor(Math.log10(value));
-  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate * magnitude >= value) ?? 10;
-  return step * magnitude;
-}
-
 function TimeChart({ title, points, kind, color, secondaryColor, format, granularity, max: fixedMax }: {
   title: string;
   points: Point[];
