@@ -1,4 +1,5 @@
 import { config, configWarnings } from './config';
+import { attachRateLimitStore } from './cloudflare/rate-limit-store';
 import { getMasterKey } from './crypto/vault';
 import { initDatabase } from './db';
 import { purgeAuthFailures } from './auth/login-limiter';
@@ -16,6 +17,10 @@ for (const warning of configWarnings(config)) console.warn(`[flarehub] warning: 
 
 initDatabase();
 getMasterKey(); // fail fast on a malformed key; generates data/master.key on first start
+
+// A Cloudflare 429 block outlives the process that ran into it.
+const blocked = attachRateLimitStore();
+if (blocked) console.warn(`[flarehub] ${blocked} Cloudflare identit${blocked === 1 ? 'y is' : 'ies are'} still rate-limited from before the restart`);
 
 // Bulk jobs live in this process: whatever an earlier process left open can no longer be running.
 const interrupted = recoverInterruptedBulkJobs();

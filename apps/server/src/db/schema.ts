@@ -86,6 +86,8 @@ export const cfCredentials = sqliteTable('cf_credentials', {
   updatedAt: integer('updated_at').notNull(),
   /** `<expiresAt>:<days>` of the last expiry reminder sent, so each stage is announced once per expiry date. */
   expiryReminded: text('expiry_reminded'),
+  /** Cloudflare user id behind a User API Token or Global API Key; null when unknown or not applicable. */
+  cfUserId: text('cf_user_id'),
 });
 
 export const cfAccounts = sqliteTable(

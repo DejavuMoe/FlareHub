@@ -29,5 +29,6 @@ export function credentialToAuth(row: CfCredentialRow): CfAuth {
     secret: decryptSecret(row.encryptedSecret, credentialAad(row.id)),
     accountId: row.accountIdHint,
     email: row.emailHint,
+    userId: row.cfUserId,
   };
 }

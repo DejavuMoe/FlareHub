@@ -184,6 +184,7 @@ export const credentialRoutes = new Hono<AppEnv>()
       encryptedSecret: encryptCredentialSecret(id, secret),
       accountIdHint: accountId,
       emailHint,
+      cfUserId: verification?.userId ?? null,
       expiresAt: parseExpiry(body.expiresAt, verification?.expiresOn),
       status: verification ? 'active' : 'unverified',
       lastVerifiedAt: verification ? now : null,
@@ -254,6 +255,8 @@ export const credentialRoutes = new Hono<AppEnv>()
         encryptedSecret: encryptCredentialSecret(row.id, body.secret),
         authType: verification.authType,
         accountIdHint: verification.accountId ?? row.accountIdHint,
+        // A new secret may belong to someone else: never keep the previous owner.
+        cfUserId: verification.userId ?? null,
         status: 'active',
         lastVerifiedAt: now,
         lastError: null,
@@ -294,6 +297,7 @@ export const credentialRoutes = new Hono<AppEnv>()
       .set({
         authType: verification.authType,
         accountIdHint: verification.accountId,
+        cfUserId: verification.userId ?? row.cfUserId,
         status: statusFromVerification(verification),
         lastVerifiedAt: now,
         lastError: verification.valid ? null : (verification.error ?? 'Verification failed'),
