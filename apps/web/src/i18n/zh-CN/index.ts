@@ -1,0 +1,19 @@
+/** Every Simplified Chinese string, loaded as its own chunk. Each group has the same keys as its English one. */
+import { zhCNBlueprints } from './blueprints';
+import { zhCNCerts } from './certs';
+import { zhCNCommon } from './common';
+import { zhCNCompute } from './compute';
+import { zhCNDns } from './dns';
+import { zhCNNetwork } from './network';
+import { zhCNRules } from './rules';
+import { zhCNStorage } from './storage';
+import { zhCNUx } from './ux';
+import { zhCNV1 } from './v1';
+import { zhCNV2 } from './v2';
+import { zhCNV3 } from './v3';
+import { zhCNV4 } from './v4';
+
+export default {
+  ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
+  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNStorage, ...zhCNUx,
+};

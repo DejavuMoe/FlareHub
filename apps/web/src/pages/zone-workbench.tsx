@@ -4,7 +4,7 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { ArrowSquareOutIcon, CopyIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, type ComponentType, type LazyExoticComponent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader, SkeletonBlock } from '../components/layout';
 import { ErrorNotice, StatusBadge } from '../components/ui';
@@ -15,19 +15,12 @@ import { trackRecentZone, useCommands } from '../lib/commands';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 import { WORKBENCH_TABS, WORKBENCH_TAB_ICONS, zoneTransitionName, type WorkbenchTab } from '../lib/navigation';
+import { preloadTab, tabLoaders } from './workbench/tabs';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
-const panels: Record<WorkbenchTab, React.LazyExoticComponent<(props: { zoneId: string }) => React.ReactNode>> = {
-  dns: lazy(() => import('./workbench/dns-tab').then((m) => ({ default: m.DnsTab }))),
-  ssl: lazy(() => import('./workbench/ssl-cache-tab').then((m) => ({ default: m.SslCacheTab }))),
-  settings: lazy(() => import('./workbench/settings-tab').then((m) => ({ default: m.SettingsTab }))),
-  rulesets: lazy(() => import('./workbench/rulesets-tab').then((m) => ({ default: m.RulesetsTab }))),
-  tweaks: lazy(() => import('./workbench/tweaks-tab').then((m) => ({ default: m.TweaksTab }))),
-  analytics: lazy(() => import('./workbench/analytics-tab').then((m) => ({ default: m.AnalyticsTab }))),
-  snapshots: lazy(() => import('./workbench/snapshots-tab').then((m) => ({ default: m.SnapshotsTab }))),
-  terraform: lazy(() => import('./workbench/terraform-tab').then((m) => ({ default: m.TerraformTab }))),
-};
+const panels = Object.fromEntries(WORKBENCH_TABS.map((tab) => [tab, lazy(tabLoaders[tab])])) as
+  Record<WorkbenchTab, LazyExoticComponent<ComponentType<{ zoneId: string }>>>;
 
 export function ZoneWorkbenchPage() {
   const { t } = useTranslation();
@@ -90,7 +83,9 @@ export function ZoneWorkbenchPage() {
         const next = WORKBENCH_TABS.find((item) => item === value);
         if (next) void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: next }, replace: true });
       }}
-      tabs={WORKBENCH_TABS.map((value) => ({ value, label: t('tab_' + value) }))}
+      tabs={WORKBENCH_TABS.map((value) => ({
+        value, label: <span onPointerEnter={() => preloadTab(value)}>{t('tab_' + value)}</span>,
+      }))}
     />
     <div role="tabpanel" aria-label={t('tab_' + tab)} className="grid min-h-[60dvh] content-start gap-4">
       <Suspense fallback={<SkeletonBlock className="h-96" />}>

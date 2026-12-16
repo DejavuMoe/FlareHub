@@ -1,0 +1,19 @@
+/** Every English string, loaded as its own chunk. Later groups override earlier ones, as before the split. */
+import { enBlueprints } from './blueprints';
+import { enCerts } from './certs';
+import { enCommon } from './common';
+import { enCompute } from './compute';
+import { enDns } from './dns';
+import { enNetwork } from './network';
+import { enRules } from './rules';
+import { enStorage } from './storage';
+import { enUx } from './ux';
+import { enV1 } from './v1';
+import { enV2 } from './v2';
+import { enV3 } from './v3';
+import { enV4 } from './v4';
+
+export default {
+  ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
+  ...enBlueprints, ...enCerts, ...enDns, ...enCompute, ...enNetwork, ...enRules, ...enStorage, ...enUx,
+};

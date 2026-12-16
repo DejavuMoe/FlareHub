@@ -10,6 +10,7 @@ import { DEV_TABS, parseResourceSearch, parseWorkbenchTab, type ResourceSearch, 
 import type { Capability } from '@flarehub/shared';
 import { Suspense, lazy, type ReactNode } from 'react';
 import { safeReturnPath, setStorageUser } from './lib/user-storage';
+import { preloadTab } from './pages/workbench/tabs';
 
 function NotFound() {
   const { t } = useTranslation();
@@ -107,6 +108,9 @@ const zoneWorkbench = createRoute({
     sort: formatSort(parseSort(search.sort)),
     tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item), q: str(search.q), add: str(search.add), status: str(search.status),
   }),
+  // Fetch the tab's code alongside the page's instead of after it renders (also on hover, see defaultPreload).
+  loaderDeps: ({ search }) => ({ tab: search.tab ?? 'dns' }),
+  loader: ({ deps }) => preloadTab(deps.tab),
   component: lazyRouteComponent(() => import('./pages/zone-workbench'), 'ZoneWorkbenchPage'),
 });
 const reverseSearch = createRoute({
@@ -255,6 +259,8 @@ export const router = createRouter({
   // Show the pending UI only for slow transitions, and keep it long enough not to flash.
   defaultPendingMs: 400,
   defaultPendingMinMs: 300,
+  // Hovering or focusing a link loads the code of the page behind it, so the click opens it without a wait.
+  defaultPreload: 'intent',
   // Coming back to a list lands where the user left it.
   scrollRestoration: true,
   /*
