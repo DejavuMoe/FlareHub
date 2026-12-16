@@ -554,44 +554,132 @@ function listsOf(account: DemoAccount): RuleList[] {
 }
 
 // ---------------------------------------------------------------------------------------
+// Edge certificate packs: the Universal one follows the Universal SSL switch, the rest are ordered
+// ---------------------------------------------------------------------------------------
+
+type CertificatePack = Record<string, any>;
+const orderedPacks = new Map<string, CertificatePack[]>();
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const ISSUERS: Record<string, string> = { google: 'Demo Trust Services WE1', lets_encrypt: 'Demo Issuing CA E5', ssl_com: 'Demo SSL RSA CA' };
+
+function activatePack(pack: CertificatePack): void {
+  const certificate = {
+    id: hex(`cert:${pack.id}`),
+    hosts: pack.hosts,
+    issuer: ISSUERS[pack.certificate_authority] ?? 'Demo Issuing CA',
+    signature: 'ECDSAWithSHA256',
+    status: 'active',
+    bundle_method: 'ubiquitous',
+    uploaded_on: nowIso(),
+    modified_on: nowIso(),
+    expires_on: inDays(pack.validity_days),
+    priority: null,
+  };
+  pack.status = 'active';
+  pack.primary_certificate = certificate.id;
+  pack.certificates = [certificate];
+  delete pack.validation_records;
+  delete pack.validation_errors;
+}
+
+function advancedPack(zone: DemoZone, id: string, hosts: string[], authority: string, method: string, validityDays: number, status: string, ageDays: number): CertificatePack {
+  const pack: CertificatePack = {
+    id, type: 'advanced', hosts, status, validation_method: method, validity_days: validityDays, certificate_authority: authority,
+    cloudflare_branding: false, certificates: [], created_on: daysAgo(ageDays),
+  };
+  if (status === 'active') {
+    activatePack(pack);
+    pack.certificates[0].uploaded_on = daysAgo(ageDays);
+    pack.certificates[0].expires_on = inDays(validityDays - ageDays);
+  } else {
+    pack.validation_records = hosts.map((host) => method === 'http'
+      ? { http_url: `http://${host.replace(/^\*\./, '')}/.well-known/pki-validation/${hex(`http:${id}:${host}`).slice(0, 16)}.txt`, http_body: hex(`body:${id}:${host}`) }
+      : method === 'email'
+        ? { emails: [`admin@${zone.name}`, `hostmaster@${zone.name}`] }
+        : { txt_name: `_acme-challenge.${host.replace(/^\*\./, '')}`, txt_value: hex(`txt:${id}:${host}`) });
+  }
+  return pack;
+}
+
+function orderedPacksOf(zone: DemoZone): CertificatePack[] {
+  let packs = orderedPacks.get(zone.id);
+  if (!packs) {
+    packs = [];
+    if (zone.name === 'northwind-shop.example') {
+      packs.push(advancedPack(zone, hex(`adv-pack:${zone.id}:1`), [zone.name, `*.${zone.name}`, `*.checkout.${zone.name}`], 'google', 'txt', 90, 'active', 61));
+      packs.push(advancedPack(zone, hex(`adv-pack:${zone.id}:2`), [zone.name, `*.staging.${zone.name}`], 'lets_encrypt', 'txt', 90, 'pending_validation', 2));
+    } else if (zone.name === 'northwind.example') {
+      // About to run out: the list has to make this one stand out.
+      packs.push(advancedPack(zone, hex(`adv-pack:${zone.id}:1`), [zone.name, `*.api.${zone.name}`], 'ssl_com', 'http', 90, 'active', 83));
+    }
+    orderedPacks.set(zone.id, packs);
+  }
+  return packs;
+}
+
+function certificatePacks(zone: DemoZone): CertificatePack[] {
+  const status = zone.status === 'active' ? 'active' : 'pending_validation';
+  const universal: CertificatePack[] = extrasOf(zone).universalSsl.enabled
+    ? [{
+        id: hex(`cert-pack:${zone.id}`),
+        type: 'universal',
+        hosts: [zone.name, `*.${zone.name}`],
+        status,
+        validation_method: 'txt',
+        validity_days: 90,
+        certificate_authority: 'lets_encrypt',
+        primary_certificate: hex(`cert:${zone.id}`),
+        certificates: [{
+          id: hex(`cert:${zone.id}`),
+          hosts: [zone.name, `*.${zone.name}`],
+          issuer: 'Demo Issuing CA E5',
+          signature: 'ECDSAWithSHA384',
+          status,
+          bundle_method: 'ubiquitous',
+          zone_id: zone.id,
+          uploaded_on: daysAgo(34),
+          modified_on: daysAgo(34),
+          expires_on: inDays(56),
+          priority: null,
+        }],
+        created_on: daysAgo(34),
+      }]
+    : [];
+  return clone([...universal, ...orderedPacksOf(zone)]);
+}
+
+// ---------------------------------------------------------------------------------------
 // Read-only extras for the OpenAPI explorer / MCP raw calls
 // ---------------------------------------------------------------------------------------
 
 function registerExplorerRoutes(): void {
-  route('GET', '/zones/:zoneId/ssl/certificate_packs', (req) => {
+  route('GET', '/zones/:zoneId/ssl/certificate_packs', (req) => page(certificatePacks(req.zone), req.query));
+  route('GET', '/zones/:zoneId/ssl/certificate_packs/:packId', (req) =>
+    certificatePacks(req.zone).find((pack) => pack.id === req.params.packId) ?? fail(404, 1401, 'Certificate pack not found'));
+  route('POST', '/zones/:zoneId/ssl/certificate_packs/order', (req) => {
     const zone = req.zone;
-    const universal = extrasOf(zone).universalSsl.enabled;
-    const packs = universal
-      ? [
-          {
-            id: hex(`cert-pack:${zone.id}`),
-            type: 'universal',
-            hosts: [zone.name, `*.${zone.name}`],
-            status: zone.status === 'active' ? 'active' : 'pending_validation',
-            validation_method: 'txt',
-            validity_days: 90,
-            certificate_authority: 'lets_encrypt',
-            primary_certificate: hex(`cert:${zone.id}`),
-            certificates: [
-              {
-                id: hex(`cert:${zone.id}`),
-                hosts: [zone.name, `*.${zone.name}`],
-                issuer: 'Demo Issuing CA E5',
-                signature: 'ECDSAWithSHA384',
-                status: zone.status === 'active' ? 'active' : 'pending_validation',
-                bundle_method: 'ubiquitous',
-                zone_id: zone.id,
-                uploaded_on: daysAgo(34),
-                modified_on: daysAgo(34),
-                expires_on: new Date(Date.now() + 56 * 86_400_000).toISOString(),
-                priority: null,
-              },
-            ],
-            created_on: daysAgo(34),
-          },
-        ]
-      : [];
-    return page(packs, req.query);
+    // Advanced certificates are a paid add-on; the demo treats it as bought on every paid zone.
+    if (zone.plan === 'free') fail(403, 1450, 'Advanced Certificate Manager is not active for this zone; subscribe to order advanced certificates');
+    const hosts: string[] = Array.isArray(req.body?.hosts) ? req.body.hosts : [];
+    if (!hosts.includes(zone.name)) fail(400, 1420, `The certificate must include the zone apex ${zone.name}`);
+    const pack = advancedPack(zone, newId('certificate-pack'), hosts, String(req.body?.certificate_authority ?? 'google'),
+      String(req.body?.validation_method ?? 'txt'), Number(req.body?.validity_days ?? 90), 'pending_validation', 0);
+    orderedPacksOf(zone).push(pack);
+    return clone(pack);
+  });
+  route('PATCH', '/zones/:zoneId/ssl/certificate_packs/:packId', (req) => {
+    const pack = orderedPacksOf(req.zone).find((item) => item.id === req.params.packId)
+      ?? fail(404, 1401, 'Certificate pack not found');
+    // Restarting validation is what gets a stuck order through in the demo.
+    if (pack.status !== 'active') activatePack(pack);
+    return clone(pack);
+  });
+  route('DELETE', '/zones/:zoneId/ssl/certificate_packs/:packId', (req) => {
+    const packs = orderedPacksOf(req.zone);
+    const index = packs.findIndex((item) => item.id === req.params.packId);
+    if (index < 0) fail(404, 1401, 'Certificate pack not found');
+    packs.splice(index, 1);
+    return { id: req.params.packId };
   });
   route('GET', '/zones/:zoneId/ssl/verification', (req) => [
     { hostname: req.zone.name, certificate_status: req.zone.status === 'active' ? 'active' : 'pending_validation', validation_method: 'txt', signature: 'ECDSAWithSHA256', brand_check: false },
@@ -658,5 +746,6 @@ export function registerZoneRoutes(): void {
   onZoneDeleted((zone) => {
     settingsStore.delete(zone.id);
     extrasStore.delete(zone.id);
+    orderedPacks.delete(zone.id);
   });
 }

@@ -8,6 +8,7 @@ import { CloudflareApiError } from '../cloudflare/client';
 import { db, sqlite } from '../db';
 import { cfAccounts, cfZones } from '../db/schema';
 import { buildFtsQuery } from '../routes/assets';
+import { serializePack, type CfCertificatePack } from '../routes/certificates';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -118,6 +119,18 @@ export function createMcpServer(identity: McpIdentity) {
       }));
       return { plan: { id: zone.planId, name: zone.planName }, settings };
     }));
+  server.registerTool('list_edge_certificates', {
+    description: 'List the edge certificate packs of a zone (Universal, advanced, custom): hostnames, status, authority, expiry and pending validation records',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'list_edge_certificates', method: 'GET',
+      path: `/zones/${zone_id}/ssl/certificate_packs`, query: { status: 'all', per_page: 50 },
+    }));
+    return { zone: zone.name, packs: z.array(z.looseObject({ id: z.string(), type: z.string(), status: z.string() })).parse(result)
+      .map((pack) => serializePack(pack as CfCertificatePack)) };
+  }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },
     ({ zone_id, record_id, record, reason: why }) => reply(async () => {

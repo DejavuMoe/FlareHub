@@ -12,6 +12,7 @@ import { auditRoutes } from './routes/audit';
 import { snapshotRoutes, zoneSnapshotRoutes } from './routes/snapshots';
 import { dnsRoutes, zoneDnsRoutes } from './routes/dns';
 import { analyticsRoutes, cacheRoutes, sslRoutes } from './routes/zone-ops';
+import { certificateRoutes } from './routes/certificates';
 import { rulesetRoutes } from './routes/rulesets';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
@@ -110,6 +111,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     // M3 site workbench (zone scoped)
     .route('/api/zones/:zoneId/dns', zoneDnsRoutes)
     .route('/api/zones/:zoneId/ssl', sslRoutes)
+    .route('/api/zones/:zoneId/certificates', certificateRoutes)
     .route('/api/zones/:zoneId/cache', cacheRoutes)
     .route('/api/zones/:zoneId/rulesets', rulesetRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)

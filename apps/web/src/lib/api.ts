@@ -554,6 +554,52 @@ export const sslApi = {
     api<{ results: FieldResult[] }>(zonePath(zoneId, '/ssl'), { method: 'PATCH', body: patch }),
 };
 
+// Edge certificates — /api/zones/:zoneId/certificates
+export type CertificateAuthority = 'google' | 'lets_encrypt' | 'ssl_com';
+export type CertificateValidationMethod = 'txt' | 'http' | 'email';
+export interface CertificateValidationRecord {
+  txtName: string | null;
+  txtValue: string | null;
+  httpUrl: string | null;
+  httpBody: string | null;
+  emails: string[];
+}
+export interface CertificatePack {
+  id: string;
+  /** `universal`, `advanced`, or one of Cloudflare's legacy and custom pack types. */
+  type: string;
+  hosts: string[];
+  status: string;
+  certificateAuthority: string | null;
+  validationMethod: string | null;
+  validityDays: number | null;
+  issuer: string | null;
+  signature: string | null;
+  expiresOn: string | null;
+  createdOn: string | null;
+  validationRecords: CertificateValidationRecord[];
+  validationErrors: string[];
+  deletable: boolean;
+}
+export interface CertificateOrder {
+  hosts: string[];
+  certificateAuthority: CertificateAuthority;
+  validationMethod: CertificateValidationMethod;
+  validityDays: 14 | 30 | 90 | 365;
+}
+
+export const certificatesApi = {
+  list: (zoneId: string, signal?: AbortSignal) =>
+    api<{ zone: { name: string; plan: PlanId }; packs: CertificatePack[] }>(zonePath(zoneId, '/certificates'), { signal }),
+  order: (zoneId: string, order: CertificateOrder) =>
+    api<{ pack: CertificatePack }>(zonePath(zoneId, '/certificates/packs'), { method: 'POST', body: order }),
+  revalidate: (zoneId: string, packId: string) =>
+    api<{ pack: CertificatePack }>(zonePath(zoneId, `/certificates/packs/${encodeURIComponent(packId)}/revalidate`), { method: 'POST', body: {} }),
+  /** The caller has already asked the user; the server refuses a delete that does not say so. */
+  remove: (zoneId: string, packId: string) =>
+    api<{ ok: true }>(zonePath(zoneId, `/certificates/packs/${encodeURIComponent(packId)}`) + '?confirm=true', { method: 'DELETE' }),
+};
+
 export interface ZoneSettingState {
   id: string;
   value: unknown;

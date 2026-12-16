@@ -13,6 +13,7 @@ import {
   type CacheSettingsPatch, type FieldResult, type Hsts, type OnOff, type PurgeInput, type SslMode, type SslPatch, type TlsVersion,
 } from '../../lib/api';
 import { usePrincipal } from '../auth';
+import { CertificatesPanel } from './certificates-panel';
 
 const SSL_MODES: SslMode[] = ['off', 'flexible', 'full', 'strict'];
 const TLS_VERSIONS: TlsVersion[] = ['1.0', '1.1', '1.2', '1.3'];
@@ -54,6 +55,8 @@ function SslPanel({ zoneId }: { zoneId: string }) {
     },
     onSettled: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: sslKey(zoneId) }),
+      // Universal SSL on or off adds or removes the Universal certificate pack.
+      queryClient.invalidateQueries({ queryKey: ['zone', zoneId, 'certificates'] }),
       queryClient.invalidateQueries({ queryKey: ['zone', zoneId, 'snapshots'] }),
     ]),
   });
@@ -327,11 +330,14 @@ function DnssecPanel({ zoneId }: { zoneId: string }) {
 }
 
 export function SslCacheTab({ zoneId }: { zoneId: string }) {
-  return <div className="grid items-start gap-4 xl:grid-cols-2">
-    <div className="grid gap-4">
-      <SslPanel zoneId={zoneId} />
-      <DnssecPanel zoneId={zoneId} />
+  return <div className="grid gap-4">
+    <div className="grid items-start gap-4 xl:grid-cols-2">
+      <div className="grid gap-4">
+        <SslPanel zoneId={zoneId} />
+        <DnssecPanel zoneId={zoneId} />
+      </div>
+      <CachePanel zoneId={zoneId} />
     </div>
-    <CachePanel zoneId={zoneId} />
+    <CertificatesPanel zoneId={zoneId} />
   </div>;
 }
