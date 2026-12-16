@@ -12,6 +12,7 @@ import { approvalRequests, riskLevels } from '../db/mcp-tables';
 import { cfAccounts, cfCredentials, cfZones } from '../db/schema';
 import { dispatchApproval } from '../notifications/dispatcher';
 import { McpError, refreshMcpIdentity, type McpIdentity, type RiskLevel, type ScopeTarget } from './tokens';
+import { log } from '../lib/log';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type Operation = ScopeTarget & {
@@ -271,7 +272,7 @@ export async function decideApproval(
   if (decision === 'rejected') return serializeApproval(claimed);
   const execution = executeApproval(claimed, deciderUserId);
   if (background) {
-    void execution.catch(() => console.error('[flarehub] approval finalization failed', approvalId));
+    void execution.catch(() => log.error('approval finalization failed', approvalId));
     return serializeApproval(claimed);
   }
   return serializeApproval(await execution);

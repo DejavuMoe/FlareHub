@@ -11,6 +11,7 @@ import { inAppNotifications } from '../db/mcp-tables';
 import { cfCredentials, users } from '../db/schema';
 import { activeChannels, credentialEvent } from '../notifications/dispatcher';
 import { deliver } from '../notifications/outbox';
+import { log } from '../lib/log';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -126,7 +127,7 @@ export async function watchCredentials(now = Date.now()): Promise<CredentialWatc
       } catch (err) {
         // syncCredentialAssets already recorded the failure on the credential; a spent budget is simply retried next pass.
         if (!(err instanceof RateLimitExceededError) && !(err instanceof CloudflareApiError)) {
-          console.warn('[flarehub] scheduled sync failed for credential', row.id);
+          log.warn('scheduled sync failed for credential', row.id);
         }
       }
     }
@@ -142,7 +143,7 @@ export function startCredentialWatch(): () => void {
     if (running) return;
     running = true;
     watchCredentials()
-      .catch((err) => console.error('[flarehub] credential watch failed:', err))
+      .catch((err) => log.error('credential watch failed:', err))
       .finally(() => { running = false; });
   };
   const first = setTimeout(tick, 2 * 60_000);

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
-import { Hono } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { config } from './config';
 import { sqlite } from './db';
@@ -29,6 +29,7 @@ import { inlineScriptHashes, sameOriginWrites, securityHeaders, spaContentSecuri
 import type { AppEnv } from './lib/http';
 import { mountMcp } from './mcp/mount';
 import { mountDriftTerraformRoutes } from './routes/drift-terraform';
+import { currentRequestId, log, requestContext, requestIdFrom } from './lib/log';
 
 const startedAt = Date.now();
 
@@ -88,10 +89,44 @@ function shellPolicy(indexPath: string): string {
   return shellPolicyCache.policy;
 }
 
+/**
+ * Gives the request an id (a well-formed inbound `X-Request-Id` is kept, so a proxy's id lines up with ours),
+ * runs the rest inside that log context and returns the id on the response.
+ */
+export const requestTracing: MiddlewareHandler = async (c, next) => {
+  const requestId = requestIdFrom(c.req.header('x-request-id'));
+  const started = performance.now();
+  await requestContext.run({ requestId }, next);
+  c.header('X-Request-Id', requestId);
+  const { pathname } = new URL(c.req.url);
+  if (config.logRequests && (pathname.startsWith('/api/') || pathname.startsWith('/mcp')) && pathname !== '/api/health') {
+    requestContext.run({ requestId }, () =>
+      log.info(`${c.req.method} ${pathname} ${c.res.status} ${Math.round(performance.now() - started)}ms`));
+  }
+};
+
+/** Turns whatever a handler threw into the response the client gets. */
+export function handleAppError(err: Error, c: Context): Response {
+  if (err instanceof HTTPException) return err.getResponse();
+  if (err instanceof ApiError) return c.json({ error: err.message, ...err.details }, err.status);
+  if (err instanceof RateLimitExceededError) {
+    return c.json({ error: err.message, retryAfterMs: err.retryAfterMs }, 429);
+  }
+  if (err instanceof CloudflareApiError) {
+    // Upstream messages are already sanitized by the Cloudflare client.
+    return c.json({ error: `Cloudflare API error: ${err.message}`, cfStatus: err.status, cfErrors: err.errors }, 502);
+  }
+  log.error('Unhandled error:', err);
+  // The id is what someone reporting the failure can quote, and what finds this line in the log.
+  return c.json({ error: 'Internal server error', requestId: currentRequestId() }, 500);
+}
+
 export function createApp(opts: { webDistDir?: string } = {}) {
   const webDistDir = resolve(opts.webDistDir ?? config.webDistDir);
 
   const app = new Hono<AppEnv>()
+    // First, so everything after it, including the error handler, runs inside the request's log context.
+    .use(requestTracing)
     .use(securityHeaders)
     .use('/api/*', sameOriginWrites)
     .get('/api/health', (c) => {
@@ -148,19 +183,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     return c.text('Flarehub web UI is not built. Run `pnpm build` or use the Vite dev server.', 404);
   });
 
-  app.onError((err, c) => {
-    if (err instanceof HTTPException) return err.getResponse();
-    if (err instanceof ApiError) return c.json({ error: err.message, ...err.details }, err.status);
-    if (err instanceof RateLimitExceededError) {
-      return c.json({ error: err.message, retryAfterMs: err.retryAfterMs }, 429);
-    }
-    if (err instanceof CloudflareApiError) {
-      // Upstream messages are already sanitized by the Cloudflare client.
-      return c.json({ error: `Cloudflare API error: ${err.message}`, cfStatus: err.status, cfErrors: err.errors }, 502);
-    }
-    console.error('[flarehub] Unhandled error:', err);
-    return c.json({ error: 'Internal server error' }, 500);
-  });
+  app.onError(handleAppError);
 
   return app;
 }

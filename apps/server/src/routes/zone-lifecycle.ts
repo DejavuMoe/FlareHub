@@ -9,6 +9,7 @@ import { ApiError } from '../lib/errors';
 import { jsonBody, type AppEnv } from '../lib/http';
 import { accountFromRequest, seg } from '../services/dev-platform';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
+import { log } from '../lib/log';
 
 /**
  * Zone lifecycle, like the dashboard's "Add a domain" flow and the zone Overview page:
@@ -59,7 +60,7 @@ async function resync(credentialId: string | null): Promise<void> {
   try {
     await syncCredentialAssets(credentialId);
   } catch (err) {
-    console.warn('[flarehub] asset sync after zone change failed:', err instanceof Error ? err.message : err);
+    log.warn('asset sync after zone change failed:', err instanceof Error ? err.message : err);
   }
 }
 

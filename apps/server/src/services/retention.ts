@@ -1,5 +1,6 @@
 import { config, type RetentionPolicy } from '../config';
 import { sqlite } from '../db';
+import { log } from '../lib/log';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -64,9 +65,9 @@ export function startRetention(): () => void {
     try {
       const report = runRetention();
       const total = Object.values(report).reduce((sum, count) => sum + count, 0);
-      if (total) console.log('[flarehub] retention removed', JSON.stringify(report));
+      if (total) log.info('retention removed', JSON.stringify(report));
     } catch (err) {
-      console.error('[flarehub] retention failed:', err);
+      log.error('retention failed:', err);
     }
   };
   // Not at the very start: let the server come up and serve before doing bulk deletes.

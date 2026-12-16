@@ -161,6 +161,15 @@ docker compose up -d
 
 有合规留存要求时，请在升级前把 `FLAREHUB_RETENTION_AUDIT_DAYS` 设为所需天数或 `0`。清理不可撤销，被删除的记录只能从备份恢复。
 
+## 日志与请求 ID
+
+日志写到标准输出和标准错误，`docker compose logs flarehub` 即可查看。
+
+- `FLAREHUB_LOG_FORMAT=json`：每行输出一个 JSON 对象（`ts`、`level`、`msg`、`detail`、`requestId`，未预期的错误另带 `stack`），便于 Loki、Vector 等采集；默认 `text` 保持 `[flarehub] …` 的可读格式。
+- `FLAREHUB_LOG_REQUESTS=true`：为每个 `/api` 与 `/mcp` 请求写一行（方法、路径、状态码、耗时），健康检查除外。反向代理已有访问日志时不必开启。
+
+每个响应都带 `X-Request-Id`。上游代理传入的 `X-Request-Id` 若为 8–64 位的字母、数字、`.`、`_`、`-` 则沿用，方便与代理日志对应；否则由 FlareHub 生成。处理该请求期间写出的日志都带同一个 ID。界面遇到服务器内部错误时会显示这个 ID，拿它到日志里搜索即可定位。
+
 ## 轮换主密钥
 
 先按上节停机并完成备份。保持应用停止，用同一个 Compose 服务的镜像、环境和挂载运行 CLI：

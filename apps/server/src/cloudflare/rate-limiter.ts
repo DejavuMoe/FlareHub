@@ -1,3 +1,4 @@
+import { log } from '../lib/log';
 /**
  * In-memory sliding-window rate limiter keyed by Cloudflare identity.
  *
@@ -178,8 +179,7 @@ export class SlidingWindowRateLimiter {
 /** Process-wide limiter shared by every Cloudflare call. */
 export const cfRateLimiter = new SlidingWindowRateLimiter({
   onWarning: (key, s) => {
-    console.warn(
-      `[flarehub] Cloudflare API usage for ${key} reached ${s.used}/${s.limit} in ${s.windowSeconds}s (>= ${Math.round(CF_RATE_WARNING_RATIO * 100)}%)`
+    log.warn(`Cloudflare API usage for ${key} reached ${s.used}/${s.limit} in ${s.windowSeconds}s (>= ${Math.round(CF_RATE_WARNING_RATIO * 100)}%)`
     );
   },
 });

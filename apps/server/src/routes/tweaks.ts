@@ -28,6 +28,7 @@ import {
 } from '../services/power-tweaks';
 import { actorFrom, resolveZoneFor, zoneFromRequest, type ZoneContext } from '../services/zone-context';
 import { capabilityForResource, readResources, refId } from '../services/zone-resources';
+import { log } from '../lib/log';
 
 // ---------------------------------------------------------------------------------------
 // `/api/zones/:zoneId/tweaks`
@@ -342,7 +343,7 @@ export const blueprintRoutes = new Hono<AppEnv>()
       await run;
       return c.json(serializeJob(jobId), 200);
     }
-    run.catch((err) => console.error(`[flarehub] bulk job ${jobId} crashed:`, err));
+    run.catch((err) => log.error(`bulk job ${jobId} crashed:`, err));
     return c.json({ jobId, status: 'queued' }, 202);
   });
 
