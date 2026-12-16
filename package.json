@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "pnpm --parallel --filter @flarehub/server --filter @flarehub/web dev",
     "dev:server": "pnpm --filter @flarehub/server dev",

@@ -11,7 +11,7 @@
 | **环境与包管理** | `mise` + `pnpm` Workspace | 统一本地与 CI 工具链版本；Monorepo 依赖去重高效 |
 | **服务端运行时** | **Bun**（`bun >= 1.3`） | 原生执行 TypeScript、内置极速 `bun:sqlite`（免 `node-gyp`）、内置 Argon2id（`Bun.password`）、原生 Web Standard `Request/Response` |
 | **服务端 Web 框架** | **Hono** | 极致轻量、原生适配 Bun 与 Web Standard、提供 Hono RPC 端到端类型推导、单端口托管 `/api/*` + `/mcp` + 前端静态资源 |
-| **数据访问层** | **Drizzle ORM (`drizzle-orm/bun-sqlite`)** + `drizzle-kit` | 强类型、零运行时黑盒、原生支持 `WAL` 模式与自定义 SQL 迁移创建 `FTS5` 虚拟表 |
+| **数据访问层** | **Drizzle ORM (`drizzle-orm/bun-sqlite`)** + 版本化迁移（`db/migrate.ts`） | 强类型、零运行时黑盒、原生支持 `WAL` 模式与自定义 SQL 迁移创建 `FTS5` 虚拟表 |
 | **MCP 协议栈** | `@modelcontextprotocol/sdk` (`WebStandardStreamableHTTPServerTransport`) | 官方标准 Streamable HTTP 传输，与 Hono/Bun 无缝对接 |
 | **前端框架** | **Vite + React 19 + TanStack Router + TanStack Query** | 静态 SPA 零 SSR 负载；TanStack Query 的 SWR 语义与后端本地缓存架构一致；TanStack Router 提供类型安全路由 |
 | **UI 与样式** | **`@cloudflare/kumo` + Tailwind CSS v4 (`@tailwindcss/vite`) + `@phosphor-icons/react`** | Cloudflare 官方组件库（基于 Base UI），自带亮/暗语义 Token 与 ECharts 图表支持 |

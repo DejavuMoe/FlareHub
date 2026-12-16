@@ -231,7 +231,7 @@ export const IngressRuleSchema = z
     hostname: z.string().trim().max(253).optional(),
     path: z.string().max(1024).optional(),
     service: z.string().trim().min(1).max(2048),
-    originRequest: z.record(z.unknown()).optional(),
+    originRequest: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
 
@@ -239,7 +239,7 @@ export const TunnelConfigInputSchema = z.object({
   config: z
     .object({
       ingress: z.array(IngressRuleSchema).min(1).max(1000),
-      originRequest: z.record(z.unknown()).optional(),
+      originRequest: z.record(z.string(), z.unknown()).optional(),
       'warp-routing': z.object({ enabled: z.boolean() }).passthrough().optional(),
     })
     .passthrough(),

@@ -78,7 +78,7 @@ export const zoneTweakRoutes = new Hono<AppEnv>()
 // ---------------------------------------------------------------------------------------
 
 const ZoneSettingPatchSchema = z.object({
-  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.unknown())]),
+  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.string(), z.unknown())]),
   /** Apply even when the catalogue says the zone's plan lacks the setting. */
   force: z.boolean().optional(),
 });
@@ -118,7 +118,7 @@ export const zoneSettingRoutes = new Hono<AppEnv>()
 
 const ItemSchema = z.object({
   target: z.string().trim().min(1).max(100),
-  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.unknown())]),
+  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.string(), z.unknown())]),
 });
 const CreateBlueprintSchema = z.object({
   name: z.string().trim().min(2).max(100),

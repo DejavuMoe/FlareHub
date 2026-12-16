@@ -155,7 +155,7 @@ const PurgeSchema = z
   .object({
     purge_everything: z.literal(true).optional(),
     files: z
-      .array(z.union([z.string().url(), z.object({ url: z.string().url(), headers: z.record(z.string()).optional() })]))
+      .array(z.union([z.string().url(), z.object({ url: z.string().url(), headers: z.record(z.string(), z.string()).optional() })]))
       .min(1)
       .max(500)
       .optional(),

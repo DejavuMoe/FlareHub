@@ -16,9 +16,9 @@ export const TemplateRuleSchema = z.object({
   description: z.string().max(500).default(''),
   expression: z.string().trim().min(1).max(MAX_EXPRESSION_LENGTH),
   action: z.string().trim().min(1).max(64).regex(/^[a-z_]+$/, 'Action must be a Rulesets Engine action name'),
-  action_parameters: z.record(z.unknown()).optional(),
+  action_parameters: z.record(z.string(), z.unknown()).optional(),
   enabled: z.boolean().default(true),
-  ratelimit: z.record(z.unknown()).optional(),
+  ratelimit: z.record(z.string(), z.unknown()).optional(),
   logging: z.object({ enabled: z.boolean() }).optional(),
 });
 

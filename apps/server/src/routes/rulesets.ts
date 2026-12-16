@@ -29,7 +29,7 @@ import { readResource, type RulesetState } from '../services/zone-resources';
 const RulesetsQuery = z.object({ phase: z.string().trim().optional() });
 const RulesetPutSchema = z.object({
   description: z.string().max(500).optional(),
-  rules: z.array(z.record(z.unknown())).max(1000),
+  rules: z.array(z.record(z.string(), z.unknown())).max(1000),
 });
 
 const RuleId = z.string().regex(/^[0-9a-f]{32}$/i, 'Rule ids are 32 hexadecimal characters');
@@ -44,11 +44,11 @@ const RuleFields = {
   description: z.string().max(500),
   expression: z.string().trim().min(1).max(MAX_EXPRESSION_LENGTH),
   action: z.string().trim().min(1).max(64).regex(/^[a-z_]+$/, 'Action must be a Rulesets Engine action name'),
-  action_parameters: z.record(z.unknown()),
+  action_parameters: z.record(z.string(), z.unknown()),
   enabled: z.boolean(),
-  ratelimit: z.record(z.unknown()),
+  ratelimit: z.record(z.string(), z.unknown()),
   logging: z.object({ enabled: z.boolean() }).strict(),
-  exposed_credential_check: z.record(z.unknown()),
+  exposed_credential_check: z.record(z.string(), z.unknown()),
   ref: z.string().trim().min(1).max(64),
 };
 

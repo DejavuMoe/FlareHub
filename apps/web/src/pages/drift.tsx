@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -28,7 +29,7 @@ import { usePrincipal } from './auth';
 const monitorsKey = ['drift', 'monitors'] as const;
 const runsKey = (id: string) => ['drift', 'monitors', id, 'runs'] as const;
 
-function intervalLabel(minutes: number, t: (key: string, options?: Record<string, unknown>) => string) {
+function intervalLabel(minutes: number, t: TFunction) {
   if (minutes % 1440 === 0) return t('everyDays', { count: minutes / 1440 });
   if (minutes % 60 === 0) return t('everyHours', { count: minutes / 60 });
   return t('everyMinutes', { count: minutes });
