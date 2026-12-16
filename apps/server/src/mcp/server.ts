@@ -15,6 +15,7 @@ import {
   serializeClientAuthCertificate, serializeHostnameAssociation, type CfClientAuthCertificate, type CfHostnameAssociation,
 } from '../routes/origin-pulls';
 import { serializeClientCertificate, type CfClientCertificate } from '../routes/client-certificates';
+import { serializeDnsSettings, type CfDnsSettings } from '../routes/dns-settings';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -197,6 +198,33 @@ export function createMcpServer(identity: McpIdentity) {
       zone: zone.name,
       hostnames,
       certificates: list.map(serializeClientCertificate).map(({ pem: _pem, ...cert }) => cert),
+    };
+  }));
+  server.registerTool('get_dns_settings', {
+    description: 'Read a zone\'s DNS settings (CNAME flattening, multi-provider DNS, nameserver type and TTL, SOA record) and its DNSSEC status',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result: settings } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'get_dns_settings', method: 'GET', path: `/zones/${zone_id}/dns_settings`,
+    }));
+    const { result: dnssec } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'get_dns_settings', method: 'GET', path: `/zones/${zone_id}/dnssec`,
+    }));
+    const signing = z.looseObject({
+      status: z.string().nullish(), ds: z.string().nullish(),
+      dnssec_multi_signer: z.boolean().nullish(), dnssec_presigned: z.boolean().nullish(), dnssec_use_nsec3: z.boolean().nullish(),
+    }).nullish().parse(dnssec);
+    return {
+      zone: zone.name,
+      settings: serializeDnsSettings(z.looseObject({}).parse(settings) as CfDnsSettings),
+      dnssec: {
+        status: signing?.status ?? 'disabled',
+        ds: signing?.ds ?? null,
+        multiSigner: signing?.dnssec_multi_signer ?? false,
+        presigned: signing?.dnssec_presigned ?? false,
+        nsec3: signing?.dnssec_use_nsec3 ?? false,
+      },
     };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',

@@ -55,6 +55,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(Array.isArray(certificates?.packs), `${zone.name}: edge certificates`, JSON.stringify(certificates).slice(0, 160));
     await read('cache/settings');
     await read('dnssec');
+    const dnsSettings = await read('dns-settings');
+    ctx.check(typeof dnsSettings?.settings?.flattenAllCnames === 'boolean' && Array.isArray(dnsSettings?.nameServers), `${zone.name}: DNS settings`, JSON.stringify(dnsSettings).slice(0, 160));
     await read('firewall/access-rules');
     const rulesets = await read('rulesets');
     const tweaks = await read('tweaks');
@@ -223,6 +225,31 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     await ctx.send('PUT', `${base}/hostnames`, { hostnames }, { expect: 409 });
     await ctx.send('PUT', `${base}/hostnames?confirm=true`, { hostnames });
     ctx.check((await ctx.get(base)).hostnames?.length === hostnames.length, 'the hostnames are back as they were');
+  });
+
+  // ---- DNS settings: plan limits, SOA, nameservers -------------------------------------------------------------
+  await ctx.section('zone:dns-settings', async () => {
+    const free = ctx.zone('northwind-labs.example');
+    const freeBase = `/api/zones/${free.cfZoneId}/dns-settings`;
+    // Cloudflare decides what a plan allows; its refusal comes back as an upstream error.
+    await ctx.send('PATCH', freeBase, { flattenAllCnames: true }, { expect: 502 });
+    await ctx.send('PATCH', freeBase, { nsTtl: 3600 }, { expect: 502 });
+    const multi = await ctx.send('PATCH', freeBase, { multiProvider: true });
+    ctx.check(multi?.settings?.multiProvider === true, 'multi-provider DNS can be turned on on any plan');
+    await ctx.send('PATCH', freeBase, { multiProvider: false });
+
+    const zone = ctx.zone('northwind.example');
+    const base = `/api/zones/${zone.cfZoneId}/dns-settings`;
+    const before = await ctx.get(base);
+    ctx.check(before?.customNameservers?.length === 2, 'the account has one custom nameserver set of two');
+    const soa = await ctx.send('PATCH', base, { soa: { rname: 'hostmaster.northwind.example', ttl: 7200 } });
+    ctx.check(soa?.settings?.soa?.rname === 'hostmaster.northwind.example' && soa?.settings?.soa?.refresh === before?.settings?.soa?.refresh, 'an SOA edit keeps the other fields');
+    await ctx.send('PATCH', base, { soa: before.settings.soa });
+    await ctx.send('PATCH', base, { nameservers: { type: 'custom.account', nsSet: 1 } }, { expect: 409 });
+    const custom = await ctx.send('PATCH', `${base}?confirm=true`, { nameservers: { type: 'custom.account', nsSet: 1 } });
+    ctx.check(custom?.settings?.nameservers?.type === 'custom.account', 'the zone switches to the account nameservers');
+    await ctx.send('PATCH', `${base}?confirm=true`, { nameservers: { type: 'cloudflare.standard' } });
+    ctx.check((await ctx.get(base))?.settings?.nameservers?.type === 'cloudflare.standard', 'and back to Cloudflare\'s');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------

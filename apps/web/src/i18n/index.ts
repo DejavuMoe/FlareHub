@@ -6,6 +6,7 @@ import { enV3, zhCNV3 } from './v3';
 import { enV4, zhCNV4 } from './v4';
 import { enBlueprints, zhCNBlueprints } from './blueprints';
 import { enCerts, zhCNCerts } from './certs';
+import { enDns, zhCNDns } from './dns';
 import { enCompute, zhCNCompute } from './compute';
 import { enNetwork, zhCNNetwork } from './network';
 import { enRules, zhCNRules } from './rules';
@@ -542,13 +543,13 @@ export default i18next.use(initReactI18next).init({
     en: {
       translation: {
         ...en, ...enV1, ...enV2, ...enV3, ...enV4,
-        ...enBlueprints, ...enCerts, ...enCompute, ...enNetwork, ...enRules, ...enStorage, ...enUx,
+        ...enBlueprints, ...enCerts, ...enDns, ...enCompute, ...enNetwork, ...enRules, ...enStorage, ...enUx,
       },
     },
     'zh-CN': {
       translation: {
         ...zhCN, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-        ...zhCNBlueprints, ...zhCNCerts, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNStorage, ...zhCNUx,
+        ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNCompute, ...zhCNNetwork, ...zhCNRules, ...zhCNStorage, ...zhCNUx,
       },
     },
   },
