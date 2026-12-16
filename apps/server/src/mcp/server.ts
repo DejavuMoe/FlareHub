@@ -10,6 +10,7 @@ import { cfAccounts, cfZones } from '../db/schema';
 import { buildFtsQuery } from '../routes/assets';
 import { serializePack, type CfCertificatePack } from '../routes/certificates';
 import { serializeOriginCertificate, type CfOriginCertificate } from '../routes/origin-ca';
+import { serializeCustomCertificate, type CfCustomCertificate } from '../routes/custom-certificates';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -142,6 +143,17 @@ export function createMcpServer(identity: McpIdentity) {
     }));
     return { zone: zone.name, certificates: z.array(z.looseObject({ id: z.string() })).parse(result)
       .map((cert) => serializeOriginCertificate(cert as CfOriginCertificate)) };
+  }));
+  server.registerTool('list_custom_certificates', {
+    description: 'List the custom (uploaded) edge certificates of a zone in the order Cloudflare uses them: hostnames, issuer, status and expiry',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'list_custom_certificates', method: 'GET', path: `/zones/${zone_id}/custom_certificates`, query: { per_page: 50 },
+    }));
+    const certificates = z.array(z.looseObject({ id: z.string() })).parse(result) as CfCustomCertificate[];
+    return { zone: zone.name, certificates: certificates.sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity)).map(serializeCustomCertificate) };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

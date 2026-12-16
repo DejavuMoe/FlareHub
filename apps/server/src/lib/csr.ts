@@ -9,7 +9,7 @@
 export type OriginKeyType = 'rsa' | 'ecc';
 
 /** DER: tag, definite length, content. */
-function der(tag: number, ...parts: Uint8Array[]): Uint8Array {
+export function der(tag: number, ...parts: Uint8Array[]): Uint8Array {
   const length = parts.reduce((sum, part) => sum + part.length, 0);
   const header = length < 0x80 ? [length]
     : length < 0x100 ? [0x81, length]
@@ -27,7 +27,7 @@ function der(tag: number, ...parts: Uint8Array[]): Uint8Array {
 }
 
 /** A non-negative INTEGER from big-endian bytes: no superfluous leading zeros, one added when the top bit is set. */
-function derInteger(bytes: Uint8Array): Uint8Array {
+export function derInteger(bytes: Uint8Array): Uint8Array {
   let start = 0;
   while (start < bytes.length - 1 && bytes[start] === 0) start++;
   const trimmed = bytes.subarray(start);
@@ -40,7 +40,7 @@ const ALG_ECDSA_SHA256 = der(0x30, new Uint8Array([0x06, 0x08, 0x2a, 0x86, 0x48,
 /** sha256WithRSAEncryption (1.2.840.113549.1.1.11) with the NULL parameters RSA requires. */
 const ALG_RSA_SHA256 = der(0x30, new Uint8Array([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]), new Uint8Array([0x05, 0x00]));
 
-function pem(label: string, bytes: Uint8Array): string {
+export function pem(label: string, bytes: Uint8Array): string {
   const base64 = Buffer.from(bytes).toString('base64');
   return `-----BEGIN ${label}-----\n${base64.match(/.{1,64}/g)!.join('\n')}\n-----END ${label}-----\n`;
 }

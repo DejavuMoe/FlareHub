@@ -1,3 +1,4 @@
+import { selfSignedCertificate } from './self-signed';
 import type { VerifyContext, VerifyZone } from './verify-lib';
 
 const FLAKY = 'flaky.example';
@@ -44,6 +45,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     await read('ssl');
     const certificates = await read('certificates');
     const origin = await read('origin-certificates');
+    const custom = await read('custom-certificates');
+    ctx.check(Array.isArray(custom?.certificates) && Array.isArray(custom?.keyless), `${zone.name}: custom certificates`, JSON.stringify(custom).slice(0, 160));
     ctx.check(Array.isArray(origin?.certificates), `${zone.name}: origin certificates`, JSON.stringify(origin).slice(0, 160));
     ctx.check(Array.isArray(certificates?.packs), `${zone.name}: edge certificates`, JSON.stringify(certificates).slice(0, 160));
     await read('cache/settings');
@@ -127,6 +130,38 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       if (other) await ctx.send('DELETE', `${base}/${other.id}?confirm=true`, undefined, { expect: 404 });
     }
     ctx.check((await ctx.get(base)).certificates.length === before.length, 'the issued certificate is gone after revoking');
+  });
+
+  // ---- Custom certificates: upload, reorder, replace, delete; Keyless read-only -------------------------------
+  await ctx.section('zone:custom-certificates', async () => {
+    const zone = ctx.zone('northwind.example');
+    const base = `/api/zones/${zone.cfZoneId}/custom-certificates`;
+    const before = await ctx.get(base);
+    ctx.check(before.available && before.quota > 0, 'an Enterprise zone has a custom certificate allowance', JSON.stringify(before).slice(0, 160));
+    ctx.check(before.keyless.length > 0 && before.certificates.some((cert: any) => cert.keylessServer), 'Keyless SSL servers are listed for Enterprise');
+    const free = await ctx.get(`/api/zones/${ctx.zone('northwind-labs.example').cfZoneId}/custom-certificates`);
+    ctx.check(!free.available && free.quota === 0 && free.keyless.length === 0, 'a Free zone reads as unavailable, without asking for Keyless');
+
+    const pair = selfSignedCertificate([`verify.${zone.name}`]);
+    const mismatch = await ctx.request('POST', base, { certificate: pair.certificate, privateKey: selfSignedCertificate([zone.name]).privateKey });
+    ctx.check(mismatch.status === 400 && mismatch.body?.code === 'key_mismatch', 'a key of another certificate is refused before Cloudflare', JSON.stringify(mismatch.body).slice(0, 160));
+    const foreign = selfSignedCertificate(['elsewhere.example']);
+    ctx.check((await ctx.request('POST', base, foreign)).body?.code === 'certificate_foreign', 'a certificate for another domain is refused');
+    const uploaded = (await ctx.send('POST', base, { ...pair, bundleMethod: 'optimal' }, { expect: 201 }))?.certificate;
+    ctx.check(uploaded?.hosts?.[0] === `verify.${zone.name}` && !JSON.stringify(uploaded).includes('PRIVATE'), 'the upload is listed without its key');
+    if (uploaded) {
+      const ids: string[] = (await ctx.get(base)).certificates.map((cert: any) => cert.id);
+      const reordered = await ctx.send('PUT', `${base}/priority`, { order: [uploaded.id, ...ids.filter((id) => id !== uploaded.id)] });
+      ctx.check(reordered?.certificates?.[0]?.id === uploaded.id && reordered.certificates[0].priority === 1, 'reordering puts the certificate first');
+      await ctx.send('PUT', `${base}/priority`, { order: ids });
+      const renewed = selfSignedCertificate([`verify.${zone.name}`]);
+      const replaced = (await ctx.send('PATCH', `${base}/${uploaded.id}`, renewed))?.certificate;
+      ctx.check(replaced?.id && replaced.id !== uploaded.id, 'replacing a modern certificate gives it a new id');
+      const id = replaced?.id ?? uploaded.id;
+      await ctx.send('DELETE', `${base}/${id}`, undefined, { expect: 409 });
+      await ctx.send('DELETE', `${base}/${id}?confirm=true`);
+    }
+    ctx.check((await ctx.get(base)).certificates.length === before.certificates.length, 'the uploaded certificate is gone after the delete');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------

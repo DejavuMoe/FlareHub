@@ -4,6 +4,7 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Switch } from '@cloudflare/kumo/components/switch';
 import { BroomIcon, SealCheckIcon, WarningIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
@@ -14,7 +15,10 @@ import {
 } from '../../lib/api';
 import { usePrincipal } from '../auth';
 import { CertificatesPanel } from './certificates-panel';
+import { CustomCertificatesPanel } from './custom-certificates-panel';
 import { OriginCaPanel } from './origin-ca-panel';
+
+const route = getRouteApi('/_app/zones/$zoneId');
 
 const SSL_MODES: SslMode[] = ['off', 'flexible', 'full', 'strict'];
 const TLS_VERSIONS: TlsVersion[] = ['1.0', '1.1', '1.2', '1.3'];
@@ -345,16 +349,41 @@ function DnssecPanel({ zoneId }: { zoneId: string }) {
   </Panel>;
 }
 
+const SSL_VIEWS = ['settings', 'edge', 'origin'] as const;
+type SslView = (typeof SSL_VIEWS)[number];
+
+/** The section a link points at: its `view`, or, for links that name only a dialog (`item`), the section that dialog lives in. */
+function sslViewOf(view: string | undefined, item: string | undefined): SslView {
+  if (SSL_VIEWS.includes(view as SslView)) return view as SslView;
+  if (item === 'origin-new') return 'origin';
+  return item ? 'edge' : 'settings';
+}
+
+/** `view` = section (settings, edge certificates, origin), `item` = the dialog open within it. */
 export function SslCacheTab({ zoneId }: { zoneId: string }) {
+  const { t } = useTranslation();
+  const search = route.useSearch();
+  const navigate = useNavigate();
+  const view = sslViewOf(search.view, search.item);
+  const setView = (next: SslView) => void navigate({
+    to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'ssl' as const, view: next === 'settings' ? undefined : next, item: undefined }),
+    replace: true,
+  });
+
   return <div className="grid gap-4">
-    <div className="grid items-start gap-4 xl:grid-cols-2">
+    <Segmented label={t('ssl_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
+      options={SSL_VIEWS.map((value) => ({ value, label: t('ssl_view_' + value) }))} />
+    {view === 'settings' && <div className="grid items-start gap-4 xl:grid-cols-2">
       <div className="grid gap-4">
         <SslPanel zoneId={zoneId} />
         <DnssecPanel zoneId={zoneId} />
       </div>
       <CachePanel zoneId={zoneId} />
-    </div>
-    <CertificatesPanel zoneId={zoneId} />
-    <OriginCaPanel zoneId={zoneId} />
+    </div>}
+    {view === 'edge' && <>
+      <CertificatesPanel zoneId={zoneId} />
+      <CustomCertificatesPanel zoneId={zoneId} />
+    </>}
+    {view === 'origin' && <OriginCaPanel zoneId={zoneId} />}
   </div>;
 }
