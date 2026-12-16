@@ -4,14 +4,17 @@ import { FingerprintIcon } from '@phosphor-icons/react';
 import {
   browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
+import { BootstrapRequestSchema, LoginSchema } from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Navigate, useRouter, useSearch } from '@tanstack/react-router';
 import { safeReturnPath } from '../lib/user-storage';
-import { useEffect, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 import { BrandWordmark, PoweredByFooter } from '../components/brand-logo';
-import { ErrorNotice, Loading, TotpInput, formText } from '../components/ui';
+import { ErrorNotice, Loading, TotpInput } from '../components/ui';
 import { api, authQuery, queryClient } from '../lib/api';
+import { useFormCheck } from '../lib/form-check';
 
 export function useAuth() {
   return useQuery(authQuery);
@@ -44,23 +47,24 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
   const status = useAuth();
   const { next } = useSearch({ strict: false }) as { next?: string };
   const refreshStatus = () => queryClient.invalidateQueries({ queryKey: authQuery.queryKey });
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [setupToken, setSetupToken] = useState('');
+  const [code, setCode] = useState('');
   const passwordLogin = useMutation({
-    mutationFn: async (form: FormData) => {
-      const email = formText(form, 'email').trim();
-      const password = formText(form, 'password');
-      if (setup) {
-        await api('/auth/bootstrap', { method: 'POST', body: {
-          email, password, displayName: formText(form, 'displayName').trim() || undefined,
-          setupToken: formText(form, 'setupToken') || undefined,
-        } });
-      } else {
-        await api('/auth/login', { method: 'POST', body: {
-          email, password, totpCode: formText(form, 'code') || undefined,
-        } });
-      }
-    },
+    mutationFn: (body: object) => api(setup ? '/auth/bootstrap' : '/auth/login', { method: 'POST', body }),
     onSuccess: refreshStatus,
   });
+  const tokenRequired = Boolean(setup && status.data?.setupTokenRequired);
+  const check = useFormCheck<z.ZodType<object, object>>(
+    !setup ? LoginSchema : tokenRequired ? BootstrapRequestSchema.safeExtend({ setupToken: z.string().min(1).max(512) }) : BootstrapRequestSchema,
+    !setup ? { email, password, totpCode: code.trim() ? code.trim() : undefined } : {
+      email, password, displayName: displayName.trim() ? displayName : undefined, setupToken: tokenRequired ? setupToken : undefined,
+    },
+    passwordLogin.error,
+    { fields: setup ? ['email', 'password', 'displayName', 'setupToken'] : ['email', 'password', 'totpCode'] },
+  );
   const passkeyLogin = useMutation({
     mutationFn: async (email: string) => {
       const options = await api<PublicKeyCredentialRequestOptionsJSON>(
@@ -80,11 +84,10 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
   }
   if (setup && status.data && !status.data.needsBootstrap) return <Navigate to="/login" replace />;
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const submit = check.submit((body) => {
     passkeyLogin.reset();
-    passwordLogin.mutate(new FormData(event.currentTarget));
-  }
+    passwordLogin.mutate(body);
+  });
 
   const busy = passwordLogin.isPending || passkeyLogin.isPending;
   const supportsPasskeys = browserSupportsWebAuthn();
@@ -97,24 +100,29 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
         <p className="mt-2 mb-6 text-sm text-kumo-subtle">{t(setup ? 'setupDescription' : 'loginDescription')}</p>
         {status.isPending ? <Loading /> : status.isError ? (
           <ErrorNotice error={status.error} retry={() => void status.refetch()} />
-        ) : <form className="grid gap-4" onSubmit={submit}>
-          <Input label={t('email')} name="email" type="email" autoComplete="username" required />
-          {setup && <Input label={t('optionalDisplayName')} name="displayName" maxLength={80} autoComplete="name" />}
-          {setup && status.data?.setupTokenRequired && <Input
+        ) : <form className="grid gap-4" noValidate onSubmit={submit}>
+          <Input label={t('email')} name="email" type="email" autoComplete="username" required value={email}
+            onChange={(event) => setEmail(event.target.value)} {...check.field('email')} />
+          {setup && <Input label={t('optionalDisplayName')} name="displayName" maxLength={80} autoComplete="name" value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)} {...check.field('displayName')} />}
+          {tokenRequired && <Input
             label={t('setupToken')} name="setupToken" type="password" autoComplete="off" maxLength={512}
-            description={t('setupTokenHint')} required
+            description={t('setupTokenHint')} required value={setupToken}
+            onChange={(event) => setSetupToken(event.target.value)} {...check.field('setupToken')}
           />}
           <Input
             label={t('password')}
             name="password"
             type="password"
             autoComplete={setup ? 'new-password' : 'current-password'}
-            minLength={setup ? 10 : undefined}
             description={setup ? t('passwordHint') : undefined}
             required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            {...check.field('password')}
           />
-          {!setup && <TotpInput />}
-          <ErrorNotice error={passwordLogin.error ?? passkeyLogin.error} />
+          {!setup && <TotpInput value={code} onChange={(event) => setCode(event.target.value)} {...check.field('totpCode')} />}
+          <ErrorNotice error={passwordLogin.error ?? passkeyLogin.error} fields={check.shownAt} />
           <Button type="submit" variant="primary" className="justify-center" loading={passwordLogin.isPending} disabled={passkeyLogin.isPending}>
             {t(setup ? 'createOwner' : 'signIn')}
           </Button>
@@ -127,10 +135,9 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
               loading={passkeyLogin.isPending}
               disabled={!supportsPasskeys || busy}
               title={!supportsPasskeys ? t('passkeyUnsupported') : undefined}
-              onClick={(event) => {
+              onClick={() => {
                 passwordLogin.reset();
-                const form = event.currentTarget.form;
-                passkeyLogin.mutate(form ? formText(new FormData(form), 'email').trim() : '');
+                passkeyLogin.mutate(email.trim());
               }}
             >{t('usePasskey')}</Button>
           </>}

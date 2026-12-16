@@ -1,3 +1,4 @@
+import { DnsRecordPatchSchema, DnsRecordSchema } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { hasCapability } from '../auth/rbac';
@@ -57,18 +58,6 @@ const RecordType = z
   .max(10)
   .transform((s) => s.toUpperCase());
 
-const RecordSchema = z.object({
-  type: RecordType,
-  name: z.string().trim().min(1).max(255),
-  content: z.string().max(4096).optional(),
-  ttl: z.number().int().min(1).max(86400).optional(),
-  proxied: z.boolean().optional(),
-  priority: z.number().int().min(0).max(65535).optional(),
-  comment: z.string().max(500).nullable().optional(),
-  tags: z.array(z.string().max(100)).max(20).optional(),
-  data: z.record(z.string(), z.unknown()).optional(),
-});
-const RecordPatchSchema = RecordSchema.partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 const ListQuery = z.object({
   refresh: z.enum(['true', 'false']).optional(),
@@ -200,7 +189,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
     });
   })
 
-  .post('/', jsonBody(RecordSchema), async (c) => {
+  .post('/', jsonBody(DnsRecordSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'dns:write');
     const input = c.req.valid('json');
     const res = await executeDnsChange(ctx, { posts: [writableRecord(input)] }, {
@@ -355,7 +344,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
     return c.json({ accepted: res.result.accepted, rejected: res.result.rejected, snapshotId: res.snapshotId });
   })
 
-  .patch('/:recordId', jsonBody(RecordPatchSchema), async (c) => {
+  .patch('/:recordId', jsonBody(DnsRecordPatchSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'dns:write');
     const id = c.req.param('recordId');
     const patch = c.req.valid('json');

@@ -16,6 +16,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { useTranslation } from 'react-i18next';
 import { Modal } from './ui';
 import { ErrorNotice } from './ui';
+import { allShownAtFields } from '../lib/form-check';
 
 export { Panel } from './workbench-ui';
 
@@ -133,9 +134,10 @@ export function SkeletonBlock({ className = 'h-32' }: { className?: string }) {
   return <div role="status" aria-label={t('loading')} className={'fh-skeleton ' + className} />;
 }
 
-/** Inline error inside a panel body, padded like panel content. */
-export function PanelError({ error, retry }: { error: unknown; retry?: () => void }) {
-  return <div className="p-4"><ErrorNotice error={error} retry={retry} /></div>;
+/** Inline error inside a panel body, padded like panel content; `fields` as in `ErrorNotice`. */
+export function PanelError({ error, retry, fields }: { error: unknown; retry?: () => void; fields?: (path: string) => boolean }) {
+  if (fields && allShownAtFields(error, fields)) return null;
+  return <div className="p-4"><ErrorNotice error={error} retry={retry} fields={fields} /></div>;
 }
 
 /** One selectable row of a master list (namespaces, databases, blueprints …). */

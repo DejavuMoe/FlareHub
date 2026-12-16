@@ -106,7 +106,6 @@ export const zhCNV4 = {
   sec_currentPassword: "当前密码",
   sec_newPassword: "新密码",
   sec_confirmPassword: "确认新密码",
-  sec_mismatch: "两次输入的新密码不一致。",
   sec_passwordChanged: "密码已修改",
   sec_otherSessions: "其他会话已被登出。",
   sec_totpEnabled: "已启用两步验证",

@@ -1,10 +1,11 @@
 import type { Database } from 'bun:sqlite';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { CHANNEL_TYPES, IM_PLATFORMS, RISK_LEVELS } from '@flarehub/shared';
 import { cfCredentials, users } from './schema';
 
-export const riskLevels = ['L0', 'L1', 'L2'] as const;
-export const channelTypes = ['webhook', 'telegram', 'slack', 'discord', 'feishu'] as const;
-export const imPlatforms = ['telegram', 'feishu'] as const;
+export const riskLevels = RISK_LEVELS;
+export const channelTypes = CHANNEL_TYPES;
+export const imPlatforms = IM_PLATFORMS;
 const approvalStatuses = ['pending', 'approved', 'rejected', 'expired', 'executed', 'failed'] as const;
 
 export const mcpTokens = sqliteTable('mcp_tokens', {

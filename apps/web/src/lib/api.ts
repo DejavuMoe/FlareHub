@@ -1331,15 +1331,8 @@ export interface McpToken {
   grants: McpGrant[];
   autoApproveL1: boolean;
 }
-export interface CreateMcpTokenInput {
-  name: string;
-  maxRiskLevel?: RiskLevel;
-  scopes?: Array<{ scopeType: 'global'; scopeId?: null } | { scopeType: 'account' | 'zone'; scopeId: string }>;
-  capabilities?: Capability[];
-  allowRawOpenapi?: boolean;
-  autoApproveL1?: boolean;
-  expiresAt?: string | null;
-}
+import type { CreateMcpTokenInput } from '@flarehub/shared';
+export type { CreateMcpTokenInput };
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'executed' | 'failed';
 export interface Approval {
   id: string;

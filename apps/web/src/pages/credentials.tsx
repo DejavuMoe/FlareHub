@@ -5,21 +5,23 @@ import { Collapsible } from '@cloudflare/kumo/components/collapsible';
 import { Input } from '@cloudflare/kumo/components/input';
 import { LayerCard } from '@cloudflare/kumo/components/layer-card';
 import { Table } from '@cloudflare/kumo/components/table';
-import { CF_AUTH_TYPES, CreateCredentialSchema } from '@flarehub/shared';
+import { CF_AUTH_TYPES, CreateCredentialSchema, UpdateCredentialSchema } from '@flarehub/shared';
 import {
   ArrowClockwiseIcon, ArrowSquareOutIcon, BookOpenTextIcon, CaretDownIcon, GlobeSimpleIcon, KeyIcon, PencilSimpleIcon,
   PlusIcon, SealCheckIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import type { z } from 'zod';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
 import { QuotaBar } from '../components/rules-ui';
-import { Confirm, DateValue, ErrorNotice, FormActions, Modal, StatusBadge, formText } from '../components/ui';
+import { Confirm, DateValue, ErrorNotice, FormActions, Modal, StatusBadge } from '../components/ui';
 import { CopyButton, Segmented } from '../components/workbench-ui';
 import {
   api, ApiError, credentialsQuery, endpoint, queryClient, refreshAssets, type Credential,
 } from '../lib/api';
+import { useFormCheck } from '../lib/form-check';
 import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
 import { DataTable, tableColumns } from '../components/data-table';
@@ -121,22 +123,13 @@ function TokenGuide({ type }: { type: AuthType }) {
 function CredentialDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (syncFailed: boolean) => void }) {
   const { t } = useTranslation();
   const [type, setType] = useState<AuthType>('account_token');
+  const [name, setName] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [email, setEmail] = useState('');
+  const [secret, setSecret] = useState('');
   const add = useMutation({
-    mutationFn: async (form: FormData) => {
-      // Account ID is optional for account tokens (the server discovers it); the schema itself requires the
-      // account email for a global key.
-      const accountIdHint = type === 'account_token' ? formText(form, 'accountId').trim() || undefined : undefined;
-      const emailHint = type === 'global_key' ? formText(form, 'email').trim() : undefined;
-      const parsed = CreateCredentialSchema.safeParse({
-        name: formText(form, 'name').trim(),
-        authType: type,
-        secret: formText(form, 'secret').trim(),
-        accountIdHint,
-        emailHint,
-      });
-      if (!parsed.success) throw new ApiError(400);
-      return api<{ syncError?: string | null }>('/credentials', { method: 'POST', body: parsed.data });
-    },
+    mutationFn: (credential: z.output<typeof CreateCredentialSchema>) =>
+      api<{ syncError?: string | null }>('/credentials', { method: 'POST', body: credential }),
     onSuccess: async ({ syncError }) => {
       onAdded(Boolean(syncError));
       await Promise.all([
@@ -146,32 +139,37 @@ function CredentialDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
     },
   });
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    add.mutate(new FormData(event.currentTarget));
-  }
+  // The Account ID is optional for account tokens (the server finds it); a global key needs the account email.
+  const check = useFormCheck(CreateCredentialSchema, {
+    name, authType: type, secret,
+    accountIdHint: type === 'account_token' ? accountId : undefined,
+    emailHint: type === 'global_key' ? email : undefined,
+  }, add.error);
 
   return <Modal title={t('addCredential')} busy={add.isPending} onClose={onClose} wide>
-    <form className="grid gap-4" onSubmit={submit}>
+    <form className="grid gap-4" noValidate onSubmit={check.submit((credential) => add.mutate(credential))}>
       <div className="grid gap-1.5">
         <span className="text-base font-medium">{t('credentialType')}</span>
         <Segmented label={t('credentialType')} value={type} fullWidth disabled={add.isPending}
           onChange={(value) => {
             if (add.isPending) return;
             setType(value);
+            setSecret('');
             add.reset();
           }}
           options={AUTH_TYPE_ORDER.map((kind) => ({ value: kind, label: t(kind) }))} />
         <p className="text-sm text-kumo-subtle">{t('authHint_' + type)}</p>
       </div>
       <TokenGuide type={type} />
-      <Input label={t('credentialName')} name="name" required maxLength={100} />
-      {type === 'account_token' && <Input label={t('accountIdOptional')} name="accountId" autoComplete="off"
-        pattern="[0-9a-fA-F]{32}" description={t('accountIdAutoHint')} />}
-      {type === 'global_key' && <Input label={t('accountEmail')} type="email" name="email" required />}
-      <Input key={type} label={t(type === 'global_key' ? 'globalKeySecret' : 'apiTokenSecret')} name="secret"
-        type="password" required minLength={8} autoComplete="off" />
-      <ErrorNotice error={add.error} />
+      <Input label={t('credentialName')} required maxLength={100} value={name}
+        onChange={(event) => setName(event.target.value)} {...check.field('name')} />
+      {type === 'account_token' && <Input label={t('accountIdOptional')} autoComplete="off" maxLength={32} value={accountId}
+        onChange={(event) => setAccountId(event.target.value)} description={t('accountIdAutoHint')} {...check.field('accountIdHint')} />}
+      {type === 'global_key' && <Input label={t('accountEmail')} type="email" required value={email}
+        onChange={(event) => setEmail(event.target.value)} {...check.field('emailHint')} />}
+      <Input label={t(type === 'global_key' ? 'globalKeySecret' : 'apiTokenSecret')} type="password" required
+        autoComplete="off" value={secret} onChange={(event) => setSecret(event.target.value)} {...check.field('secret')} />
+      <ErrorNotice error={add.error} fields={check.shownAt} />
       <FormActions submit={t('addCredential')} onClose={onClose} busy={add.isPending} />
     </form>
   </Modal>;
@@ -185,23 +183,28 @@ function EditCredentialDialog({ credential, onClose }: { credential: Credential;
   const [name, setName] = useState(credential.name);
   const [secret, setSecret] = useState('');
   const save = useMutation({
-    mutationFn: () => api<{ credential: Credential }>(endpoint('/credentials', credential.id), {
-      method: 'PATCH',
-      body: { ...(name.trim() !== credential.name ? { name: name.trim() } : {}), ...(secret.trim() ? { secret: secret.trim() } : {}) },
-    }),
+    mutationFn: (patch: z.output<typeof UpdateCredentialSchema>) =>
+      api<{ credential: Credential }>(endpoint('/credentials', credential.id), { method: 'PATCH', body: patch }),
     onSuccess: async () => {
       notify.success(t(secret.trim() ? 'cr_secretReplaced' : 'saved'), name.trim());
       onClose();
       await queryClient.invalidateQueries({ queryKey: credentialsQuery.queryKey });
     },
   });
-  const changed = (name.trim() && name.trim() !== credential.name) || secret.trim().length >= 8;
+  // Only what changed is sent; Save stays off until something has.
+  const renamed = name.trim() !== credential.name;
+  const changed = renamed || secret.trim() !== '';
+  const check = useFormCheck(UpdateCredentialSchema, {
+    name: renamed ? name : undefined,
+    secret: secret.trim() ? secret : undefined,
+  }, save.error, { fields: ['name', 'secret'] });
   return <Modal title={t('cr_editTitle')} busy={save.isPending} onClose={onClose}>
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (changed) save.mutate(); }}>
-      <Input label={t('credentialName')} value={name} required maxLength={100} onChange={(event) => setName(event.target.value)} />
+    <form className="grid gap-4" noValidate onSubmit={check.submit((patch) => { if (changed) save.mutate(patch); })}>
+      <Input label={t('credentialName')} value={name} required maxLength={100} onChange={(event) => setName(event.target.value)}
+        {...check.field('name')} />
       <Input label={t(credential.authType === 'global_key' ? 'cr_newGlobalKey' : 'cr_newToken')} type="password" autoComplete="off"
-        value={secret} minLength={8} description={t('cr_newSecretHint')} onChange={(event) => setSecret(event.target.value)} />
-      <ErrorNotice error={save.error} />
+        value={secret} description={t('cr_newSecretHint')} onChange={(event) => setSecret(event.target.value)} {...check.field('secret')} />
+      <ErrorNotice error={save.error} fields={check.shownAt} />
       <div className="flex justify-end gap-2">
         <Button type="button" onClick={onClose} disabled={save.isPending}>{t('cancel')}</Button>
         <Button type="submit" variant="primary" loading={save.isPending} disabled={!changed}>{t('save')}</Button>

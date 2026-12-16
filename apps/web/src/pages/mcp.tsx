@@ -5,20 +5,21 @@ import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
-import type { Capability } from '@flarehub/shared';
+import { CreateMcpTokenSchema, MCP_TOKEN_CAPABILITIES, type Capability } from '@flarehub/shared';
 import { CheckIcon, KeyIcon, PlusIcon, ProhibitIcon, SealCheckIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../components/layout';
 import { Confirm, DateValue, ErrorNotice, Modal, Select } from '../components/ui';
 import { CopyButton, DryRunView, JobStatusBadge, JsonView, Panel, RiskBadge, Segmented } from '../components/workbench-ui';
 import {
-  ApiError, accountsQuery, approvalsQuery, mcpApi, queryClient, zonesQuery,
+  accountsQuery, approvalsQuery, mcpApi, queryClient, zonesQuery,
   type Approval, type CreateMcpTokenInput, type McpToken, type RiskLevel,
 } from '../lib/api';
 import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
+import { useFormCheck } from '../lib/form-check';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
@@ -29,9 +30,7 @@ import { ReadOnlyHint } from '../components/access';
 
 const route = getRouteApi('/_app/integrations/mcp');
 const tokensKey = ['mcp', 'tokens'] as const;
-const TOKEN_CAPS: Capability[] = [
-  'asset:read', 'openapi:read', 'dns:write', 'cache:purge', 'ssl:write', 'rulesets:write', 'tweaks:write', 'openapi:execute_write',
-];
+const TOKEN_CAPS: readonly Capability[] = MCP_TOKEN_CAPABILITIES;
 const READ_CAPS: Capability[] = ['asset:read', 'openapi:read'];
 
 type ScopeDraft = { scopeType: 'global' | 'account' | 'zone'; scopeId: string };
@@ -83,40 +82,36 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const [autoApproveL1, setAutoApproveL1] = useState(false);
   const [scopes, setScopes] = useState<ScopeDraft[]>([{ scopeType: 'global', scopeId: '' }]);
   const [caps, setCaps] = useState<Capability[] | null>(null);
+  const [name, setName] = useState('');
+  const [expires, setExpires] = useState('');
   const eligible = TOKEN_CAPS.filter((cap) => (risk !== 'L0' || READ_CAPS.includes(cap)) && (rawOpenapi || cap !== 'openapi:execute_write'));
   const create = useMutation({
-    mutationFn: (form: FormData) => {
-      const expires = String(form.get('expiresAt') ?? '');
-      const input: CreateMcpTokenInput = {
-        name: String(form.get('name') ?? '').trim(),
-        maxRiskLevel: risk,
-        allowRawOpenapi: rawOpenapi,
-        autoApproveL1: risk !== 'L0' && autoApproveL1,
-        scopes: scopes.map((scope) => scope.scopeType === 'global'
-          ? { scopeType: 'global' as const, scopeId: null }
-          : { scopeType: scope.scopeType, scopeId: scope.scopeId }),
-        capabilities: caps ? caps.filter((cap) => eligible.includes(cap)) : undefined,
-        expiresAt: expires ? new Date(expires).toISOString() : null,
-      };
-      if (scopes.some((scope) => scope.scopeType !== 'global' && !scope.scopeId)) throw new ApiError(400);
-      if (input.capabilities && !input.capabilities.length) throw new ApiError(400);
-      return mcpApi.createToken(input);
-    },
+    mutationFn: (input: CreateMcpTokenInput) => mcpApi.createToken(input),
     onSuccess: async (token) => {
       await queryClient.invalidateQueries({ queryKey: tokensKey });
       onCreated(token);
     },
   });
   const distinctZones = [...new Map((zones.data?.zones ?? []).map((zone) => [zone.cfZoneId, zone])).values()];
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    create.mutate(new FormData(event.currentTarget));
-  }
+  // A local date and time becomes an ISO instant; one the browser cannot read is sent as typed and reported.
+  const expiresAt = expires ? new Date(expires) : null;
+  const check = useFormCheck(CreateMcpTokenSchema, {
+    name,
+    maxRiskLevel: risk,
+    allowRawOpenapi: rawOpenapi,
+    autoApproveL1: risk !== 'L0' && autoApproveL1,
+    scopes: scopes.map((scope) => scope.scopeType === 'global'
+      ? { scopeType: 'global' as const, scopeId: null }
+      : { scopeType: scope.scopeType, scopeId: scope.scopeId }),
+    capabilities: caps ? caps.filter((cap) => eligible.includes(cap)) : undefined,
+    expiresAt: expiresAt ? (Number.isNaN(expiresAt.getTime()) ? expires : expiresAt.toISOString()) : null,
+  }, create.error);
+  const capabilitiesError = check.error('capabilities');
 
   return <Modal title={t('createMcpToken')} size="xl" busy={create.isPending} onClose={onClose}>
-    <form className="grid gap-4" onSubmit={submit}>
-      <Input label={t('name')} name="name" required maxLength={100} placeholder="claude-code-laptop" />
+    <form className="grid gap-4" noValidate onSubmit={check.submit((input) => create.mutate(input))}>
+      <Input label={t('name')} required maxLength={100} placeholder="claude-code-laptop" value={name}
+        onChange={(event) => setName(event.target.value)} {...check.field('name')} />
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">{t('maxRiskLevel')}</span>
         <Segmented label={t('maxRiskLevel')} value={risk} onChange={setRisk}
@@ -137,7 +132,7 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
               { value: 'zone', label: t('zone') },
             ]} />
           {scope.scopeType !== 'global' && <Select aria-label={t('scope')} value={scope.scopeId} required size="sm"
-            className="w-72 max-w-full" placeholder={t('choose')}
+            className="w-72 max-w-full" placeholder={t('choose')} error={check.error(`scopes.${index}.scopeId`)}
             onChange={(value) => setScopes(scopes.map((item, i) => i === index ? { ...item, scopeId: value } : item))}
             options={scope.scopeType === 'account'
               ? (accounts.data?.accounts ?? []).map((account) => ({ value: account.cfAccountId, label: account.name }))
@@ -148,7 +143,8 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
         <Button size="sm" className="w-fit" icon={PlusIcon} disabled={scopes.length >= 100}
           onClick={() => setScopes([...scopes, { scopeType: 'zone', scopeId: '' }])}>{t('addScope')}</Button>
       </fieldset>
-      <fieldset className="grid gap-2">
+      <fieldset className="grid gap-2" aria-invalid={capabilitiesError ? true : undefined} tabIndex={capabilitiesError ? -1 : undefined}
+        aria-describedby={capabilitiesError ? 'token-capabilities-error' : undefined}>
         <legend className="mb-1 flex items-center gap-3 text-sm font-medium">
           {t('tokenCapabilities')}
           <Checkbox label={t('allEligible')} checked={caps === null} onCheckedChange={(checked) => setCaps(checked ? null : [...eligible])} />
@@ -159,9 +155,11 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
           </span>} disabled={caps === null} checked={caps === null || caps.includes(cap)}
             onCheckedChange={(checked) => setCaps((caps ?? []).filter((item) => item !== cap).concat(checked ? [cap] : []))} />)}
         </div>
+        {capabilitiesError && <p id="token-capabilities-error" role="alert" className="text-xs text-kumo-danger">{capabilitiesError}</p>}
       </fieldset>
-      <Input label={t('expiresAtOptional')} type="datetime-local" name="expiresAt" />
-      <ErrorNotice error={create.error} />
+      <Input label={t('expiresAtOptional')} type="datetime-local" value={expires} onChange={(event) => setExpires(event.target.value)}
+        {...check.field('expiresAt')} />
+      <ErrorNotice error={create.error} fields={check.shownAt} />
       <div className="flex justify-end gap-2">
         <Button onClick={onClose} disabled={create.isPending}>{t('cancel')}</Button>
         <Button type="submit" variant="primary" loading={create.isPending}>{t('createMcpToken')}</Button>

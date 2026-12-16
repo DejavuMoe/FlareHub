@@ -1,20 +1,24 @@
 import type { Context } from 'hono';
 import { getConnInfo } from '@hono/bun';
 import { validator } from 'hono/validator';
+import { fieldIssues, type IssueKey } from '@flarehub/shared';
 import type { z } from 'zod';
 import type { AppVariables } from '../auth/session';
 import { config } from '../config';
 
 export type AppEnv = { Variables: AppVariables };
 
-function invalid(c: Context, issues: z.ZodIssue[]) {
-  return c.json(
-    {
-      error: 'Invalid request',
-      issues: issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
-    },
-    400
-  );
+/**
+ * 400 for a body or query that fails its schema. `issues` carry the zod code and limits (see `FieldIssue`), so a
+ * form can put each one next to its field in the user's language.
+ */
+function invalid(c: Context, issues: readonly z.core.$ZodIssue[]) {
+  return c.json({ error: 'Invalid request', issues: fieldIssues(issues) }, 400);
+}
+
+/** 400 for one field the server could only check itself (a wrong current password), shaped like a schema issue. */
+export function fieldError(c: Context, path: string, key: IssueKey, message: string) {
+  return c.json({ error: message, issues: [{ path, code: 'custom', message, params: { key } }] }, 400);
 }
 
 /** Hono validator for a JSON body, typed by a Zod schema (keeps Hono RPC input types). */

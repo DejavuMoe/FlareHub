@@ -20,7 +20,7 @@ const dbModule = await import('../db');
 dbModule.openDatabase(config.dbPath);
 dbModule.initDatabase();
 const { assertPublicDestination, isPublicAddress, setWebhookResolver } = await import('../notifications/egress');
-const { driftEvent, encryptChannelConfig } = await import('../notifications/dispatcher');
+const { channelConfigIssues, driftEvent, encryptChannelConfig } = await import('../notifications/dispatcher');
 const { deliver, flushOutbox, RETRY_DELAYS_MS } = await import('../notifications/outbox');
 const { notificationChannels } = await import('../db/mcp-tables');
 
@@ -32,6 +32,21 @@ afterAll(() => {
   } catch {
     // Windows may keep WAL handles briefly.
   }
+});
+
+describe('channel settings', () => {
+  test('a wrong setting is reported on its field under config', () => {
+    expect(channelConfigIssues('telegram', { botToken: '', chatId: 'abc' })).toEqual([
+      expect.objectContaining({ path: 'config.botToken', code: 'too_small' }),
+      expect.objectContaining({ path: 'config.chatId', code: 'invalid_format', format: 'telegramChatId' }),
+    ]);
+    expect(channelConfigIssues('slack', { webhookUrl: 'http://hooks.example.com/in' }))
+      .toEqual([expect.objectContaining({ path: 'config.webhookUrl', params: { key: 'httpsUrl' } })]);
+    // Feishu takes an app or a webhook; an app with missing fields is not reported as "matches neither".
+    expect(channelConfigIssues('feishu', { appId: 'cli_x', appSecret: 's', chatId: 'oc_1' }))
+      .toEqual([expect.objectContaining({ path: 'config.secret', code: 'invalid_type' })]);
+    expect(channelConfigIssues('feishu', { webhookUrl: 'https://open.feishu.cn/hook/x' })).toBeNull();
+  });
 });
 
 describe('webhook destinations', () => {
