@@ -45,3 +45,18 @@ export function sanitizeUpstreamMessage(
   }
   return text;
 }
+
+/** Response fields that hold private key material. Cloudflare returns some keys on read (origin pull certificates). */
+const PRIVATE_KEY_FIELD = /^private[_-]?key$/i;
+export const WITHHELD = '[withheld by FlareHub]';
+
+/**
+ * Replaces every private key in a Cloudflare response with a marker, at any depth. Raw API results go to people who
+ * may only read; no read needs a key, and a key on screen is a key copied.
+ */
+export function withholdPrivateKeys(value: unknown, depth = 0): unknown {
+  if (depth > 32 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => withholdPrivateKeys(item, depth + 1));
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) =>
+    [key, PRIVATE_KEY_FIELD.test(key) && item !== null && item !== undefined && item !== '' ? WITHHELD : withholdPrivateKeys(item, depth + 1)]));
+}

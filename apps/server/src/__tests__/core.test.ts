@@ -34,7 +34,7 @@ const { setCloudflareFetch } = await import('../cloudflare/client');
 const { SlidingWindowRateLimiter, RateLimitExceededError, rateLimitIdentityKey } = await import(
   '../cloudflare/rate-limiter'
 );
-const { sanitizeUpstreamMessage } = await import('../cloudflare/redact');
+const { sanitizeUpstreamMessage, withholdPrivateKeys, WITHHELD } = await import('../cloudflare/redact');
 const { recordAudit } = await import('../audit/logger');
 const { isValidSetupToken } = await import('../routes/auth');
 const { detectServerEgressIp } = await import('../cloudflare/egress-ip');
@@ -540,6 +540,21 @@ describe('credential vault & Cloudflare sync', () => {
     expect(msg).toContain('023e105f4ecef8ad9ca31a8372d0c353'); // 32-hex ids stay readable
     expect(sanitizeUpstreamMessage('y'.repeat(5000)).length).toBeLessThanOrEqual(300);
     expect(sanitizeUpstreamMessage('line1\n\n\tline2')).toBe('line1 line2');
+  });
+
+  test('withholdPrivateKeys drops key material at any depth and leaves the rest alone', () => {
+    const pem = '-----BEGIN PRIVATE KEY-----\nMIGH\n-----END PRIVATE KEY-----';
+    const result = withholdPrivateKeys([
+      { id: 'c1', certificate: '-----BEGIN CERTIFICATE-----', private_key: pem, status: 'active' },
+      { id: 'c2', nested: { privateKey: pem, private_key: null, keys: [{ 'private-key': pem }] } },
+      'text', 3,
+    ]);
+    expect(result).toEqual([
+      { id: 'c1', certificate: '-----BEGIN CERTIFICATE-----', private_key: WITHHELD, status: 'active' },
+      { id: 'c2', nested: { privateKey: WITHHELD, private_key: null, keys: [{ 'private-key': WITHHELD }] } },
+      'text', 3,
+    ]);
+    expect(JSON.stringify(result)).not.toContain('BEGIN PRIVATE KEY');
   });
 
   test('valid user token is verified, encrypted at rest, and synced (paginated)', async () => {
