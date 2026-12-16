@@ -840,6 +840,9 @@ export interface DnssecState {
   flags?: number | null;
   public_key?: string | null;
   modified_on?: string | null;
+  dnssec_multi_signer?: boolean;
+  dnssec_presigned?: boolean;
+  dnssec_use_nsec3?: boolean;
 }
 
 /** Accepts `{ dnssec }`, `{ result }` or the bare Cloudflare object. */
@@ -849,13 +852,65 @@ function unwrapDnssec(value: unknown): DnssecState {
   return { ...inner, status: inner.status ?? 'disabled' };
 }
 
+export interface DnssecPatch {
+  status?: 'active' | 'disabled';
+  dnssec_multi_signer?: boolean;
+  dnssec_presigned?: boolean;
+  dnssec_use_nsec3?: boolean;
+}
+
 export const dnssecApi = {
   get: (zoneId: string, signal?: AbortSignal) =>
     api<unknown>(zonePath(zoneId, '/dnssec'), { signal }).then(unwrapDnssec),
-  update: (zoneId: string, status: 'active' | 'disabled') =>
-    // The server's DNSSEC patch schema is strict: only `{ status }` is accepted (extra keys → 400).
-    api<unknown>(zonePath(zoneId, '/dnssec'), { method: 'PATCH', body: { status } })
-      .then(unwrapDnssec),
+  update: (zoneId: string, patch: DnssecPatch) =>
+    api<unknown>(zonePath(zoneId, '/dnssec'), { method: 'PATCH', body: patch }).then(unwrapDnssec),
+};
+
+export type NameserverType = 'cloudflare.standard' | 'cloudflare.advanced' | 'custom.account' | 'custom.zone';
+
+export interface SoaRecord {
+  mname: string | null;
+  rname: string | null;
+  refresh: number | null;
+  retry: number | null;
+  expire: number | null;
+  minTtl: number | null;
+  ttl: number | null;
+}
+
+export interface DnsSettings {
+  flattenAllCnames: boolean;
+  multiProvider: boolean;
+  nsTtl: number;
+  secondaryOverrides: boolean;
+  foundationDns: boolean;
+  zoneMode: string;
+  nameservers: { type: NameserverType | string; nsSet: number | null };
+  soa: SoaRecord;
+}
+
+export interface DnsSettingsView {
+  zone: { name: string; plan: PlanId; type: string };
+  settings: DnsSettings;
+  nameServers: string[];
+  vanityNameServers: string[];
+  /** Account custom nameservers; null when the token cannot read them. */
+  customNameservers: Array<{ name: string; set: number; status: string | null }> | null;
+}
+
+export interface DnsSettingsPatch {
+  flattenAllCnames?: boolean;
+  multiProvider?: boolean;
+  secondaryOverrides?: boolean;
+  nsTtl?: number;
+  soa?: Partial<SoaRecord>;
+  nameservers?: { type: NameserverType; nsSet?: number };
+}
+
+export const dnsSettingsApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<DnsSettingsView>(zonePath(zoneId, '/dns-settings'), { signal }),
+  update: (zoneId: string, patch: DnsSettingsPatch, confirmed = false) =>
+    api<{ settings: DnsSettings; changed: boolean }>(zonePath(zoneId, '/dns-settings' + (confirmed ? '?confirm=true' : '')), { method: 'PATCH', body: patch }),
 };
 
 export const ACCESS_RULE_MODES = ['block', 'challenge', 'managed_challenge', 'js_challenge', 'whitelist'] as const;

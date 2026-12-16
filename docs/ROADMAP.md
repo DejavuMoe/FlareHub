@@ -120,8 +120,8 @@
 - ✅ 自定义证书上传、替换、优先级与删除（Business 及以上，上传前校验证书与私钥）；Keyless SSL 只读；SSL 页拆为设置 / 边缘证书 / 源站三个子视图。
 
 #### 5B DNS
-- DNS 设置：CNAME 展平、多提供商、SOA、NS TTL 等。
-- DNSSEC 高级项的 UI（多签名方、预签名、NSEC3），服务端已支持。
+- ✅ DNS 设置（DNS 标签页新增“设置”子视图）：展平所有 CNAME（付费套餐）、多提供商 DNS、辅助 DNS 覆盖、名称服务器切换（Cloudflare 标准或高级、账户自定义名称服务器，切换需确认）、NS TTL 与 SOA 记录（Enterprise），每项变更的前后值写入审计（MCP：`get_dns_settings`）。
+- ✅ DNSSEC 从 SSL 页移到 DNS 设置，并开放 NSEC3、多签名方与预签名（仅辅助区域）选项。
 - 记录扫描导入；自定义名称服务器；Secondary DNS 只读概览。
 
 #### 5C 安全

@@ -16,7 +16,8 @@ import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import { ClampedCode, EmptyState, PanelError, SearchField, SkeletonRows, Toolbar } from '../../components/layout';
 import { DateValue, Select } from '../../components/ui';
 import { UnsavedChangesGuard } from '../../components/unsaved';
-import { Panel, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
+import { DnsSettingsView } from './dns-settings-panel';
+import { Panel, Segmented, SuccessNote, downloadText, ttlLabel } from '../../components/workbench-ui';
 import {
   ApiError, dnsApi, hasCapability, queryClient, type DnsBatchInput, type DnsRecord, type DnsRecordInput,
 } from '../../lib/api';
@@ -49,8 +50,8 @@ function quickToDraft(quick: QuickRecord): Draft {
   };
 }
 
-/** Sorting, filtering and dialogs keep the table and its open row; only another tab replaces them. */
-const DNS_PLACE = ['tab'] as const;
+/** Sorting, filtering and dialogs keep the table and its open row; another tab or view replaces them. */
+const DNS_PLACE = ['tab', 'view'] as const;
 
 function toDraft(record?: DnsRecord): Draft {
   return {
@@ -160,7 +161,7 @@ function EditRow({ draft, setDraft, onSave, onCancel, busy, selectable, isNew }:
   </Table.Row>;
 }
 
-export function DnsTab({ zoneId }: { zoneId: string }) {
+function DnsRecordsView({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
   const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
@@ -477,4 +478,25 @@ export function DnsTab({ zoneId }: { zoneId: string }) {
     {importing && <ImportDialog zoneId={zoneId} canWrite={canWrite} onClose={() => setImporting(false)}
       onApplied={(message) => { setImporting(false); void afterWrite(message); }} />}
   </>;
+}
+
+const DNS_VIEWS = ['records', 'settings'] as const;
+type DnsView = (typeof DNS_VIEWS)[number];
+
+/** `view` = section: the records (default) or the zone's DNS settings. */
+export function DnsTab({ zoneId }: { zoneId: string }) {
+  const { t } = useTranslation();
+  const search = route.useSearch();
+  const navigate = useNavigate();
+  const view: DnsView = search.view === 'settings' ? 'settings' : 'records';
+  const setView = (next: DnsView) => void navigate({
+    to: '/zones/$zoneId', params: { zoneId },
+    search: (prev) => ({ ...prev, tab: 'dns' as const, view: next === 'records' ? undefined : next, item: undefined }),
+    replace: true,
+  });
+  return <div className="grid gap-4">
+    <Segmented label={t('dns_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
+      options={DNS_VIEWS.map((value) => ({ value, label: t('dns_view_' + value) }))} />
+    {view === 'records' ? <DnsRecordsView zoneId={zoneId} /> : <DnsSettingsView zoneId={zoneId} />}
+  </div>;
 }

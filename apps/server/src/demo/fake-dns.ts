@@ -541,6 +541,69 @@ export function registerDnsRoutes(): void {
     state.modified_on = nowIso();
     return clone(state);
   });
+
+  // --- DNS settings ------------------------------------------------------------------------
+  onZoneDeleted((zone) => dnsSettingsStore.delete(zone.id));
+  route('GET', '/zones/:zoneId/dns_settings', (req) => clone(dnsSettingsOf(req.zone)));
+  route('PATCH', '/zones/:zoneId/dns_settings', (req) => {
+    const zone = req.zone;
+    const body = (req.body ?? {}) as Record<string, any>;
+    const enterprise = zone.plan === 'enterprise';
+    if (body.flatten_all_cnames === true && zone.plan === 'free') fail(400, 1047, 'Flattening all CNAME records requires a paid plan');
+    if (body.ns_ttl !== undefined && !enterprise) fail(403, 1048, 'Changing the nameserver TTL requires an Enterprise plan');
+    if (body.soa !== undefined && !enterprise) fail(403, 1048, 'Changing the SOA record requires an Enterprise plan');
+    if (body.secondary_overrides !== undefined && zone.type !== 'secondary') fail(400, 1049, 'Secondary overrides apply to secondary zones only');
+    const type = body.nameservers?.type;
+    if (type === 'cloudflare.advanced' && !enterprise) fail(403, 1048, 'Advanced nameservers require an Enterprise plan');
+    if (type === 'custom.zone') fail(400, 1050, 'The zone has no custom nameservers configured');
+    if (type === 'custom.account' && !(CUSTOM_NS[zone.accountId] ?? []).some((ns) => ns.ns_set === (body.nameservers.ns_set ?? 1))) {
+      fail(400, 1051, 'No account custom nameserver set with that number');
+    }
+    const state = dnsSettingsOf(zone);
+    for (const key of ['flatten_all_cnames', 'multi_provider', 'secondary_overrides', 'ns_ttl'] as const) {
+      if (body[key] !== undefined) state[key] = body[key];
+    }
+    if (body.soa) state.soa = { ...state.soa, ...body.soa };
+    if (type) state.nameservers = type === 'custom.account' ? { type, ns_set: body.nameservers.ns_set ?? 1 } : { type };
+    return clone(state);
+  });
+  // Account custom nameservers: Northwind runs one set under its own domain.
+  route('GET', '/accounts/:accountId/custom_ns', (req) => clone(CUSTOM_NS[req.params.accountId ?? ''] ?? []));
+}
+
+// ---------------------------------------------------------------------------------------
+// DNS settings
+// ---------------------------------------------------------------------------------------
+
+type DnsSettingsState = Record<string, any> & { soa: Record<string, unknown> };
+const dnsSettingsStore = new Map<string, DnsSettingsState>();
+
+const CUSTOM_NS: Record<string, Array<{ ns_name: string; ns_set: number; status: string; zone_tag: string; dns_records: unknown[] }>> =
+  Object.fromEntries(ACCOUNTS.filter((account) => account.key === 'northwind').map((account) => [account.id,
+    ['ns1', 'ns2'].map((label, index) => ({
+      ns_name: `${label}.northwind-dns.example`, ns_set: 1, status: 'verified', zone_tag: account.id,
+      dns_records: [{ type: 'A', value: `198.51.100.${53 + index}` }, { type: 'AAAA', value: `2001:db8::${53 + index}` }],
+    }))]));
+
+function dnsSettingsOf(zone: DemoZone): DnsSettingsState {
+  let state = dnsSettingsStore.get(zone.id);
+  if (!state) {
+    state = {
+      flatten_all_cnames: false,
+      foundation_dns: false,
+      multi_provider: false,
+      ns_ttl: 86400,
+      secondary_overrides: false,
+      zone_mode: 'standard',
+      nameservers: { type: 'cloudflare.standard' },
+      soa: { mname: null, rname: 'dns.cloudflare.com', refresh: 10000, retry: 2400, expire: 604800, min_ttl: 1800, ttl: 3600 },
+      internal_dns: { reference_zone_id: null },
+    };
+    // A paid zone that already flattens every CNAME, so the demo shows both states.
+    if (zone.name === 'northwind-cdn.example') state.flatten_all_cnames = true;
+    dnsSettingsStore.set(zone.id, state);
+  }
+  return state;
 }
 
 // ---------------------------------------------------------------------------------------
