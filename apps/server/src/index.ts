@@ -1,4 +1,4 @@
-import { config } from './config';
+import { config, configWarnings } from './config';
 import { getMasterKey } from './crypto/vault';
 import { initDatabase } from './db';
 import { purgeAuthFailures } from './auth/login-limiter';
@@ -11,6 +11,8 @@ import { startDnsIndexer } from './services/dns-index';
 import { startDriftScheduler } from './services/drift';
 import { startRetention } from './services/retention';
 import { drainBulkJobs, recoverInterruptedBulkJobs } from './services/power-tweaks';
+
+for (const warning of configWarnings(config)) console.warn(`[flarehub] warning: ${warning}`);
 
 initDatabase();
 getMasterKey(); // fail fast on a malformed key; generates data/master.key on first start
