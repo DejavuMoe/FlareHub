@@ -35,6 +35,7 @@ export const enSecurity = {
   waf_turnedOff: "Turned {{name}} off",
   waf_toggleFailed: "Could not change it",
   waf_removed: "Removed {{name}}",
+  waf_rolledBack: "Change rolled back",
   waf_undoFailed: "Could not undo the change",
 
   // Summaries

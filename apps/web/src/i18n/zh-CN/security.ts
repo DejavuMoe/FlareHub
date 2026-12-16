@@ -37,6 +37,7 @@ export const zhCNSecurity = {
   waf_turnedOff: "已关闭 {{name}}",
   waf_toggleFailed: "无法更改",
   waf_removed: "已移除 {{name}}",
+  waf_rolledBack: "已回滚此更改",
   waf_undoFailed: "无法撤销此更改",
 
   // Summaries

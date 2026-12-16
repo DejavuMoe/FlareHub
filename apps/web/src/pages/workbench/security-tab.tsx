@@ -59,7 +59,7 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
     const snapshotId = result.snapshotId;
     if (!result.changed || !snapshotId) { notify.success(result.changed ? message : t('rul_noChanges')); return; }
     notifyWithUndo(message, () => void snapshotsApi.rollback(snapshotId)
-      .then(() => notify.info(t('ux_undone')))
+      .then(() => notify.info(t('waf_rolledBack')))
       .catch((error: unknown) => notify.error(t('waf_undoFailed'), describeError(error)))
       .finally(() => {
         void queryClient.invalidateQueries({ queryKey: wafKey(zoneId) });
