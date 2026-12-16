@@ -2,6 +2,7 @@
  * D1 console: databases (create / delete / read replication), table browser, SQL console with an explicit write
  * mode, and Time Travel.
  */
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
@@ -23,7 +24,7 @@ import { ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton, JsonView, SettingRow, formatBytes } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
 import {
-  D1_JURISDICTIONS, D1_LOCATION_HINTS, D1_NAME_PATTERN, storageApi, storageKeys, type D1Database,
+  D1_JURISDICTIONS, D1_LOCATION_HINTS, storageApi, storageKeys, type D1Database,
 } from '../lib/api-storage';
 import { notify } from '../lib/toast';
 import { D1ConsoleTab, D1TablesTab, D1TimeTravelTab, type HistoryEntry } from './storage/d1-tools';
@@ -49,7 +50,7 @@ function CreateDatabaseDialog({ accountId, onClose, onCreated }: {
   const [hint, setHint] = useState('');
   const [jurisdiction, setJurisdiction] = useState('');
   const [touched, setTouched] = useState(false);
-  const nameError = !name ? t('sto_required') : !D1_NAME_PATTERN.test(name) ? t('sto_d1NameInvalid') : null;
+  const nameError = !name ? t('sto_required') : !FORMATS.d1Name.test(name) ? t('sto_d1NameInvalid') : null;
   const create = useMutation({
     mutationFn: () => storageApi.d1Create(accountId, {
       name,

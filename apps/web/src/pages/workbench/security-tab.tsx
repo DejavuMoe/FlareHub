@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -36,7 +37,6 @@ import { useCan, PlanNeedBadge, planNeedText } from '../../components/access';
 const route = getRouteApi('/_app/zones/$zoneId');
 const EXCEPTION = 'exception-';
 const NEW_EXCEPTION = EXCEPTION + 'new';
-const RULESET_ID = /^[0-9a-f]{32}$/;
 
 const SECURITY_VIEWS = ['settings', 'events', 'tools', 'client', 'api'] as const;
 type SecurityView = (typeof SECURITY_VIEWS)[number];
@@ -172,7 +172,7 @@ function SecuritySettingsView({ zoneId }: { zoneId: string }) {
   function wafPanels(data: ManagedOverview) {
     const deployed = new Map(data.deployments.map((deployment) => [deployment.rulesetId, deployment]));
     const rulesets = orderedRulesets(data.rulesets, data.deployments);
-    const editingRuleset = item && RULESET_ID.test(item) ? data.rulesets.find((ruleset) => ruleset.id === item) : undefined;
+    const editingRuleset = item && FORMATS.cfId.test(item) ? data.rulesets.find((ruleset) => ruleset.id === item) : undefined;
     const editingException = item?.startsWith(EXCEPTION) && item !== NEW_EXCEPTION
       ? data.exceptions.find((exception) => exception.ruleId === item.slice(EXCEPTION.length)) : undefined;
     const busy = (kind: 'deployment' | 'exception', id: string) => toggle.isPending && toggle.variables?.kind === kind && toggle.variables.id === id;

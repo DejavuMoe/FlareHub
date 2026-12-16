@@ -1,3 +1,4 @@
+import { pattern } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -7,7 +8,7 @@ import { ApiError } from '../lib/errors';
 import { jsonBody, type AppEnv } from '../lib/http';
 import { seg } from '../services/dev-platform';
 import { actorFrom, zoneFromRequest, type ZoneContext } from '../services/zone-context';
-import { HOSTNAME, audited, foreignHosts } from './certificates';
+import { audited, foreignHosts } from './certificates';
 
 /**
  * Authenticated Origin Pulls with the zone's own client certificates. Three independent layers, the most specific
@@ -78,7 +79,7 @@ const AssociationSchema = z
     config: z
       .array(
         z.object({
-          hostname: z.string().trim().toLowerCase().max(253).regex(HOSTNAME, 'Not a valid hostname'),
+          hostname: z.string().trim().toLowerCase().max(253).regex(...pattern('wildcardHostname')),
           certificateId: z.string().trim().min(1).max(36),
           /** `null` removes the association. */
           enabled: z.boolean().nullable(),

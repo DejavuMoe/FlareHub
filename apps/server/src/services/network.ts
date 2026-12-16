@@ -1,3 +1,4 @@
+import { CidrText, FORMATS } from '@flarehub/shared';
 import { z } from 'zod';
 import type { AuthPrincipal } from '../auth/rbac';
 import { recordAudit } from '../audit/logger';
@@ -224,7 +225,6 @@ export async function getTunnelConfig(ctx: AccountContext, tunnelId: string) {
 
 const SERVICE_RE =
   /^(?:https?:\/\/[^\s]+|tcp:\/\/[^\s]+|ssh:\/\/[^\s]+|rdp:\/\/[^\s]+|smb:\/\/[^\s]+|unix:[^\s]+|unix\+tls:[^\s]+|http_status:[1-5]\d\d|hello_world|bastion|socks5)$/;
-const HOSTNAME_RE = /^(\*\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i;
 
 export const IngressRuleSchema = z
   .object({
@@ -311,7 +311,7 @@ function ingressIssues(ingress: Array<{ hostname?: string; path?: string; servic
       issues.push(`Rule #${n}: service credentials are redacted; enter the real credentials or remove them`);
     }
     const host = rule.hostname?.trim();
-    if (host && host !== '*' && !HOSTNAME_RE.test(host)) issues.push(`Rule #${n}: invalid hostname '${host}'`);
+    if (host && host !== '*' && !FORMATS.wildcardHostname.test(host.toLowerCase())) issues.push(`Rule #${n}: invalid hostname '${host}'`);
     if (i < ingress.length - 1 && isCatchAll(rule)) {
       issues.push(`Rule #${n} matches every request but is not the last rule; rules after it are unreachable`);
     }
@@ -781,43 +781,15 @@ export async function hostnameDnsStatus(principal: AuthPrincipal, ctx: AccountCo
 // Private networks (tunnel routes / virtual networks)
 // ---------------------------------------------------------------------------------------
 
-function isIpv4(text: string): boolean {
-  const parts = text.split('.');
-  return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
-}
-
-function isIpv6(text: string): boolean {
-  if (!/^[0-9a-f:.]+$/i.test(text) || !text.includes(':')) return false;
-  const doubles = text.split('::').length - 1;
-  if (doubles > 1) return false;
-  const groups = text.split(':').filter(Boolean);
-  return groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g) || isIpv4(g)) && groups.length <= 8;
-}
-
-/** `10.0.0.0/8`, `192.168.1.10/32`, `2001:db8::/32`. */
-export function isCidr(value: string): boolean {
-  const m = /^([^/]+)\/(\d{1,3})$/.exec(value.trim());
-  if (!m) return false;
-  const prefix = Number(m[2]);
-  if (isIpv4(m[1]!)) return prefix <= 32;
-  if (isIpv6(m[1]!)) return prefix <= 128;
-  return false;
-}
-
-const CidrSchema = z
-  .string()
-  .trim()
-  .max(64)
-  .refine(isCidr, 'Enter a network in CIDR notation, e.g. 10.0.0.0/8, 192.168.1.10/32 or 2001:db8::/32');
 const RouteCommentSchema = z.string().trim().max(100).regex(PRINTABLE_RE, 'Comment must not contain control characters');
 
 export const TunnelRouteCreateSchema = z.object({
-  network: CidrSchema,
+  network: CidrText,
   comment: RouteCommentSchema.optional(),
   virtualNetworkId: z.string().trim().uuid().optional(),
 });
 export const TunnelRouteUpdateSchema = z
-  .object({ network: CidrSchema.optional(), comment: RouteCommentSchema.optional(), virtualNetworkId: z.string().trim().uuid().optional() })
+  .object({ network: CidrText.optional(), comment: RouteCommentSchema.optional(), virtualNetworkId: z.string().trim().uuid().optional() })
   .refine((v) => Object.values(v).some((x) => x !== undefined), 'Nothing to update');
 
 export function serializeTunnelRoute(raw: unknown) {

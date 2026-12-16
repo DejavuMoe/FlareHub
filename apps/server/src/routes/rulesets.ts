@@ -1,3 +1,4 @@
+import { formatted } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -32,7 +33,7 @@ const RulesetPutSchema = z.object({
   rules: z.array(z.record(z.string(), z.unknown())).max(1000),
 });
 
-const RuleId = z.string().regex(/^[0-9a-f]{32}$/i, 'Rule ids are 32 hexadecimal characters');
+const RuleId = formatted('cfId');
 
 const Position = z.union([
   z.object({ index: z.number().int().min(1).max(1000) }).strict(),

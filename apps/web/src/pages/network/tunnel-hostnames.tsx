@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import type { TFunction } from 'i18next';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
@@ -223,7 +224,6 @@ export function splitHostname(hostname: string, zones: Zone[]): { zone: Zone; su
 }
 
 const SUBDOMAIN_RE = /^(\*|\*\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
-const HOSTNAME_RE = /^(\*\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i;
 
 const dnsVariants = { routed: 'success', unproxied: 'warning', elsewhere: 'warning', missing: 'error', no_zone: 'neutral' } as const;
 
@@ -458,7 +458,7 @@ function HostnameForm({ accountId, tunnel, config, index, rule, dns, zoneList, o
   const hostname = (mode === 'zone' ? (sub.trim() ? `${sub.trim()}.${zone?.name ?? ''}` : zone?.name ?? '') : custom.trim()).toLowerCase();
   const hostIssue = mode === 'zone'
     ? (!zone ? 'net_errZone' : sub.trim() && !SUBDOMAIN_RE.test(sub.trim()) ? 'net_errSubdomain' : null)
-    : (!HOSTNAME_RE.test(custom.trim()) ? 'net_errHostname' : null);
+    : (!FORMATS.wildcardHostname.test(custom.trim().toLowerCase()) ? 'net_errHostname' : null);
   const svcIssue = serviceIssue(kind, target);
   const oIssues = originIssues(origin);
   const invalid = Boolean(hostIssue || svcIssue || Object.keys(oIssues).length);
@@ -466,7 +466,7 @@ function HostnameForm({ accountId, tunnel, config, index, rule, dns, zoneList, o
   const hostChanged = editing && hostname !== originalHost;
   const oldSplit = editing ? split : null;
   // Zone that holds the CNAME: the picked zone, or the zone a typed hostname falls in.
-  const dnsZone = mode === 'zone' ? zone : HOSTNAME_RE.test(custom.trim()) ? splitHostname(custom.trim(), zoneList)?.zone : undefined;
+  const dnsZone = mode === 'zone' ? zone : FORMATS.wildcardHostname.test(custom.trim().toLowerCase()) ? splitHostname(custom.trim(), zoneList)?.zone : undefined;
   const showDns = Boolean(dnsZone);
   const dnsWanted = dnsChoice ?? (!editing || hostChanged || dns?.status !== 'routed');
   const advancedSet = Object.keys(rule?.originRequest ?? {}).length > 0;

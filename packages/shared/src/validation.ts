@@ -18,12 +18,39 @@ export const FORMATS = {
   telegramChatId: /^-?\d{1,16}$/,
   telegramSecret: /^[A-Za-z0-9_-]{1,256}$/,
   telegramUserId: /^\d{1,16}$/,
+  /**
+   * A host name (lower case): labels of letters, digits and inner hyphens, the last one starting with a letter.
+   * Custom nameservers, and the custom domains of Workers, Pages and R2.
+   */
+  hostname: /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/,
+  /** A host name that may start with `*.`, `_` allowed in labels (lower case): certificate hosts, tunnel hostnames. */
+  wildcardHostname: /^(?:\*\.)?(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z][a-z0-9-]{1,62}$/,
+  /** A name in the SOA record: `_` allowed, any case, an optional trailing dot. */
+  dnsName: /^(?=.{1,253}\.?$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{1,63}\.?$/i,
+  /** The host of a Zone Lockdown URL pattern (lower case), where `*` may stand for a label. */
+  urlPatternHost: /^(?:\*\.)?[a-z0-9*_-]+(?:\.[a-z0-9_-]+)*$/,
+  workerName: /^[a-z0-9_][a-z0-9_-]*$/,
+  pagesProjectName: /^[a-z0-9][a-z0-9-]*$/,
+  d1Name: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,
+  r2Bucket: /^[a-z0-9][a-z0-9-]*[a-z0-9]$/,
+  /** Binding and environment variable names: JavaScript identifiers. */
+  varName: /^[A-Za-z_$][A-Za-z0-9_$]*$/,
+  isoDate: /^\d{4}-\d{2}-\d{2}$/,
+  printableAscii: /^[\x20-\x7e]+$/,
+  /** Any URI with a scheme (security.txt fields). */
+  uri: /^[a-z][a-z0-9+.-]*:\S+$/i,
+  /** RFC 5646 tags separated by commas, such as `en, zh-CN`. */
+  languageTags: /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*(?:\s*,\s*[a-z]{2,8}(?:-[a-z0-9]{1,8})*)*$/i,
+  /** ISO 3166-1 alpha-2, or T1 for Tor exit nodes. */
+  countryCode: /^(?:[A-Z]{2}|T1)$/i,
 } as const;
 
-export type FormatName = keyof typeof FORMATS;
+export type PatternName = keyof typeof FORMATS;
+/** Named formats: the patterns above, and `cidr` (checked by `isCidr`). */
+export type FormatName = PatternName | 'cidr';
 
 /** English explanation sent by the server; forms show their own text for `format`. */
-const FORMAT_HINTS: Record<FormatName, string> = {
+export const FORMAT_HINTS: Record<FormatName, string> = {
   cfId: 'Expected a 32-character hexadecimal ID',
   resourceId: 'Expected letters, digits, "_" or "-" (at most 64)',
   totp: 'Expected a 6-digit code',
@@ -31,22 +58,57 @@ const FORMAT_HINTS: Record<FormatName, string> = {
   telegramChatId: 'Expected a numeric chat ID',
   telegramSecret: 'Use letters, digits, "_" or "-" (at most 256)',
   telegramUserId: 'Expected a numeric Telegram user ID',
+  hostname: 'Enter a hostname such as app.example.com',
+  wildcardHostname: 'Enter a hostname such as example.com or *.example.com',
+  dnsName: 'Enter a DNS name, such as ns1.example.com',
+  urlPatternHost: 'Enter a hostname; * may stand for one label',
+  workerName: 'Use lowercase letters, digits, "-" or "_" (must not start with "-")',
+  pagesProjectName: 'Use lowercase letters, digits and "-" (must start with a letter or digit)',
+  d1Name: 'Use letters, digits, "-" and "_" (must start with a letter or digit)',
+  r2Bucket: 'Use lowercase letters, digits and "-" (no leading or trailing "-")',
+  varName: 'Use letters, digits, "_" and "$" (must not start with a digit)',
+  isoDate: 'Use the YYYY-MM-DD format',
+  printableAscii: 'Use printable ASCII',
+  uri: 'Expected a URI such as mailto:security@example.com',
+  languageTags: 'Expected language tags separated by commas, such as en, zh-CN',
+  countryCode: 'Expected a two-letter country code, or T1 for Tor',
+  cidr: 'Enter a network in CIDR notation, e.g. 10.0.0.0/8, 192.168.1.10/32 or 2001:db8::/32',
 };
 
-const FORMAT_BY_PATTERN = new Map<string, FormatName>(
-  (Object.entries(FORMATS) as Array<[FormatName, RegExp]>).map(([name, pattern]) => [pattern.toString(), name]),
+const FORMAT_BY_PATTERN = new Map<string, PatternName>(
+  (Object.entries(FORMATS) as Array<[PatternName, RegExp]>).map(([name, pattern]) => [pattern.toString(), name]),
 );
 
 /** A string in one of the named formats. */
-export function formatted(name: FormatName) {
+export function formatted(name: PatternName) {
   return z.string().regex(FORMATS[name], FORMAT_HINTS[name]);
 }
+
+/** `z.string()….regex(...pattern('workerName'))`: the named pattern and its message, after other checks. */
+export function pattern(name: PatternName): [RegExp, string] {
+  return [FORMATS[name], FORMAT_HINTS[name]];
+}
+
+/** An email address, by the same rule as the server's `z.email()`. */
+export function isEmail(value: string): boolean {
+  return z.regexes.email.test(value);
+}
+
+const CIDR = z.union([z.cidrv4(), z.cidrv6()]);
+
+/** An IPv4 or IPv6 network in CIDR notation: `10.0.0.0/8`, `192.168.1.10/32`, `2001:db8::/32`. */
+export function isCidr(value: string): boolean {
+  return CIDR.safeParse(value.trim()).success;
+}
+
+/** A network in CIDR notation, reported as the `cidr` format. */
+export const CidrText = z.string().trim().max(64).refine(isCidr, { message: FORMAT_HINTS.cidr, params: { format: 'cidr' } });
 
 /**
  * A trimmed string that is empty, missing, or in the named format; reported like `formatted()` when it is not.
  * Empty comes out as `undefined`.
  */
-export function optionalFormatted(name: FormatName) {
+export function optionalFormatted(name: PatternName) {
   return z.string().trim()
     .refine((value) => value === '' || FORMATS[name].test(value), { message: FORMAT_HINTS[name], params: { format: name } })
     .transform((value) => value || undefined)

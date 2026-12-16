@@ -7,6 +7,7 @@
  * variables, web analytics tokens) are write-only: they are forwarded to Cloudflare and never
  * returned, logged or audited.
  */
+import { formatted, pattern } from '@flarehub/shared';
 import { z } from 'zod';
 import { cfFetch, CloudflareApiError, type CfAuth, type CfResultInfo } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
@@ -42,25 +43,18 @@ const clamp = (value: number, max: number) => Math.max(1, Math.min(Math.trunc(va
 // =======================================================================================
 
 /** Worker script names (schema: `^[a-z0-9_][a-z0-9-_]*$`); 63 chars so they fit a workers.dev label. */
-export const WorkerNameSchema = z.string().trim().min(1).max(63).regex(/^[a-z0-9_][a-z0-9-_]*$/, {
-  message: 'Use lowercase letters, digits, "-" or "_" (must not start with "-")',
-});
+export const WorkerNameSchema = z.string().trim().min(1).max(63).regex(...pattern('workerName'));
 /** Pages project names (schema: `^[a-z0-9][a-z0-9-]*$`). */
-export const PagesProjectNameSchema = z.string().trim().min(1).max(63).regex(/^[a-z0-9][a-z0-9-]*$/, {
-  message: 'Use lowercase letters, digits and "-" (must start with a letter or digit)',
-});
-const CompatibilityDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Use the YYYY-MM-DD format' });
+export const PagesProjectNameSchema = z.string().trim().min(1).max(63).regex(...pattern('pagesProjectName'));
+const CompatibilityDateSchema = formatted('isoDate');
 const CompatibilityFlagsSchema = z.array(z.string().trim().min(1).max(100).regex(/^[a-z0-9_]+$/, {
   message: 'Flags use lowercase letters, digits and "_"',
 })).max(50);
 /** Binding / environment variable names: JavaScript identifiers. */
-const VarNameSchema = z.string().trim().min(1).max(128).regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, {
-  message: 'Use letters, digits and "_" (must not start with a digit)',
-});
+const VarNameSchema = z.string().trim().min(1).max(128).regex(...pattern('varName'));
 const VarValueSchema = z.string().max(65_536);
-/** Hostname pattern of Pages custom domains (also used for Worker custom domains). */
-const HostnameSchema = z.string().trim().toLowerCase().min(3).max(253)
-  .regex(/^([a-z0-9][-a-z0-9]*\.)+[-a-z0-9]{2,20}$/, { message: 'Enter a fully qualified hostname such as app.example.com' });
+/** Custom domains of Pages projects and Workers. */
+const HostnameSchema = z.string().trim().toLowerCase().min(3).max(253).regex(...pattern('hostname'));
 /** Five-field cron expression (Cloudflare Cron Triggers syntax). */
 export const CronSchema = z.string().trim().min(9).max(100).refine(
   (value) => {

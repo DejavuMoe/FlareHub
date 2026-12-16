@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -24,7 +25,6 @@ import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
 
-const VAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 type VarKind = 'plain_text' | 'json' | 'secret_text';
 
 const isVarBinding = (b: SafeBinding) => b.type === 'plain_text' || b.type === 'json' || Boolean(b.redacted);
@@ -64,7 +64,7 @@ function VariableDialog({ accountId, name, existing, taken, onClose }: {
     ? existing.type === 'json' ? JSON.stringify(existing.json, null, 2) : String(existing.text ?? '') : '';
   const [value, setValue] = useState(initialValue);
   const trimmed = varName.trim();
-  const nameError = trimmed && !VAR_NAME.test(trimmed) ? t('cmp_varNameInvalid')
+  const nameError = trimmed && !FORMATS.varName.test(trimmed) ? t('cmp_varNameInvalid')
     : !existing && taken.includes(trimmed) ? t('cmp_varNameTaken') : undefined;
   let jsonError: string | undefined;
   if (kind === 'json' && value.trim()) {

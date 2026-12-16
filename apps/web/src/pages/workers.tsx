@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
@@ -29,7 +30,6 @@ const STARTER = `export default {
   },
 };`;
 
-const WORKER_NAME = /^[a-z0-9_][a-z0-9-_]*$/;
 
 // =======================================================================================
 // Create / delete
@@ -47,7 +47,7 @@ function CreateWorkerDialog({ accountId, subdomain, onClose, onCreated }: {
   const [date, setDate] = useState(today);
   const [workersDev, setWorkersDev] = useState(true);
   const trimmed = name.trim();
-  const invalidName = trimmed !== '' && (!WORKER_NAME.test(trimmed) || trimmed.length > 63);
+  const invalidName = trimmed !== '' && (!FORMATS.workerName.test(trimmed) || trimmed.length > 63);
   const create = useMutation({
     mutationFn: () => computeApi.createWorker(accountId, { name: trimmed, compatibilityDate: date || undefined, enableWorkersDev: workersDev }),
     onSuccess: (result) => {

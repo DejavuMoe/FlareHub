@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
@@ -19,7 +20,6 @@ import { DeleteProjectDialog, PagesDetail, sourceLabel, type PagesView } from '.
 import { DataTable, PageFooter } from '../components/data-table';
 
 const route = getRouteApi('/_app/pages');
-const PROJECT_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 // =======================================================================================
 // Create
@@ -30,7 +30,7 @@ function CreateProjectDialog({ accountId, onClose, onCreated }: { accountId: str
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('main');
   const trimmed = name.trim();
-  const invalidName = trimmed !== '' && (!PROJECT_NAME.test(trimmed) || trimmed.length > 63);
+  const invalidName = trimmed !== '' && (!FORMATS.pagesProjectName.test(trimmed) || trimmed.length > 63);
   const create = useMutation({
     mutationFn: () => computeApi.createProject(accountId, { name: trimmed, productionBranch: branch.trim() }),
     onSuccess: (result) => {

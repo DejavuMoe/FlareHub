@@ -1,3 +1,4 @@
+import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
@@ -18,7 +19,6 @@ import { deleteWithUndo } from '../../lib/undo';
 export const settingsKey = (zoneId: string) => ['zone', zoneId, 'dns-settings'] as const;
 const transfersKey = (zoneId: string) => ['zone', zoneId, 'dns-transfers'] as const;
 
-const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const SETS = [1, 2, 3, 4, 5];
 
 /** The account's custom nameservers by set, in set order. */
@@ -42,7 +42,7 @@ export function CustomNameserversDialog({ zoneId, data, onClose }: { zoneId: str
   const canManage = data.canManageNameservers;
   const usedSet = data.settings.nameservers.type === 'custom.account' ? data.settings.nameservers.nsSet ?? 1 : null;
   const cleaned = name.trim().toLowerCase().replace(/\.$/, '');
-  const invalid = !HOSTNAME.test(cleaned);
+  const invalid = !FORMATS.hostname.test(cleaned);
 
   const add = useMutation({
     mutationFn: () => customNameserversApi.create(data.zone.accountId, { name: cleaned, set }),

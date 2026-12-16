@@ -1,3 +1,4 @@
+import { pattern } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
@@ -83,11 +84,9 @@ const packsPath = (ctx: ZoneContext) => `/zones/${seg('zoneId', ctx.zone.cfZoneI
 
 export const CERTIFICATE_AUTHORITIES = ['google', 'lets_encrypt', 'ssl_com'] as const;
 
-export const HOSTNAME = /^(\*\.)?(?=.{1,253}$)(?!-)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/;
-
 const OrderSchema = z
   .object({
-    hosts: z.array(z.string().trim().toLowerCase().regex(HOSTNAME, 'Enter hostnames such as example.com or *.example.com')).min(1).max(50),
+    hosts: z.array(z.string().trim().toLowerCase().regex(...pattern('wildcardHostname'))).min(1).max(50),
     certificateAuthority: z.enum(CERTIFICATE_AUTHORITIES).default('google'),
     validationMethod: z.enum(['txt', 'http', 'email']).default('txt'),
     validityDays: z.union([z.literal(14), z.literal(30), z.literal(90), z.literal(365)]).default(90),
