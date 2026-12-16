@@ -539,3 +539,41 @@ export const securityTxtApi = {
   save: (zoneId: string, file: SecurityTxt) => api<{ securityTxt: SecurityTxt }>(securityTxtPath(zoneId), { method: 'PUT', body: file }),
   remove: (zoneId: string) => api<{ deleted: true }>(securityTxtPath(zoneId), { method: 'DELETE' }),
 };
+
+// ---- Leaked credentials detection ----------------------------------------------------------------
+
+/** A custom detection location: ruleset expressions that find the username (and optionally the password) in a request. */
+export interface CredentialDetection {
+  id: string;
+  username: string;
+  password: string | null;
+}
+
+export interface CredentialDetectionInput {
+  username: string;
+  password?: string;
+}
+
+/** `detections` is null where custom locations are not available (below Enterprise, or not entitled). */
+export interface LeakedCredentialsView {
+  zone: { name: string; plan: PlanId };
+  enabled: boolean;
+  customAvailable: boolean;
+  detections: CredentialDetection[] | null;
+  fields: Array<{ field: string; minPlan: PlanId }>;
+}
+
+export const leakedCredentialsKey = (zoneId: string) => ['zone', zoneId, 'leaked-credentials'] as const;
+
+const leakedPath = (zoneId: string) => `${endpoint('/zones', zoneId)}/leaked-credentials`;
+
+export const leakedCredentialsApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<LeakedCredentialsView>(leakedPath(zoneId), { signal }),
+  setEnabled: (zoneId: string, enabled: boolean) =>
+    api<{ enabled: boolean; snapshotId: string | null; changed: boolean }>(`${leakedPath(zoneId)}/status`, { method: 'PUT', body: { enabled } }),
+  create: (zoneId: string, input: CredentialDetectionInput) =>
+    api<{ detection: CredentialDetection }>(`${leakedPath(zoneId)}/detections`, { method: 'POST', body: input }),
+  update: (zoneId: string, id: string, input: CredentialDetectionInput) =>
+    api<{ detection: CredentialDetection }>(`${leakedPath(zoneId)}/detections/${encodeURIComponent(id)}`, { method: 'PUT', body: input }),
+  remove: (zoneId: string, id: string) => api<{ deleted: string }>(`${leakedPath(zoneId)}/detections/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};

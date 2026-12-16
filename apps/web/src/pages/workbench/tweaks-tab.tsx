@@ -93,7 +93,8 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
       ? { ...item, current: value, compliant: item.recommended === null ? item.compliant : value === item.recommended } : item),
   }), {
     mutationFn: ({ tweak, value, force }) => tweaksApi.apply(zoneId, tweak.id, { value, force }),
-    invalidate: [['zone', zoneId, 'snapshots']],
+    // The Security tab's leaked credentials panel shows the same switch.
+    invalidate: [['zone', zoneId, 'snapshots'], ['zone', zoneId, 'leaked-credentials']],
     silent: (error) => error instanceof ApiError && error.status === 422,
     onSuccess: (result, { tweak, undo, force }) => {
       setForcing(null);
