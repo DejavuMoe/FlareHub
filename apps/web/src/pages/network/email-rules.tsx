@@ -13,13 +13,14 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions } from '../../components/layout';
 import { BadgeSlot, DialogActions, Truncated, notifyError } from '../../components/network-ui';
 import { IssueList } from '../../components/platform-ui';
-import { Confirm, ErrorNotice, Modal, Select } from '../../components/ui';
+import { ErrorNotice, Modal, Select } from '../../components/ui';
 import { SettingRow } from '../../components/workbench-ui';
 import { queryClient, type Zone } from '../../lib/api';
 import {
-  netApi, netKeys, type CatchAllAction, type CatchAllRule, type EmailAction, type EmailRule, type EmailRuleInput,
+  netApi, netKeys, type CatchAllAction, type CatchAllRule, type EmailAction, type EmailRouting, type EmailRule, type EmailRuleInput,
 } from '../../lib/api-network';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import {
   ActionBadge, actionTarget, isCatchAllRule, isSimpleRule, isWranglerManaged, ruleAddress, useCatchAll, useEmailAddresses,
   useEmailRouting, verifiedAddresses, type EmailView,
@@ -142,7 +143,7 @@ function actionValid(kind: ActionKind, destination: string, worker: string) {
 export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite: boolean; onView: (view: EmailView) => void }) {
   const { t } = useTranslation();
   const routing = useEmailRouting(zone);
-  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit' | 'delete'; rule: EmailRule } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit'; rule: EmailRule } | null>(null);
   const rules = [...(routing.data?.rules ?? [])].filter((rule) => !isCatchAllRule(rule))
     .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || (ruleAddress(a) ?? '').localeCompare(ruleAddress(b) ?? ''));
   const [toggling, setToggling] = useState<string | null>(null);
@@ -158,13 +159,11 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
     onError: (error) => notifyError(t('net_ruleToggleFailed'), error),
     onSettled: () => setToggling(null),
   });
-  const remove = useMutation({
-    mutationFn: (rule: EmailRule) => netApi.deleteEmailRule(zone.cfZoneId, rule.id),
-    onSuccess: (_, rule) => {
-      notify.success(t('net_ruleDeleted', { address: ruleAddress(rule) ?? rule.name ?? rule.id }));
-      invalidateEmail(zone.cfZoneId);
-      setDialog(null);
-    },
+  const remove = (rule: EmailRule) => deleteWithUndo<EmailRouting>({
+    queryKey: netKeys.email(zone.cfZoneId),
+    hide: (data) => ({ ...data, rules: data.rules.filter((item) => item.id !== rule.id) }),
+    commit: () => netApi.deleteEmailRule(zone.cfZoneId, rule.id),
+    message: t('net_ruleDeleted', { address: ruleAddress(rule) ?? rule.name ?? rule.id }),
   });
 
   const columns = [
@@ -212,7 +211,7 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
                 <RowActions label={t('net_ruleActions', { address: address ?? rule.id })} actions={[
                   editable && simple && { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setDialog({ kind: 'edit', rule }) },
                   address ? { label: t('net_copyAddress'), icon: CopyIcon, onSelect: () => void navigator.clipboard?.writeText(address) } : null,
-                  editable && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => setDialog({ kind: 'delete', rule }) },
+                  editable && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(rule) },
                 ]} />
               </Table.Cell>
             </Table.Row>;
@@ -227,9 +226,6 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
 
     {(dialog?.kind === 'add' || dialog?.kind === 'edit') && <RuleDialog zone={zone} rule={dialog.kind === 'edit' ? dialog.rule : undefined}
       existing={rules} onView={onView} onClose={() => setDialog(null)} />}
-    {dialog?.kind === 'delete' && <Confirm title={t('net_deleteRuleTitle')} action={t('delete')}
-      description={t('net_deleteRulePrompt', { address: ruleAddress(dialog.rule) ?? dialog.rule.name ?? dialog.rule.id })}
-      busy={remove.isPending} error={remove.error} onClose={() => setDialog(null)} onConfirm={() => remove.mutate(dialog.rule)} />}
   </div>;
 }
 

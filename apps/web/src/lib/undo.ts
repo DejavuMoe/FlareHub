@@ -198,6 +198,28 @@ export function flushPendingUndo() {
   }
 }
 
+/**
+ * The cached data as the server last returned it, with items that pending deletes hide still in it. Writes that
+ * send a whole list (CORS, lifecycle and lock rules, cron triggers) must start from this, not from what is on
+ * screen, or saving another change during the undo window would delete the hidden item for good.
+ */
+export function serverData<TData>(queryKey: QueryKey): TData | undefined {
+  const entry = raw.get(hashKey(queryKey));
+  return (entry ? entry.data : queryClient.getQueryData(queryKey)) as TData | undefined;
+}
+
+/**
+ * Sends the pending deletes of one query now. For editors that address items by position or rewrite the whole
+ * list from what is on screen (moving a rule, the JSON editor): once the user moves on, the delete is settled
+ * first, so positions on screen and on the server agree.
+ */
+export function commitPending(queryKey: QueryKey) {
+  const hash = hashKey(queryKey);
+  const due = operations.filter((operation) => operation.hash === hash);
+  if (!due.length) return Promise.resolve();
+  return Promise.allSettled(due.map((operation) => operation.run())).then(() => undefined);
+}
+
 /** Number of deferred actions still inside their undo window. */
 export function pendingUndoCount() {
   return operations.length;

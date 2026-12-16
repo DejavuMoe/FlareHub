@@ -9,13 +9,14 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ListItem, Panel, SearchField, SkeletonBlock, SkeletonRows, SplitView, Toolbar } from '../../components/layout';
 import { QuotaBar, QuotaCount } from '../../components/rules-ui';
-import { Confirm, ErrorNotice } from '../../components/ui';
+import { ErrorNotice } from '../../components/ui';
 import { PlanBadge } from '../../components/workbench-ui';
 import { ApiError, hasCapability, queryClient } from '../../lib/api';
 import {
   rulesApi, rulesKey, type PhaseState, type RuleOperationResult, type RulesOverview, type RulesetRule, type RulesetSnapshotState,
 } from '../../lib/api-rules';
 import { notify } from '../../lib/toast';
+import { commitPending, deleteWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
 import { ruleFromTemplate, templateRuleFrom } from './rule-templates';
 import { AccessRulesPanel, RuleTester } from './rules-tools';
@@ -54,7 +55,6 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const [jsonOpen, setJsonOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [templateForm, setTemplateForm] = useState<TemplateFormTarget | null>(null);
-  const [deleting, setDeleting] = useState<RulesetRule | null>(null);
 
   const data = overview.data;
   const phases = data?.phases ?? [];
@@ -64,7 +64,10 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const setSearch = (next: { view?: string; item?: string }, replace = true) => void navigate({
     to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'rulesets' as const, ...next }), replace,
   });
-  const openRule = (rule: RulesetRule) => rule.id && setSearch({ view: current?.phase, item: rule.id }, false);
+  // Editors address rules by position or rewrite the whole phase from what is on screen, so a delete still in
+  // its undo window is sent before one opens.
+  const settlePending = () => void commitPending(rulesKey(zoneId));
+  const openRule = (rule: RulesetRule) => { if (rule.id) { settlePending(); setSearch({ view: current?.phase, item: rule.id }, false); } };
   const closeEditor = () => { setSeed(undefined); setSearch({ item: undefined }); };
 
   function applyRuleset(phase: string, ruleset: RulesetSnapshotState) {
@@ -130,16 +133,22 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
     onError: failed(t('rul_duplicateFailed')),
   });
 
-  const remove = useMutation({
-    mutationFn: ({ phase, rule }: { phase: string; rule: RulesetRule }) => rulesApi.deleteRule(zoneId, phase, rule.id!),
-    onSuccess: (result, { rule }) => {
-      applyResult(result);
-      setDeleting(null);
-      notify.success(t('rul_ruleDeleted'), ruleName(rule, t('rul_untitled')));
-    },
+  const remove = (phase: string, rule: RulesetRule) => deleteWithUndo<RulesOverview>({
+    queryKey: rulesKey(zoneId),
+    hide: (cached) => ({
+      ...cached,
+      phases: cached.phases.map((entry) => {
+        if (entry.phase !== phase || !entry.rules.some((other) => other.id === rule.id)) return entry;
+        const rules = entry.rules.filter((other) => other.id !== rule.id);
+        return { ...entry, rules, used: rules.length, remaining: Math.max(0, entry.limit - rules.length) };
+      }),
+    }),
+    commit: () => rulesApi.deleteRule(zoneId, phase, rule.id!),
+    message: t('ux_deleted', { name: ruleName(rule, t('rul_untitled')) }),
+    invalidate: [['zone', zoneId, 'snapshots']],
   });
 
-  const busyRuleId = [toggle, move, duplicate, remove].find((mutation) => mutation.isPending)?.variables?.rule.id ?? null;
+  const busyRuleId = [toggle, move, duplicate].find((mutation) => mutation.isPending)?.variables?.rule.id ?? null;
 
   const rows = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -168,12 +177,12 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
     switch (action) {
       case 'edit': return openRule(rule);
       case 'duplicate': return duplicate.mutate({ phase, rule });
-      case 'top': return move.mutate({ phase, rule, index: 1 });
-      case 'up': return move.mutate({ phase, rule, index: index });
-      case 'down': return move.mutate({ phase, rule, index: index + 2 });
-      case 'bottom': return move.mutate({ phase, rule, index: total });
+      case 'top': return void commitPending(rulesKey(zoneId)).then(() => move.mutate({ phase, rule, index: 1 }));
+      case 'up': return void commitPending(rulesKey(zoneId)).then(() => move.mutate({ phase, rule, index: index }));
+      case 'down': return void commitPending(rulesKey(zoneId)).then(() => move.mutate({ phase, rule, index: index + 2 }));
+      case 'bottom': return void commitPending(rulesKey(zoneId)).then(() => move.mutate({ phase, rule, index: total }));
       case 'template': return setTemplateForm({ kind: 'create', phase, rule: templateRuleFrom(rule) });
-      case 'delete': remove.reset(); return setDeleting(rule);
+      case 'delete': return remove(phase, rule);
     }
   }
 
@@ -198,10 +207,10 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
           <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} title={t('refresh')}
             loading={overview.isFetching} onClick={() => void overview.refetch()} />
           <Button size="sm" icon={BooksIcon} onClick={() => setLibraryOpen(true)}>{t('rul_templates')}</Button>
-          {canWrite && !current.error && <Button size="sm" icon={BracketsCurlyIcon} onClick={() => setJsonOpen(true)}>{t('rul_editJson')}</Button>}
+          {canWrite && !current.error && <Button size="sm" icon={BracketsCurlyIcon} onClick={() => { settlePending(); setJsonOpen(true); }}>{t('rul_editJson')}</Button>}
           {canWrite && !current.error && <Button size="sm" variant="primary" icon={PlusIcon} disabled={atQuota}
             title={atQuota ? t('rul_quotaReached', { limit: current.limit }) : undefined}
-            onClick={() => { setSeed(undefined); setSearch({ view: current.phase, item: 'new' }, false); }}>{t('rul_addRule')}</Button>}
+            onClick={() => { settlePending(); setSeed(undefined); setSearch({ view: current.phase, item: 'new' }, false); }}>{t('rul_addRule')}</Button>}
         </>}
       >
         {current.error ? <div className="p-4"><Banner variant="error" size="sm" description={current.error} /></div> : <>
@@ -263,9 +272,5 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
       }} />}
     {templateForm && <TemplateFormModal target={templateForm} categories={templateCategories(templates.data)}
       onClose={() => setTemplateForm(null)} />}
-    {deleting && <Confirm title={t('rul_deleteTitle')}
-      description={t('rul_deletePrompt', { name: ruleName(deleting, t('rul_untitled')), phase: label(current) })}
-      action={t('delete')} busy={remove.isPending} error={remove.error}
-      onClose={() => setDeleting(null)} onConfirm={() => remove.mutate({ phase: current.phase, rule: deleting })} />}
   </div>;
 }

@@ -61,9 +61,6 @@ export const zhCNCompute = {
   cmp_varUpdated: "已更新 {{name}}",
   cmp_varDeleted: "已删除 {{name}}",
   cmp_noVariables: "没有变量或机密",
-  cmp_deleteVariableTitle: "删除 {{name}}？",
-  cmp_deleteVariableDescription: "将移除该变量并部署 Worker 的新版本。",
-  cmp_deleteSecretDescription: "机密将被永久删除，读取它的代码会得到 undefined。",
 
   // Runtime fields
   cmp_compatDate: "兼容性日期",
@@ -211,8 +208,6 @@ export const zhCNCompute = {
   cmp_hostOutsideZone: "主机名必须位于 {{zone}} 内",
   cmp_domainAttached: "已绑定 {{hostname}}",
   cmp_domainDetached: "已解除绑定 {{hostname}}",
-  cmp_removeDomainTitle: "移除 {{hostname}}？",
-  cmp_removeDomainDescription: "该主机名将不再路由到此 Worker，其 DNS 记录和证书也会被移除。",
   cmp_routesHelp: "在域名下运行此 Worker 的 URL 模式。",
   cmp_addRoute: "添加路由",
   cmp_editRoute: "编辑路由",
@@ -230,8 +225,6 @@ export const zhCNCompute = {
   cmp_noRoutesInZone: "此 Worker 在 {{zone}} 中没有路由",
   cmp_otherRoutesInZone_one: "此域名中另有 {{count}} 条路由属于其他 Worker。",
   cmp_otherRoutesInZone_other: "此域名中另有 {{count}} 条路由属于其他 Worker。",
-  cmp_deleteRouteTitle: "删除路由？",
-  cmp_deleteRouteDescription: "匹配 {{pattern}} 的请求将不再运行此 Worker。",
   cmp_zonesLoadFailed: "无法加载域名，因此无法列出路由。",
   cmp_cronTriggers: "Cron 触发器",
   cmp_cronTriggersHelp: "按计划运行 Worker 的 scheduled() 处理程序，时间均为 UTC。",
@@ -246,8 +239,6 @@ export const zhCNCompute = {
   cmp_cronSchedule: "计划",
   cmp_cronNextRun: "下次运行",
   cmp_noCron: "没有 Cron 触发器",
-  cmp_deleteCronTitle: "删除 Cron 触发器？",
-  cmp_deleteCronDescription: "计划 {{cron}} 将不再触发此 Worker。",
   cmp_noScheduledHandler: "未由此 Worker 导出，Cron 触发器没有可运行的代码。",
 
   // Pages — list & create
@@ -281,8 +272,6 @@ export const zhCNCompute = {
   cmp_deleteProjectHelp: "永久删除该项目及其部署和自定义域。",
   cmp_projectDeleted: "已删除项目 {{name}}",
   cmp_purgeBuildCache: "清除构建缓存",
-  cmp_purgeBuildCacheTitle: "清除构建缓存？",
-  cmp_purgeBuildCacheDescription: "下次构建将不使用缓存的依赖，耗时可能更长。",
   cmp_purgeBuildCacheHelp: "删除缓存的依赖和构建输出，下次构建将从头开始。",
   cmp_cachePurged: "已清除构建缓存",
 
@@ -316,7 +305,6 @@ export const zhCNCompute = {
   cmp_domainInvalid: "请输入主机名，例如 www.example.com",
   cmp_pagesDomainAdded: "已添加 {{domain}}，正在验证",
   cmp_pagesDomainRemoved: "已移除 {{domain}}",
-  cmp_removePagesDomainDescription: "该域名将不再提供此项目。你自行创建的 DNS 记录会保留。",
   cmp_validation: "验证",
   cmp_verification: "核验",
   cmp_validationError: "验证错误",
@@ -356,7 +344,6 @@ export const zhCNCompute = {
   cmp_pagesVariableHelp: "可在构建过程和 Pages Functions 中使用，更改将应用于新的部署。",
   cmp_pagesSecretHelp: "加密存储，无法再读取其值。",
   cmp_noVariablesEnv: "{{env}}环境没有变量",
-  cmp_deletePagesVariableDescription: "该变量将从此环境中移除。现有部署在下次部署前仍会保留它。",
   cmp_pagesRuntimeHelp: "Pages Functions 的兼容性设置，按环境区分。",
   cmp_pagesRuntimeNextDeploy: "更改将在下次部署时生效。",
   cmp_alwaysLatestCompat: "此环境已设置为始终使用最新的兼容性日期。",

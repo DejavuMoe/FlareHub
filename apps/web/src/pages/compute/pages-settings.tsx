@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { CompatDateField, CompatFlagsField, sourceLabel, Trunc, useCanWriteCompute, VarTypeBadge, VarValue } from '../../components/compute-ui';
 import { DetailList, Panel, RowActions } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
-import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
+import { ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { UnsavedChangesGuard } from '../../components/unsaved';
 import { Segmented, SettingRow } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
@@ -20,6 +20,7 @@ import {
   computeApi, computeKeys, invalidateProject, type PagesEnv, type PagesEnvVarItem, type PagesProjectDetail, type PagesProjectPatch,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
 
 const VAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -187,10 +188,20 @@ function PagesVariablesPanel({ accountId, project }: { accountId: string; projec
   const canWrite = useCanWriteCompute();
   const [env, setEnv] = useState<PagesEnv>('production');
   const [editing, setEditing] = useState<PagesEnvVarItem | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<PagesEnvVarItem | null>(null);
   const rows = project.deploymentConfigs[env].envVars;
-  const remove = useProjectMutation(accountId, project.name, (v: PagesEnvVarItem) => computeApi.deleteEnvVar(accountId, project.name, env, v.name),
-    (v) => t('cmp_varDeleted', { name: v.name }), () => setDeleting(null));
+  // A deleted secret cannot be read back, so the delete waits out the undo window before it is sent.
+  const remove = (v: PagesEnvVarItem, target: PagesEnv) => deleteWithUndo<{ project: PagesProjectDetail }>({
+    queryKey: computeKeys.project(accountId, project.name, 'detail'),
+    hide: (data) => {
+      const config = data.project.deploymentConfigs[target];
+      return { ...data, project: { ...data.project, deploymentConfigs: {
+        ...data.project.deploymentConfigs, [target]: { ...config, envVars: config.envVars.filter((item) => item.name !== v.name) },
+      } } };
+    },
+    commit: () => computeApi.deleteEnvVar(accountId, project.name, target, v.name),
+    message: t('cmp_varDeleted', { name: v.name }),
+    invalidate: [computeKeys.pages(accountId)],
+  });
   return <Panel title={t('cmp_varsAndSecrets')} description={t('cmp_pagesVarsHelp')}
     actions={<>
       <EnvSwitch value={env} onChange={setEnv} />
@@ -209,16 +220,13 @@ function PagesVariablesPanel({ accountId, project }: { accountId: string; projec
         <Table.Cell className="text-right">
           <RowActions actions={canWrite ? [
             { label: t(v.type === 'secret_text' ? 'cmp_rotateSecret' : 'edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(v) },
-            { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(v); } },
+            { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(v, env) },
           ] : []} />
         </Table.Cell>
       </Table.Row>)}
     </DataTable>
     {editing && <PagesVariableDialog accountId={accountId} project={project} env={env} existing={editing === 'new' ? null : editing}
       taken={rows.map((v) => v.name)} onClose={() => setEditing(null)} />}
-    {deleting && <Confirm title={t('cmp_deleteVariableTitle', { name: deleting.name })}
-      description={t(deleting.type === 'secret_text' ? 'cmp_deleteSecretDescription' : 'cmp_deletePagesVariableDescription')}
-      action={t('delete')} busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
   </Panel>;
 }
 

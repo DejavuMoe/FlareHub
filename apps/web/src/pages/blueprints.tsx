@@ -17,11 +17,11 @@ import {
 import { Confirm, DateValue, ErrorNotice, Modal } from '../components/ui';
 import { AvailabilityBadge, JobStatusBadge, PlanBadge, downloadText } from '../components/workbench-ui';
 import {
-  blueprintsApi, hasCapability, queryClient, zonesQuery,
+  blueprintsApi, hasCapability, zonesQuery,
   type Blueprint, type BlueprintDryRun, type BlueprintInput, type BlueprintValue, type ZoneDryRun,
 } from '../lib/api';
 import { hotkey } from '../lib/hotkeys';
-import { notify } from '../lib/toast';
+import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { entryLabel, resolveEntry, valueSummary, type CatalogEntry } from './blueprint/catalog';
 import { BlueprintEditor, PlanTag, blueprintsKey, useCatalog } from './blueprint/editor';
@@ -317,7 +317,6 @@ export function BlueprintsPage() {
   const { id: selectedId, job: jobId } = route.useSearch();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [importing, setImporting] = useState(false);
-  const [deleting, setDeleting] = useState<Blueprint | null>(null);
   const [filter, setFilter] = useState('');
   const list = useQuery({ queryKey: blueprintsKey, queryFn: ({ signal }) => blueprintsApi.list(signal) });
   const { catalog } = useCatalog();
@@ -328,15 +327,16 @@ export function BlueprintsPage() {
   const needle = filter.trim().toLowerCase();
   const visible = needle ? blueprints.filter((item) => item.name.toLowerCase().includes(needle)) : blueprints;
 
-  const remove = useMutation({
-    mutationFn: (blueprint: Blueprint) => blueprintsApi.remove(blueprint.id),
-    onSuccess: async (_, blueprint) => {
-      setDeleting(null);
-      select({});
-      notify.success(t('bp_deleted'), blueprint.name);
-      await queryClient.invalidateQueries({ queryKey: blueprintsKey });
-    },
-  });
+  const remove = (blueprint: Blueprint) => {
+    select({});
+    deleteWithUndo<{ blueprints: Blueprint[] }>({
+      queryKey: blueprintsKey,
+      hide: (data) => ({ ...data, blueprints: data.blueprints.filter((item) => item.id !== blueprint.id) }),
+      commit: () => blueprintsApi.remove(blueprint.id),
+      message: t('ux_deleted', { name: blueprint.name }),
+      onUndo: () => select({ id: blueprint.id }),
+    });
+  };
 
   const createActions = canCreate && <>
     <Button icon={UploadSimpleIcon} {...hotkey('i')} onClick={() => setImporting(true)}>{t('bp_import')}</Button>
@@ -370,7 +370,7 @@ export function BlueprintsPage() {
                   description: selected.description,
                   items: selected.items.map(({ target, value }) => ({ target, value })),
                 } })}
-                onDelete={() => { remove.reset(); setDeleting(selected); }} />
+                onDelete={() => remove(selected)} />
               <Rollout key={selected.id} blueprint={selected} canApply={canApply} labels={labels}
                 onJob={(id) => select({ id: selected.id, job: id })} />
               {jobId && <JobTracker key={jobId} jobId={jobId} labels={labels} />}
@@ -380,8 +380,5 @@ export function BlueprintsPage() {
       onSaved={(blueprint) => { setEditor(null); select({ id: blueprint.id }); }} />}
     {importing && <ImportDialog onClose={() => setImporting(false)}
       onReview={(initial) => { setImporting(false); setEditor({ initial }); }} />}
-    {deleting && <Confirm title={t('bp_deleteTitle')} description={t('bp_deletePrompt', { name: deleting.name })}
-      action={t('bp_delete')} busy={remove.isPending} error={remove.error}
-      onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
   </>;
 }
