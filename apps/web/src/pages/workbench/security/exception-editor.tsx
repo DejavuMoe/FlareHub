@@ -102,7 +102,7 @@ export function ExceptionEditor({ zoneId, exception, rulesets, deployments, rege
 
       <Section title={t('waf_secWhen')} description={t('waf_secWhenHint')}>
         {canWrite
-          ? <ExpressionField value={expression} regexAllowed={regexAllowed} error={attempted ? errors.expression : null} onChange={setExpression} />
+          ? <ExpressionField zoneId={zoneId} value={expression} regexAllowed={regexAllowed} error={attempted ? errors.expression : null} onChange={setExpression} />
           : <pre className="code-block m-0 max-h-48 overflow-auto whitespace-pre-wrap break-words">{expression}</pre>}
       </Section>
 

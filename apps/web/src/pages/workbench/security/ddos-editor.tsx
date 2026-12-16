@@ -123,7 +123,7 @@ export function DdosEditor({ zoneId, override, overview, canWrite, onClose, onSa
               {scope === 'all'
                 ? <p className="m-0 text-xs text-kumo-subtle">{t('ddos_scopeAllHelp')}</p>
                 : <>
-                  <ExpressionField value={expression} regexAllowed={regexAllowed} label={t('ddos_scopeExpression')}
+                  <ExpressionField zoneId={zoneId} value={expression} regexAllowed={regexAllowed} label={t('ddos_scopeExpression')}
                     error={attempted ? errors.expression : null} onChange={setExpression} />
                   {!override && <p className="m-0 text-xs text-kumo-subtle">{t('ddos_scopedFirst')}</p>}
                 </>}

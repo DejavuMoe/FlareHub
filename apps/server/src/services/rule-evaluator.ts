@@ -18,6 +18,7 @@ const fields: Record<string, [zh: string, en: string]> = {
   'http.cookie': ['请求 Cookie', 'Request cookie'],
   'ip.src': ['来源 IP', 'Source IP'],
   'ip.src.country': ['来源国家或地区', 'Source country'],
+  'ip.src.asnum': ['来源 AS 号', 'Source AS number'],
   'ip.geoip.country': ['来源国家或地区', 'Source country'],
   'cf.threat_score': ['威胁分数', 'Threat score'],
   'cf.bot_management.score': ['机器人分数', 'Bot score'],
@@ -42,6 +43,26 @@ const operators = {
   wildcard: ['匹配通配符（不区分大小写）', 'matches wildcard (case-insensitive)'],
   'strict wildcard': ['匹配通配符（区分大小写）', 'matches wildcard (case-sensitive)'],
 } as const;
+
+/** Cloudflare's managed IP lists (`$cf.<name>`). */
+const managedLists: Record<string, [zh: string, en: string]> = {
+  'cf.open_proxies': ['开放代理', 'open proxies'],
+  'cf.anonymizer': ['匿名服务', 'anonymizers'],
+  'cf.vpn': ['VPN', 'VPNs'],
+  'cf.malware': ['恶意软件来源', 'malware sources'],
+  'cf.botnetcc': ['僵尸网络控制服务器', 'botnet command-and-control servers'],
+};
+
+/** A `$name` reference: a custom list, or a managed one with its `cf.` prefix. */
+const LIST_REFERENCE = /^\$(?:cf\.)?[a-z0-9_]+$/i;
+
+/** `<field> in $list`, read out. */
+function inList(label: string, reference: string, language: 0 | 1) {
+  const name = reference.slice(1);
+  const managed = managedLists[name];
+  if (language === 0) return label + (managed ? ' 在 Cloudflare 托管列表“' + managed[0] + '”中' : ' 在列表 ' + name + ' 中');
+  return label + ' is in ' + (managed ? "Cloudflare's list of " + managed[1] : 'list ' + name);
+}
 
 type Operator = keyof typeof operators;
 type Scalar = string | number | boolean;
@@ -105,7 +126,7 @@ function parse(expression: string): Expression {
     if (string !== undefined) return { raw, value: string, quoted: true };
     if (raw === 'true' || raw === 'false') return { raw, value: raw === 'true', quoted: false };
     if (/^-?\d+$/.test(raw) && Number.isSafeInteger(Number(raw))) return { raw, value: Number(raw), quoted: false };
-    if (parseIpRange(raw) || /^-?\d+\.\.-?\d+$/.test(raw) || /^\$[a-z][a-z0-9_]*$/i.test(raw)) {
+    if (parseIpRange(raw) || /^-?\d+\.\.-?\d+$/.test(raw) || LIST_REFERENCE.test(raw)) {
       return { raw, value: raw, quoted: false };
     }
     throw new Error('Expected a quoted string, number, IP, boolean or list name');
@@ -203,6 +224,7 @@ function render(tree: Expression, language: 0 | 1, clauses?: string[]): string {
       if (!op && field.name === 'true') return language === 0 ? '始终匹配' : 'Always matches';
       if (!op && field.name === 'false') return language === 0 ? '永不匹配' : 'Never matches';
       if (!op) return label;
+      if (op === 'in' && values.length === 1 && !values[0]!.quoted && values[0]!.raw.startsWith('$')) return inList(label, values[0]!.raw, language);
       const valueText = values.map((v) => v.raw).join(', ');
       return label + ' ' + operators[op][language] + ' ' + (op === 'in' && !valueText.startsWith('$') ? '{ ' + valueText + ' }' : valueText);
     }

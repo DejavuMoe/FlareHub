@@ -8,7 +8,7 @@ import {
   ArrowRightIcon, ArrowsClockwiseIcon, DownloadSimpleIcon, ListBulletsIcon, PencilSimpleIcon, PlusIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import {
-  CreateListSchema, LIST_DELETE_PER_REQUEST, LIST_KINDS, REDIRECT_STATUS_CODES, UpdateListSchema, listItemKey, listItemSchema,
+  CreateListSchema, LIST_DELETE_PER_REQUEST, LIST_EXPRESSION_FIELD, LIST_KINDS, REDIRECT_STATUS_CODES, UpdateListSchema, listItemKey, listItemSchema,
   type ListItemInput, type ListKind, type RedirectStatusCode,
 } from '@flarehub/shared';
 import { useInfiniteQuery, useMutation, useQuery, type InfiniteData } from '@tanstack/react-query';
@@ -51,7 +51,6 @@ const refreshList = (accountId: string, listId: string) => Promise.all([
 ]);
 
 /** The request field a list of each kind is matched against in a rule expression. */
-const EXPRESSION_FIELD = { ip: 'ip.src', hostname: 'http.host', asn: 'ip.src.asnum' } as const;
 
 function KindBadge({ kind }: { kind: ListKind }) {
   const { t } = useTranslation();
@@ -445,7 +444,7 @@ function ListDetail({ accountId, list, canWrite, onEdit, onDelete }: {
       setExporting(false);
     }
   };
-  const reference = list.kind === 'redirect' ? null : `${EXPRESSION_FIELD[list.kind]} in $${list.name}`;
+  const reference = list.kind === 'redirect' ? null : `${LIST_EXPRESSION_FIELD[list.kind]} in $${list.name}`;
   const used = list.num_referencing_filters;
   return <>
     <Panel title={<span className="flex min-w-0 items-center gap-2"><span className="truncate font-mono" title={list.name}>{list.name}</span><KindBadge kind={list.kind} /></span>}
