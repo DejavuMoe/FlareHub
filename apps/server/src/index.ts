@@ -1,6 +1,7 @@
 import { config } from './config';
 import { getMasterKey } from './crypto/vault';
 import { initDatabase } from './db';
+import { purgeAuthFailures } from './auth/login-limiter';
 import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
 import { startCredentialWatch } from './services/credential-watch';
@@ -25,10 +26,11 @@ const server = Bun.serve({
   fetch: app.fetch,
 });
 
-// Housekeeping: drop expired sessions hourly.
+// Housekeeping: drop expired sessions and finished sign-in lockouts hourly.
 const sweep = setInterval(() => {
   try {
     purgeExpiredSessions();
+    purgeAuthFailures();
   } catch (err) {
     console.error('[flarehub] session sweep failed:', err);
   }
