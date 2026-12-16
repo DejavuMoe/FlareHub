@@ -3,7 +3,8 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
-const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events', 'firewall/access-rules']);
+const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events', 'firewall/access-rules', 'firewall/ua-rules',
+  'firewall/lockdowns']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -64,6 +65,11 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const accessRules = await read('firewall/access-rules');
     if (!flaky) ctx.check(Array.isArray(accessRules?.rules) && accessRules.rules.every((rule: any) => ['zone', 'account', 'user'].includes(rule.scope)),
       `${zone.name}: IP access rules`, JSON.stringify(accessRules).slice(0, 160));
+    const uaRules = await read('firewall/ua-rules');
+    if (!flaky) ctx.check(Array.isArray(uaRules?.rules) && typeof uaRules.limit === 'number' && uaRules.rules.every((rule: any) => typeof rule.userAgent === 'string'),
+      `${zone.name}: user agent rules`, JSON.stringify(uaRules).slice(0, 160));
+    const lockdowns = await read('firewall/lockdowns');
+    if (!flaky) ctx.check(Array.isArray(lockdowns?.rules) && lockdowns.rules.length <= lockdowns.limit, `${zone.name}: Zone Lockdown rules`, JSON.stringify(lockdowns).slice(0, 160));
     const waf = await read('waf/managed');
     if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
     const bots = await read('bots');
@@ -639,6 +645,40 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const remaining = await ctx.get(accountPath);
     ctx.check(Array.isArray(remaining?.rules) && !remaining.rules.some((rule: any) => rule.id === accountRuleId), 'account IP access rule delete', JSON.stringify(remaining).slice(0, 200));
   }
+
+  // User Agent Blocking: create, pause, edit, delete on the Free scratch zone.
+  const uaPath = `${base}/firewall/ua-rules`;
+  const uaRule = { mode: 'block', userAgent: 'Mozilla/5.0 (compatible; VerifyBot/1.0)', description: 'verify' };
+  const ua = await ctx.send('POST', uaPath, uaRule, { expect: 201 });
+  const uaId = ua?.rule?.id;
+  ctx.check(uaId && ua.rule.userAgent === uaRule.userAgent && ua.rule.paused === false, 'user agent rule create', JSON.stringify(ua).slice(0, 200));
+  if (uaId) {
+    const paused = await ctx.send('PUT', `${uaPath}/${uaId}`, { ...uaRule, paused: true });
+    ctx.check(paused?.rule?.paused === true && paused.rule.mode === 'block', 'user agent rule pause', JSON.stringify(paused).slice(0, 200));
+    const edited = await ctx.send('PUT', `${uaPath}/${uaId}`, { ...uaRule, mode: 'managed_challenge', userAgent: 'VerifyBot/2.0' });
+    ctx.check(edited?.rule?.mode === 'managed_challenge' && edited.rule.userAgent === 'VerifyBot/2.0' && edited.rule.paused === false, 'user agent rule edit', JSON.stringify(edited).slice(0, 200));
+    await ctx.send('PUT', `${uaPath}/${uaId}`, { ...uaRule, mode: 'allow' }, { expect: 400 });
+    await ctx.send('DELETE', `${uaPath}/${uaId}`);
+  }
+  const uaAfter = await ctx.get(uaPath);
+  ctx.check(uaAfter?.limit === 10 && !uaAfter.rules.some((rule: any) => rule.id === uaId), 'user agent rule delete; the Free limit is 10', JSON.stringify(uaAfter).slice(0, 200));
+
+  // Zone Lockdown: refused on the Free scratch zone; created, edited and deleted on a Pro zone.
+  await ctx.send('POST', `${base}/firewall/lockdowns`, { urls: ['northwind-labs.example/admin'], addresses: ['192.0.2.1'] }, { expect: 400 });
+  const proZone = ctx.zone('northwind-cdn.example');
+  const lockPath = `/api/zones/${proZone.cfZoneId}/firewall/lockdowns`;
+  await ctx.send('POST', lockPath, { urls: ['northwind-labs.example/admin'], addresses: ['192.0.2.1'] }, { expect: 400 });
+  const lock = await ctx.send('POST', lockPath, { description: 'verify', urls: ['https://northwind-cdn.example/verify/*'], addresses: ['198.51.100.0/24', '192.0.2.1'], priority: 5 }, { expect: 201 });
+  const lockId = lock?.rule?.id;
+  ctx.check(lockId && lock.rule.urls[0] === 'northwind-cdn.example/verify/*' && lock.rule.addresses.length === 2 && lock.rule.priority === 5,
+    'Zone Lockdown create normalises the URL', JSON.stringify(lock).slice(0, 200));
+  if (lockId) {
+    const edited = await ctx.send('PUT', `${lockPath}/${lockId}`, { description: 'verify', urls: ['northwind-cdn.example/verify/*'], addresses: ['192.0.2.1'], priority: null, paused: true });
+    ctx.check(edited?.rule?.paused === true && edited.rule.priority === null && edited.rule.addresses.join() === '192.0.2.1', 'Zone Lockdown edit', JSON.stringify(edited).slice(0, 200));
+    await ctx.send('DELETE', `${lockPath}/${lockId}`);
+  }
+  const lockAfter = await ctx.get(lockPath);
+  ctx.check(lockAfter?.limit === 3 && !lockAfter.rules.some((rule: any) => rule.id === lockId), 'Zone Lockdown delete; the Pro limit is 3', JSON.stringify(lockAfter).slice(0, 200));
 
   // Rules: create, edit, duplicate, delete; explain and dry run.
   const phase = 'http_request_firewall_custom';

@@ -137,7 +137,7 @@
 - ✅ Bot 防护（安全标签页新增“Bot 防护”面板）：按区域实际的产品（Bot Fight Mode、Super Bot Fight Mode Pro / Business、Enterprise Bot Management）只显示 Cloudflare 接受的设置，分为自动化流量、AI 爬虫与代理（含 AI 迷宫、内容抓取程序和逐个 AI 代理的策略）、robots.txt 三组；其他产品的字段在发往 Cloudflare 前即拒绝，旧套餐遗留的设置以提示列出。每项更改即时生效并可在提示中撤销，写入前拍快照并写审计（MCP：`get_bot_management`）。顺带修复“隐藏开关”里关闭 JavaScript 检测时向 SBFM / Bot Management 区域发送 `fight_mode` 被拒的问题。各产品的真实返回结构尚待用真实账户验证。
 - ✅ 安全事件分析（安全标签页分为“设置 / 事件”两部分）：1 小时到 30 天内按动作分类的趋势图，动作、服务、规则、国家/地区、路径、主机名、IP、ASN、User-Agent 的排行，以及最新的抽样事件；点击任意值即加为筛选，也可在搜索框写 `action:block country:CN path:/login` 或直接粘贴 IP、Ray ID；单条事件显示规则、客户端与请求详情，链接中的 Ray ID 超出当前范围时按 Cloudflare 保留期查找。筛选、范围与打开的事件都在链接里。查询范围按区域实际可查的时长收窄并提示；没有精确计数的套餐（如 Free）由抽样事件估算并标明（MCP：`get_security_events`）。GraphQL 字段名与真实返回尚待用真实账户验证。
 - ✅ IP 访问规则（安全标签页新增“工具”部分，从“规则集”移来）：可修改动作与备注，可添加作用于账户内所有站点的规则；站点列表同时列出账户级规则并标明作用范围，无账户权限时只读。输入值自动识别为 IPv4、IPv6、网段、ASN 或国家/地区；非 Enterprise 站点阻止国家/地区在提交前即提示并被服务端拒绝。添加改为即时生效、可在提示中撤销，修改先显示后提交、可撤销，删除可撤销；支持搜索、排序与链接直达单条规则（MCP：`list_access_rules`）。账户级规则在站点列表里的 `scope.type` 取值（schema 只列出 `user`、`organization`）尚待用真实账户验证。
-- User-Agent 封禁；Zone Lockdown。
+- ✅ User-Agent 封禁与区域锁定（Zone Lockdown）：放在安全 → 工具，与 IP 访问规则用二级切换并列，链接可直达。两者都显示当前套餐的规则配额（UA 封禁 Free 10 / Pro 50 / Business 250 / Enterprise 1000；区域锁定 Free 不可用 / Pro 3 / Business 10 / Enterprise 200），达到上限时添加按钮禁用并说明原因；Free 站点的区域锁定显示改用自定义规则的指引。UA 规则提示必须完全匹配、`*` 不是通配符，可一键填入当前浏览器的 UA；区域锁定的 URL 校验必须属于本站点（以 `/` 开头的行自动补上站点域名），地址只接受 Cloudflare 支持的网段，保存前提醒 1106。启用开关、修改与添加都即时生效并可撤销，删除可撤销（MCP：`list_user_agent_rules`、`list_zone_lockdowns`）。超出配额时 Cloudflare 返回的错误码尚待用真实账户确认。
 - 泄露凭据检测的自定义检测项。
 - Page Shield（客户端安全）与 API Shield 的只读概览。
 - `security.txt`、Zone Hold。

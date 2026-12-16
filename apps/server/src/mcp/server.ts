@@ -18,6 +18,9 @@ import { serializeClientCertificate, type CfClientCertificate } from '../routes/
 import { serializeDnsSettings, type CfDnsSettings } from '../routes/dns-settings';
 import { ACCESS_RULES_PATH, mergeAccessRules } from '../services/access-rules';
 import { buildBotOverview } from '../services/bot-management';
+import {
+  LOCKDOWN_LIMITS, LOCKDOWNS_PATH, UA_RULE_LIMITS, UA_RULES_PATH, serializeLockdown, serializeUaRule, type LockdownView, type UaRuleView,
+} from '../services/firewall-tools';
 import { DDOS_PHASE, buildDdosOverview, ddosRulesetOf } from '../services/http-ddos';
 import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/managed-waf';
 import { EVENT_FILTERS, EVENT_RANGES, EventFiltersSchema, eventsPlanNote, readSecurityEvents, type EventRange } from '../services/security-events';
@@ -388,6 +391,30 @@ export function createMcpServer(identity: McpIdentity) {
         return mergeAccessRules(own, account);
       });
     return { zone: zone.name, plan: normalizePlan(zone.planId), rules };
+  }));
+  server.registerTool('list_user_agent_rules', {
+    description: 'List the zone\'s User Agent Blocking rules: each blocks or challenges (managed_challenge, js_challenge = non-interactive, challenge = interactive) requests whose User-Agent header equals userAgent exactly (no wildcards). Paused rules do nothing. limit is how many rules the zone\'s plan allows. Cloudflare recommends custom rules for new work.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const path = `/zones/${zone_id}${UA_RULES_PATH}`;
+    const raw = await guardRead(identity, operationForZone(zone, { kind: 'zone_read', tool: 'list_user_agent_rules', method: 'GET', path }),
+      (auth) => cfFetchAll(auth, path, { priority: 'interactive' }));
+    const plan = normalizePlan(zone.planId);
+    const rules = raw.map(serializeUaRule).filter((rule): rule is UaRuleView => rule !== null);
+    return { zone: zone.name, plan, limit: UA_RULE_LIMITS[plan], rules };
+  }));
+  server.registerTool('list_zone_lockdowns', {
+    description: 'List the zone\'s Zone Lockdown rules: requests to the listed URLs (wildcards *) are blocked with error 1106 unless they come from one of the allowed IP addresses or ranges. A lower priority number is evaluated first; paused rules do nothing. Zone Lockdown needs a paid plan; limit is how many rules the plan allows. Cloudflare recommends custom rules for new work.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const path = `/zones/${zone_id}${LOCKDOWNS_PATH}`;
+    const raw = await guardRead(identity, operationForZone(zone, { kind: 'zone_read', tool: 'list_zone_lockdowns', method: 'GET', path }),
+      (auth) => cfFetchAll(auth, path, { priority: 'interactive' }));
+    const plan = normalizePlan(zone.planId);
+    const rules = raw.map(serializeLockdown).filter((rule): rule is LockdownView => rule !== null);
+    return { zone: zone.name, plan, limit: LOCKDOWN_LIMITS[plan], rules };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

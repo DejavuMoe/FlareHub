@@ -38,7 +38,10 @@ const RULESET_ID = /^[0-9a-f]{32}$/;
 const SECURITY_VIEWS = ['settings', 'events', 'tools'] as const;
 type SecurityView = (typeof SECURITY_VIEWS)[number];
 
-/** Zone "Security" tab. `view` = section: the protection settings (default), the security events or the tools (IP access rules). */
+/**
+ * Zone "Security" tab. `view` = section: the protection settings (default), the security events or the tools (IP access
+ * rules, user agent blocking, Zone Lockdown).
+ */
 export function SecurityTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const search = route.useSearch();
@@ -47,7 +50,9 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
   // Each section keeps its own place: the other section's open item, range, filter and order do not carry over.
   const setView = (next: SecurityView) => void navigate({
     to: '/zones/$zoneId', params: { zoneId },
-    search: (prev) => ({ ...prev, tab: 'security' as const, view: next === 'settings' ? undefined : next, item: undefined, q: undefined, range: undefined, sort: undefined }),
+    search: (prev) => ({
+      ...prev, tab: 'security' as const, view: next === 'settings' ? undefined : next, item: undefined, q: undefined, range: undefined, sort: undefined, tool: undefined,
+    }),
     replace: true,
   });
   return <div className="grid gap-4">
