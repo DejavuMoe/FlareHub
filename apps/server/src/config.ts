@@ -29,6 +29,8 @@ export interface AppConfig {
    * 0 (the default) ignores the header: anyone can send it, so trusting it blindly lets a client pick its own IP.
    */
   trustProxy: number;
+  /** Lets notification webhooks point at private and loopback addresses (a receiver on the LAN). Off by default. */
+  webhookAllowPrivate: boolean;
 }
 
 const dataDir = resolve(process.env.FLAREHUB_DATA_DIR || resolve(process.cwd(), '../../data'));
@@ -69,6 +71,7 @@ export const config: AppConfig = {
   webDistDir: resolve(process.env.FLAREHUB_WEB_DIST || resolve(process.cwd(), '../web/dist')),
   sessionTtlMs: Number(process.env.FLAREHUB_SESSION_TTL_DAYS || 7) * 24 * 60 * 60 * 1000,
   trustProxy: proxyHops(process.env.FLAREHUB_TRUST_PROXY),
+  webhookAllowPrivate: process.env.FLAREHUB_WEBHOOK_ALLOW_PRIVATE?.trim().toLowerCase() === 'true',
   retention: {
     auditDays: days('FLAREHUB_RETENTION_AUDIT_DAYS', 365),
     snapshotDays: days('FLAREHUB_RETENTION_SNAPSHOT_DAYS', 180),

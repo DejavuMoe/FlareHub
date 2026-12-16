@@ -9,7 +9,8 @@ import { inAppNotifications } from '../db/mcp-tables';
 import { users } from '../db/schema';
 import { blueprints, type BlueprintItem } from '../db/workbench-tables';
 import { ApiError } from '../lib/errors';
-import { activeChannels, driftEvent, sendNotification } from '../notifications/dispatcher';
+import { activeChannels, driftEvent } from '../notifications/dispatcher';
+import { deliver } from '../notifications/outbox';
 import { applyTarget, dryRunBlueprintOnZone, resolveTarget, validateBlueprintItems } from './power-tweaks';
 import { findZone, zoneContextFor, type ZoneContext } from './zone-context';
 import { capabilityForResource, jsonEqual, refId } from './zone-resources';
@@ -74,17 +75,9 @@ async function dispatchDriftAlert(zone: ZoneContext['zone'], diff: DriftDiff[], 
       tx.insert(inAppNotifications).values({ id: crypto.randomUUID(), userId, type: driftEvent, title, body, createdAt: Date.now() }).run();
     }
   });
-  const delivered = await Promise.all(activeChannels().map(async (channel) => {
-    try {
-      if (!(JSON.parse(channel.eventsJson) as string[]).includes(driftEvent)) return false;
-      await sendNotification(channel, { event: driftEvent, title, body });
-      return true;
-    } catch {
-      console.warn('[flarehub] drift notification delivery failed', channel.id, runId);
-      return false;
-    }
-  }));
-  return recipients.length > 0 || delivered.some(Boolean);
+  // A channel that is down right now still counts: the outbox keeps trying.
+  const delivered = await Promise.all(activeChannels().map((channel) => deliver(channel, { event: driftEvent, title, body })));
+  return recipients.length > 0 || delivered.some((outcome) => outcome !== 'skipped');
 }
 
 async function readDrift(ctx: ZoneContext, items: BlueprintItem[]) {

@@ -59,6 +59,8 @@ async function handleTelegram(settings: TelegramConfig, update: unknown) {
   }
 }
 
+const FEISHU_MAX_SKEW_SECONDS = 5 * 60;
+
 function parseFeishu(settings: FeishuConfig, raw: string, timestamp?: string, nonce?: string, signature?: string): unknown {
   let payload = JSON.parse(raw) as unknown;
   if (!settings.encryptKey) return payload;
@@ -72,6 +74,8 @@ function parseFeishu(settings: FeishuConfig, raw: string, timestamp?: string, no
   if (feishuChallenge.safeParse(payload).success) return payload;
   const expected = createHash('sha256').update(`${timestamp}${nonce}${settings.encryptKey}${raw}`).digest('hex');
   if (!timestamp || !nonce || !matchesSecret(signature, expected)) throw new McpError(401, 'Invalid Feishu signature');
+  // The signature covers the timestamp, so a captured callback cannot be replayed once it is a few minutes old.
+  if (!(Math.abs(Date.now() / 1000 - Number(timestamp)) <= FEISHU_MAX_SKEW_SECONDS)) throw new McpError(401, 'Stale Feishu callback');
   return payload;
 }
 

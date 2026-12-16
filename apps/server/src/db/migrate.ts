@@ -100,6 +100,24 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    name: 'outbox for notifications a channel did not accept',
+    up(sqlite) {
+      sqlite.exec(`
+        CREATE TABLE notification_outbox (
+          id TEXT PRIMARY KEY,
+          channel_id TEXT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
+          notification_json TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 1,
+          next_attempt_at INTEGER NOT NULL,
+          last_error TEXT,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_outbox_due ON notification_outbox(next_attempt_at);
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {
