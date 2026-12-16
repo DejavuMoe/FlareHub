@@ -53,7 +53,7 @@ const RuleFields = {
   ref: z.string().trim().min(1).max(64),
 };
 
-const RuleCreateSchema = z.object({
+export const RuleCreateSchema = z.object({
   rule: z.object({
     ...RuleFields,
     description: RuleFields.description.optional(),
@@ -67,12 +67,12 @@ const RuleCreateSchema = z.object({
   position: Position.optional(),
 });
 
-const RulePatchSchema = z.object({
+export const RulePatchSchema = z.object({
   rule: z.object(RuleFields).partial().default({}),
   position: Position.optional(),
 }).refine((body) => Object.keys(body.rule).length > 0 || body.position, 'Provide rule fields to change or a position');
 
-const DuplicateSchema = z.object({
+export const DuplicateSchema = z.object({
   description: z.string().max(500).optional(),
   enabled: z.boolean().optional(),
 }).default({});
@@ -82,7 +82,7 @@ function phaseParam(phase: string): string {
   return phase;
 }
 
-function ruleIdParam(ruleId: string): string {
+export function ruleIdParam(ruleId: string): string {
   const parsed = RuleId.safeParse(ruleId);
   if (!parsed.success) throw new ApiError(400, 'Invalid rule id');
   return parsed.data;

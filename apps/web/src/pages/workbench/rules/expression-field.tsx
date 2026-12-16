@@ -99,13 +99,13 @@ interface AccountLists {
 }
 
 /**
- * The lists of the zone's account, for completion and checks. `null` while loading, and for people who cannot read the
- * account: then the editor simply works without them.
+ * The lists of the zone's account (or of the account given), for completion and checks. `null` while loading, and for
+ * people who cannot read the account: then the editor simply works without them.
  */
-function useAccountLists(zoneId: string): AccountLists | null {
+function useAccountLists(zoneId: string | undefined, account?: string): AccountLists | null {
   const user = usePrincipal();
-  const zones = useQuery(zonesQuery);
-  const accountId = findZoneByCfId(zones.data?.zones, zoneId)?.cfAccountId;
+  const zones = useQuery({ ...zonesQuery, enabled: !account });
+  const accountId = account ?? findZoneByCfId(zones.data?.zones, zoneId ?? '')?.cfAccountId;
   const allowed = Boolean(accountId) && can(user, 'asset:read', { accountId });
   const overview = useQuery({
     queryKey: listKeys.overview(accountId ?? ''),
@@ -204,8 +204,10 @@ function useProblemText() {
  * Wirefilter editor, plus the natural-language reading of the result. Typing `$` in the editor
  * completes the names of the account's lists; references the account cannot satisfy are flagged.
  */
-export function ExpressionField({ zoneId, phase, value, onChange, regexAllowed, error, action, parameters, label }: {
-  zoneId: string;
+export function ExpressionField({ zoneId, accountId, phase, value, onChange, regexAllowed, error, action, parameters, label }: {
+  zoneId?: string;
+  /** The account whose lists the expression may name, when there is no zone. */
+  accountId?: string;
   /** The rule's phase: response phases offer the response fields in the builder. */
   phase?: string;
   value: string;
@@ -217,7 +219,7 @@ export function ExpressionField({ zoneId, phase, value, onChange, regexAllowed, 
   label?: string;
 }) {
   const { t } = useTranslation();
-  const lists = useAccountLists(zoneId);
+  const lists = useAccountLists(zoneId, accountId);
   const detail = useChoiceDetail();
   const problemText = useProblemText();
   const initial = conditionsFromExpression(value, phase);

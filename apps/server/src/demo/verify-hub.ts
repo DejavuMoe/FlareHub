@@ -275,7 +275,12 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);
     const lists = overview?.lists ?? [];
-    if (account.name !== 'Northwind Trading') continue;
+    const waf = `/api/accounts/${account.cfAccountId}/rules/waf`;
+    const wafOverview = await ctx.get(waf);
+    if (account.name !== 'Northwind Trading') {
+      ctx.check(wafOverview?.available === false && wafOverview.rulesets?.length === 0, `${account.name} has no account WAF without an Enterprise zone`, JSON.stringify(wafOverview).slice(0, 160));
+      continue;
+    }
     ctx.check(lists.length > 0 && overview?.plan === 'enterprise', 'Northwind has account lists on an Enterprise plan', `got ${lists.length}, ${overview?.plan}`);
     const created = await ctx.send('POST', base, { name: 'verify_list', kind: 'ip', description: 'throwaway' }, { expect: [201] });
     const listId = created?.list?.id;
@@ -297,6 +302,28 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
       const toggled = (await ctx.send('PATCH', `${redirects}/${rule.id}`, { enabled: true }))?.rule;
       ctx.check(toggled?.id === rule.id && toggled.enabled, 'a toggled bulk redirect rule keeps its id', JSON.stringify(toggled).slice(0, 160));
       await ctx.send('DELETE', `${redirects}/${rule.id}`);
+    }
+
+    ctx.check(wafOverview?.available && wafOverview.rulesets?.length >= 2 && wafOverview.deployments?.length >= 1,
+      'Northwind has account WAF rulesets and a deployment', JSON.stringify(wafOverview).slice(0, 160));
+    const custom = (await ctx.send('POST', `${waf}/rulesets`, { name: 'verify ruleset', description: 'throwaway' }, { expect: [201] }))?.ruleset;
+    ctx.check(custom?.id && custom.rules.length === 0, 'an account custom ruleset is created empty', JSON.stringify(custom).slice(0, 160));
+    if (custom?.id) {
+      const rules = `${waf}/rulesets/${custom.id}/rules`;
+      const created = await ctx.send('POST', rules, { rule: { description: 'verify', expression: '(http.request.uri.path eq "/verify")', action: 'block' } }, { expect: [201] });
+      ctx.check(created?.rule?.id && created.quota?.used === 1, 'a rule is added to the account ruleset', JSON.stringify(created).slice(0, 160));
+      if (created?.rule?.id) {
+        const off = await ctx.send('PATCH', `${rules}/${created.rule.id}`, { rule: { enabled: false } });
+        ctx.check(off?.rule?.enabled === false, 'an account ruleset rule turns off', JSON.stringify(off).slice(0, 160));
+      }
+      const deployed = (await ctx.send('POST', `${waf}/deployments`, { rulesetId: custom.id, zones: ['northwind.example'] }, { expect: [201] }))?.deployment;
+      ctx.check(deployed?.scope?.zones?.[0] === 'northwind.example', 'the ruleset deploys to the named Enterprise zone', JSON.stringify(deployed).slice(0, 160));
+      await ctx.send('DELETE', `${waf}/rulesets/${custom.id}`, undefined, { expect: [409] });
+      if (deployed?.id) await ctx.send('DELETE', `${waf}/deployments/${deployed.id}`);
+      await ctx.send('DELETE', `${waf}/rulesets/${custom.id}`);
+      const after = await ctx.get(waf);
+      ctx.check(after?.rulesets?.length === wafOverview.rulesets.length && after.deployments.length === wafOverview.deployments.length,
+        'the account WAF is back as it was', JSON.stringify(after).slice(0, 160));
     }
   }
 

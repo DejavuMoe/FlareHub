@@ -219,6 +219,12 @@ const bulkRedirects = createRoute({
   validateSearch: resourceSearch,
   component: lazyRouteComponent(() => import('./pages/bulk-redirects'), 'BulkRedirectsPage'),
 });
+const accountWaf = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/account-waf',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/account-waf'), 'AccountWafPage'),
+});
 const tunnels = createRoute({
   getParentRoute: () => authLayout,
   path: '/tunnels',
@@ -272,7 +278,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, lists, bulkRedirects, legacyDev, legacyNetwork, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, lists, bulkRedirects, accountWaf, legacyDev, legacyNetwork, drift, ...legacy,
   ]),
 ]);
 
