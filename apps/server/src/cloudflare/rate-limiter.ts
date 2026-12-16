@@ -60,6 +60,7 @@ export class SlidingWindowRateLimiter {
   private readonly now: () => number;
   private readonly onWarning?: (key: string, status: RateLimitStatus) => void;
   private readonly buckets = new Map<string, Bucket>();
+  private onBlocked?: (key: string, blockedUntil: number) => void;
 
   constructor(opts: SlidingWindowRateLimiterOptions = {}) {
     this.limit = opts.limit ?? CF_RATE_LIMIT;
@@ -133,6 +134,20 @@ export class SlidingWindowRateLimiter {
   markBlocked(key: string, retryAfterMs?: number): void {
     const b = this.bucket(key);
     b.blockedUntil = this.now() + (retryAfterMs ?? this.windowMs);
+    this.onBlocked?.(key, b.blockedUntil);
+  }
+
+  /**
+   * Puts back a block that was in force before a restart. Without it a restart during a Cloudflare 429 window
+   * sends requests straight back into the block, and each of them can extend it.
+   */
+  restoreBlock(key: string, blockedUntil: number): void {
+    if (blockedUntil > this.now()) this.bucket(key).blockedUntil = blockedUntil;
+  }
+
+  /** Called whenever an identity is blocked, so the block can be written somewhere that outlives the process. */
+  onBlock(listener: ((key: string, blockedUntil: number) => void) | undefined): void {
+    this.onBlocked = listener;
   }
 
   status(key: string): RateLimitStatus {
@@ -176,6 +191,8 @@ export function rateLimitKeyForCredential(credentialId: string): string {
 export interface RateLimitIdentity {
   credentialId?: string | null;
   authType?: string | null;
+  /** Cloudflare user id, learned from `GET /user` when the credential is allowed to read it. */
+  userId?: string | null;
   email?: string | null;
   accountId?: string | null;
 }
@@ -183,12 +200,17 @@ export interface RateLimitIdentity {
 /**
  * Cloudflare's 1,200 req / 5 min budget belongs to the Cloudflare identity, not to a single
  * token, so credentials of the same identity must share one bucket:
- * - `email:<email>` when the Cloudflare user email is known (Global API Key, or a hint);
+ * - `user:<id>` when the Cloudflare user id is known: every User API Token and the Global API Key of one
+ *   user then land in the same bucket, whether or not an email was filled in;
+ * - `email:<email>` when only the Cloudflare user email is known (a hint on a token that cannot read `/user`);
  * - `account:<id>` for Account API Tokens (owned by that account);
  * - `cred:<credentialId>` as the fallback when the identity is unknown.
  * Returns null when nothing identifies the caller (ad-hoc verification of an unsaved secret).
  */
 export function rateLimitIdentityKey(id: RateLimitIdentity): string | null {
+  const userId = id.userId?.trim();
+  // An Account API Token belongs to its account, whoever created it.
+  if (userId && id.authType !== 'account_token') return `user:${userId}`;
   const email = id.email?.trim().toLowerCase();
   if (email) return `email:${email}`;
   const accountId = id.accountId?.trim();
@@ -201,6 +223,7 @@ export function rateLimitIdentityKey(id: RateLimitIdentity): string | null {
 export function rateLimitKeyForCredentialRow(row: {
   id: string;
   authType: string;
+  cfUserId?: string | null;
   emailHint: string | null;
   accountIdHint: string | null;
 }): string {
@@ -208,6 +231,7 @@ export function rateLimitKeyForCredentialRow(row: {
     rateLimitIdentityKey({
       credentialId: row.id,
       authType: row.authType,
+      userId: row.cfUserId,
       email: row.emailHint,
       accountId: row.accountIdHint,
     }) ?? rateLimitKeyForCredential(row.id)
@@ -218,6 +242,7 @@ export function rateLimitKeyForCredentialRow(row: {
 export function getCredentialRateLimitStatus(row: {
   id: string;
   authType: string;
+  cfUserId?: string | null;
   emailHint: string | null;
   accountIdHint: string | null;
 }): RateLimitStatus & { identity: string } {

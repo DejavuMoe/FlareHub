@@ -31,6 +31,8 @@ export interface CfAuth {
   secret: string;
   accountId?: string | null;
   email?: string | null;
+  /** Cloudflare user id of the credential's owner, when known; the preferred rate-limit identity. */
+  userId?: string | null;
 }
 
 export interface CfApiMessage {
@@ -77,6 +79,7 @@ export function rateLimitKeyFor(auth: CfAuth): string {
   const key = rateLimitIdentityKey({
     credentialId: auth.credentialId,
     authType: auth.authType,
+    userId: auth.userId,
     email: auth.email,
     accountId: auth.accountId,
   });
@@ -337,6 +340,8 @@ export interface VerifyResult {
   /** Token status reported by Cloudflare (`active`, `disabled`, `expired`), or `active` for global keys. */
   status?: string;
   tokenId?: string;
+  /** Cloudflare user the credential acts as; absent when it may not read `/user` or belongs to an account. */
+  userId?: string;
   expiresOn?: string | null;
   email?: string;
   error?: string;
@@ -387,7 +392,8 @@ export async function verifyCredential(auth: CfAuth): Promise<VerifyResult> {
       case 'user_token': {
         try {
           const res = await cfFetch<TokenVerifyResult>(auth, '/user/tokens/verify');
-          return tokenVerdict(res.result);
+          const verdict = tokenVerdict(res.result);
+          return verdict.valid ? { ...verdict, userId: await tokenOwner(auth) } : verdict;
         } catch (err) {
           if (
             !(err instanceof CloudflareApiError) ||
@@ -406,7 +412,7 @@ export async function verifyCredential(auth: CfAuth): Promise<VerifyResult> {
       case 'global_key': {
         if (!auth.email) return { valid: false, error: 'Global API Key requires the Cloudflare account email' };
         const res = await cfFetch<{ id: string; email: string }>(auth, '/user');
-        return { valid: true, status: 'active', email: res.result?.email, tokenId: res.result?.id };
+        return { valid: true, status: 'active', email: res.result?.email, tokenId: res.result?.id, userId: res.result?.id };
       }
       default:
         return { valid: false, error: `Unsupported auth type: ${String(auth.authType)}` };
@@ -426,6 +432,19 @@ export async function verifyCredential(auth: CfAuth): Promise<VerifyResult> {
       return { valid: false, error: err.message, httpStatus: 429 };
     }
     throw err;
+  }
+}
+
+/**
+ * The Cloudflare user a User API Token belongs to. Cloudflare counts requests per user, so two tokens of one user
+ * share a budget; knowing the user lets them share a bucket here too. Only tokens with "User Details: Read" may ask,
+ * and for the rest the answer is simply unknown.
+ */
+async function tokenOwner(auth: CfAuth): Promise<string | undefined> {
+  try {
+    return (await cfFetch<{ id: string }>(auth, '/user')).result?.id || undefined;
+  } catch {
+    return undefined;
   }
 }
 

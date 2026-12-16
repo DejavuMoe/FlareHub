@@ -78,6 +78,7 @@ async function verify(row: CfCredentialRow, now: number, report: CredentialWatch
     lastError: result.valid ? null : sanitizeUpstreamMessage(result.error ?? 'Verification failed', [auth.secret]),
     // A date set by hand wins; otherwise follow what Cloudflare reports, which changes when a token is rolled.
     expiresAt: row.expiresAt ?? (Number.isFinite(fromCloudflare) ? fromCloudflare : null),
+    cfUserId: result.userId ?? row.cfUserId,
     updatedAt: now,
   };
   db.update(cfCredentials).set(patch).where(eq(cfCredentials.id, row.id)).run();

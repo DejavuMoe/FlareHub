@@ -54,7 +54,7 @@
 #### 4B Cloudflare 调用层
 - ✅ 把 `cfFetch`、`cfRaw`、`storageRaw` 三份实现合并为一个传输层（#42）。
 - ✅ GET 遇到连接错误或 502/503/504 时做带抖动的有限重试；写操作与超时不重试（#42）。
-- 限流封禁状态持久化；没有邮箱的 User Token 以 Cloudflare 用户 ID 作为身份键，让同一用户的多个 Token 共享额度。
+- ✅ 限流封禁状态持久化；User Token 与 Global API Key 以 Cloudflare 用户 ID 作为身份键，同一用户的多个凭证共享额度（#54）。
 
 #### 4C 安全加固
 - ✅ 安全响应头与 CSP（内联脚本按哈希放行）；`/api` 的非 GET 请求校验 Origin（#50）。

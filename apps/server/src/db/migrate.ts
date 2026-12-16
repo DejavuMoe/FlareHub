@@ -118,6 +118,19 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 8,
+    name: 'Cloudflare rate-limit identity and blocks that survive a restart',
+    up(sqlite) {
+      sqlite.exec(`
+        ALTER TABLE cf_credentials ADD COLUMN cf_user_id TEXT;
+        CREATE TABLE cf_rate_blocks (
+          key TEXT PRIMARY KEY,
+          blocked_until INTEGER NOT NULL
+        ) WITHOUT ROWID;
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {
