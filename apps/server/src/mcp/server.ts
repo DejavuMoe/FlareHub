@@ -227,6 +227,26 @@ export function createMcpServer(identity: McpIdentity) {
       },
     };
   }));
+  server.registerTool('list_scanned_dns_records', {
+    description: 'List DNS records found by the zone\'s record scan that are still waiting to be accepted into the zone or rejected',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'list_scanned_dns_records', method: 'GET', path: `/zones/${zone_id}/dns_records/scan/review`,
+    }));
+    const records = z.array(z.looseObject({
+      id: z.string(), type: z.string(), name: z.string(), content: z.string().nullish(),
+      ttl: z.number().nullish(), proxied: z.boolean().nullish(), priority: z.number().nullish(),
+    })).catch([]).parse(result);
+    return {
+      zone: zone.name,
+      records: records.map((r) => ({
+        id: r.id, type: r.type, name: r.name, content: r.content ?? '', ttl: r.ttl ?? 1,
+        ...(r.proxied != null ? { proxied: r.proxied } : {}), ...(r.priority != null ? { priority: r.priority } : {}),
+      })),
+    };
+  }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },
     ({ zone_id, record_id, record, reason: why }) => reply(async () => {

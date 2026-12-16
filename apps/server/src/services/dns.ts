@@ -336,6 +336,72 @@ export async function applyDnsBatch(ctx: ZoneContext, ops: DnsBatchOps): Promise
 }
 
 // ---------------------------------------------------------------------------------------
+// Record scan (`/dns_records/scan/trigger`, `/dns_records/scan/review`)
+// ---------------------------------------------------------------------------------------
+
+/**
+ * How a scanned record fits the zone: `new`, already there (`exists`: same type, name and
+ * content), or refused by Cloudflare if accepted (`conflict`: a CNAME next to an A, AAAA or
+ * CNAME of the same name).
+ */
+export type ScanFit = 'new' | 'exists' | 'conflict';
+
+export interface ScannedRecord extends DnsRecord {
+  fit: ScanFit;
+  /** The zone record that makes it a duplicate or a conflict. */
+  clash?: { id: string; type: string; name: string; content: string };
+}
+
+/** Starts Cloudflare's asynchronous scan for common records. Results arrive in the review list over time. */
+export async function triggerDnsScan(ctx: ZoneContext): Promise<void> {
+  await cfFetch(ctx.auth, dnsPath(ctx, '/scan/trigger'), { method: 'POST', priority: ctx.priority });
+}
+
+/** Records the scan has found so far that are still waiting to be accepted or rejected. */
+export async function listScannedRecords(ctx: ZoneContext): Promise<DnsRecord[]> {
+  const res = await cfFetch<DnsRecord[]>(ctx.auth, dnsPath(ctx, '/scan/review'), { priority: ctx.priority });
+  return Array.isArray(res.result) ? res.result : [];
+}
+
+export function classifyScanned(scanned: DnsRecord[], zone: DnsRecord[]): ScannedRecord[] {
+  const host = (name: string) => name.toLowerCase().replace(/\.$/, '');
+  const addressLike = (type: string) => ['A', 'AAAA', 'CNAME'].includes(type.toUpperCase());
+  const brief = (r: DnsRecord) => ({ id: r.id, type: r.type, name: r.name, content: r.content });
+  return scanned.map((rec): ScannedRecord => {
+    const type = rec.type.toUpperCase();
+    const sameName = zone.filter((r) => host(r.name) === host(rec.name));
+    const exact = sameName.find(
+      (r) => r.type.toUpperCase() === type && normalizeContent(r.type, r.content) === normalizeContent(type, rec.content)
+    );
+    if (exact) return { ...rec, fit: 'exists', clash: brief(exact) };
+    const conflict = sameName.find(
+      (r) => addressLike(r.type) && addressLike(type) && (type === 'CNAME' || r.type.toUpperCase() === 'CNAME')
+    );
+    if (conflict) return { ...rec, fit: 'conflict', clash: brief(conflict) };
+    return { ...rec, fit: 'new' };
+  });
+}
+
+/**
+ * Accepts and rejects scanned records in one call. Accepted records become permanent zone records,
+ * which Cloudflare returns with their ids and which join the local cache. Rejected records are dropped.
+ */
+export async function reviewScannedRecords(
+  ctx: ZoneContext,
+  accepts: DnsRecord[],
+  rejectIds: string[]
+): Promise<{ accepted: DnsRecord[]; rejected: string[] }> {
+  const res = await cfFetch<{ accepts?: DnsRecord[]; rejects?: string[] }>(ctx.auth, dnsPath(ctx, '/scan/review'), {
+    method: 'POST',
+    body: { accepts: accepts.map((r) => writableRecord(r)), rejects: rejectIds.map((id) => ({ id })) },
+    priority: ctx.priority,
+  });
+  const accepted = res.result?.accepts ?? [];
+  if (accepted.length) sqlite.transaction(() => upsertCacheRows(ctx, accepted, Date.now()))();
+  return { accepted, rejected: res.result?.rejects ?? rejectIds };
+}
+
+// ---------------------------------------------------------------------------------------
 // Normalisation helpers
 // ---------------------------------------------------------------------------------------
 

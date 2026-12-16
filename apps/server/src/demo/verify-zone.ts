@@ -55,6 +55,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(Array.isArray(certificates?.packs), `${zone.name}: edge certificates`, JSON.stringify(certificates).slice(0, 160));
     await read('cache/settings');
     await read('dnssec');
+    const scan = await read('dns/scan');
+    ctx.check(Array.isArray(scan?.records), `${zone.name}: scanned DNS records`, JSON.stringify(scan).slice(0, 160));
     const dnsSettings = await read('dns-settings');
     ctx.check(typeof dnsSettings?.settings?.flattenAllCnames === 'boolean' && Array.isArray(dnsSettings?.nameServers), `${zone.name}: DNS settings`, JSON.stringify(dnsSettings).slice(0, 160));
     await read('firewall/access-rules');
@@ -250,6 +252,37 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(custom?.settings?.nameservers?.type === 'custom.account', 'the zone switches to the account nameservers');
     await ctx.send('PATCH', `${base}?confirm=true`, { nameservers: { type: 'cloudflare.standard' } });
     ctx.check((await ctx.get(base))?.settings?.nameservers?.type === 'cloudflare.standard', 'and back to Cloudflare\'s');
+  });
+
+  // ---- DNS record scan: review, rollback, conflicts, a new scan ----------------------------------------------------
+  await ctx.section('zone:dns-scan', async () => {
+    const launch = ctx.zone('northwind-launch.example');
+    const base = `/api/zones/${launch.cfZoneId}/dns`;
+    const waiting: any[] = (await ctx.get(`${base}/scan`))?.records ?? [];
+    const fits = waiting.map((r) => r.fit).sort().join(',');
+    ctx.check(fits === 'conflict,exists,new,new', 'the new zone has scanned records waiting: one present, one clashing, two new', fits);
+    const fresh = waiting.filter((r) => r.fit === 'new').map((r) => r.id);
+    const present = waiting.filter((r) => r.fit === 'exists').map((r) => r.id);
+    const clashing = waiting.filter((r) => r.fit === 'conflict').map((r) => r.id);
+    await ctx.send('POST', `${base}/scan/review`, { accept: ['not-a-scanned-record'] }, { expect: 409 });
+    const reviewed = await ctx.send('POST', `${base}/scan/review`, { accept: fresh, reject: present });
+    ctx.check(reviewed?.accepted?.length === 2 && reviewed?.rejected?.length === 1 && reviewed?.snapshotId, 'accepting two and rejecting one in one review', JSON.stringify(reviewed).slice(0, 200));
+    const acceptedIds = new Set((reviewed?.accepted ?? []).map((r: any) => r.id));
+    const listed = (await ctx.get(`${base}`))?.records ?? [];
+    ctx.check(listed.filter((r: any) => acceptedIds.has(r.id)).length === 2, 'the accepted records are in the zone');
+    if (reviewed?.snapshotId) {
+      await ctx.send('POST', `/api/snapshots/${reviewed.snapshotId}/rollback`);
+      const after = (await ctx.get(`${base}?refresh=true`))?.records ?? [];
+      ctx.check(!after.some((r: any) => acceptedIds.has(r.id)), 'rolling the review back removes them again');
+    }
+    // A CNAME next to the zone's own www record is refused by Cloudflare; rejecting it clears the list.
+    await ctx.send('POST', `${base}/scan/review`, { accept: clashing }, { expect: 502 });
+    await ctx.send('POST', `${base}/scan/review`, { reject: clashing });
+    ctx.check(((await ctx.get(`${base}/scan`))?.records ?? []).length === 0, 'nothing is left to review');
+    // A new scan reports its first records at once and the rest over the next seconds.
+    await ctx.send('POST', `${base}/scan`, {}, { expect: 202 });
+    const first = ((await ctx.get(`${base}/scan`))?.records ?? []).length;
+    ctx.check(first >= 3 && first < 9, 'a new scan reports its first records at once', `got ${first}`);
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------
