@@ -13,7 +13,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, SearchField, SkeletonRows, Toolbar, TypedConfirm } from '../components/layout';
 import { AccountPage, IsoDate } from '../components/platform-ui';
-import { LoadMore, Truncate, useCanWriteStorage, useDebounced, useJurisdictionLabel, useLocationLabel } from '../components/storage-ui';
+import { Truncate, useCanWriteStorage, useDebounced, useJurisdictionLabel, useLocationLabel } from '../components/storage-ui';
 import { ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
@@ -26,7 +26,7 @@ import { R2ObjectsTab } from './storage/r2-objects';
 import { R2CorsTab, R2LifecycleTab, R2LockTab } from './storage/r2-policies';
 import { R2AccessTab, R2NotificationsTab, R2SettingsTab } from './storage/r2-settings';
 import { Table } from '@cloudflare/kumo/components/table';
-import { DataTable } from '../components/data-table';
+import { DataTable, LoadMore } from '../components/data-table';
 
 const route = getRouteApi('/_app/r2');
 const VIEWS = ['objects', 'access', 'cors', 'lifecycle', 'lock', 'notifications', 'settings'] as const;

@@ -22,6 +22,8 @@
   --fh-accent: #f36a1d;
   --fh-sidebar-width: 15.5rem;
   --fh-topbar-height: 3.5rem;
+  /* Where sticky table headers stop: under the top bar on a page, at the top inside a dialog. */
+  --fh-sticky-top: var(--fh-topbar-height);
   --flarehub-focus-ring: color-mix(in srgb, var(--color-kumo-brand) 70%, transparent);
   --flarehub-scroll-thumb: color-mix(in srgb, var(--text-color-kumo-subtle) 35%, transparent);
   --flarehub-scroll-thumb-hover: color-mix(in srgb, var(--text-color-kumo-subtle) 55%, transparent);
@@ -653,6 +655,17 @@
 .fh-sort:hover .fh-sort-icon, .fh-sort:focus-visible .fh-sort-icon { opacity: 0.6; }
 .fh-sort[data-active] .fh-sort-icon { opacity: 1; }
 @media (hover: none) { .fh-sort-icon { opacity: 0.6; } }
+
+/*
+ * The header row stays in view while a long table scrolls past. Only when the table fits its width: a table that
+ * scrolls sideways sits in a scroll container, and a sticky header would then stick to that instead (see DataTable).
+ */
+.fh-table-sticky > .data-table thead th {
+  position: sticky;
+  top: var(--fh-sticky-top);
+  z-index: 3;
+}
+[role="dialog"] { --fh-sticky-top: 0px; }
 
 /* Stand-ins for the rows of a windowed list that are off screen: height only, no rule, no hover. */
 .data-table tbody tr.fh-virtual-spacer,

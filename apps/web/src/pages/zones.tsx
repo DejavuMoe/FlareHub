@@ -132,7 +132,7 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
       {recent.map((item) => <Link key={item.zoneId} to="/zones/$zoneId" params={{ zoneId: item.zoneId }} search={{ tab: 'dns' }}
         className="fh-chip">{item.name}</Link>)}
     </nav>}
-    <section className="panel overflow-hidden">
+    <section className="panel overflow-clip">
       <Toolbar end={zones.data && <span className="text-sm text-kumo-subtle tabular-nums">{t('zoneCount', { count: filtered.length })}</span>}>
         <SearchField value={search} onChange={setSearch} placeholder={t('searchZones')} />
         <Select aria-label={t('account')} size="sm" value={account} onChange={setAccount} className="w-52 max-w-full"

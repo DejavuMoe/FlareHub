@@ -70,7 +70,6 @@ export const zhCNV4 = {
   au_total_one: "共 {{count}} 条",
   au_total_other: "共 {{count}} 条",
   au_actionFilter: "按操作筛选，例如 dns. 或 zone.delete",
-  au_pageOf: "第 {{page}} / {{total}} 页",
   au_empty: "暂无审计记录。",
   cr_edit: "重命名或轮换密钥",
   cr_editTitle: "编辑凭证",

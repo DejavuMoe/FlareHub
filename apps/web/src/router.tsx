@@ -1,3 +1,4 @@
+import { parseListSearch } from './lib/search-state';
 import { formatSort, parseSort } from './lib/table-sort';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -75,16 +76,19 @@ const zones = createRoute({
 const credentials = createRoute({
   getParentRoute: () => authLayout,
   path: '/credentials',
+  validateSearch: parseListSearch,
   component: () => <Require capability="credential:manage"><CredentialsPage /></Require>,
 });
 const rbac = createRoute({
   getParentRoute: () => authLayout,
   path: '/rbac',
+  validateSearch: parseListSearch,
   component: () => <Require capability="system:admin"><RbacPage /></Require>,
 });
 const audit = createRoute({
   getParentRoute: () => authLayout,
   path: '/audit',
+  validateSearch: parseListSearch,
   component: lazyRouteComponent(() => import('./pages/audit'), 'AuditPage'),
 });
 const security = createRoute({
@@ -133,7 +137,9 @@ const reverseSearch = createRoute({
 const blueprints = createRoute({
   getParentRoute: () => authLayout,
   path: '/blueprints',
-  validateSearch: (search: Record<string, unknown>): { id?: string; job?: string } => ({ id: str(search.id), job: str(search.job) }),
+  validateSearch: (search: Record<string, unknown>): { id?: string; job?: string; q?: string; sort?: string } => ({
+    id: str(search.id), job: str(search.job), q: str(search.q), sort: formatSort(parseSort(search.sort)),
+  }),
   component: lazyRouteComponent(() => import('./pages/blueprints'), 'BlueprintsPage'),
 });
 const OpenApiPage = lazyRouteComponent(() => import('./pages/openapi'), 'OpenApiPage');
@@ -147,9 +153,9 @@ const openapi = createRoute({
 const mcp = createRoute({
   getParentRoute: () => authLayout,
   path: '/integrations/mcp',
-  validateSearch: (search: Record<string, unknown>): { tab?: 'tokens' | 'approvals'; approval?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { tab?: 'tokens' | 'approvals'; approval?: string; status?: string; sort?: string } => ({
     tab: search.tab === 'approvals' || search.tab === 'tokens' ? search.tab : undefined,
-    approval: str(search.approval),
+    approval: str(search.approval), status: str(search.status), sort: formatSort(parseSort(search.sort)),
   }),
   component: lazyRouteComponent(() => import('./pages/mcp'), 'McpPage'),
 });
@@ -164,6 +170,7 @@ const approvalLink = createRoute({
 const notifications = createRoute({
   getParentRoute: () => authLayout,
   path: '/notifications',
+  validateSearch: parseListSearch,
   component: lazyRouteComponent(() => import('./pages/notifications'), 'NotificationsPage'),
 });
 // Account-level products: one page each (search: account, item, view, q).
@@ -207,8 +214,8 @@ const tunnels = createRoute({
 const emailRouting = createRoute({
   getParentRoute: () => authLayout,
   path: '/email-routing',
-  validateSearch: (search: Record<string, unknown>): { zone?: string; view?: string; item?: string } => ({
-    zone: str(search.zone), view: str(search.view), item: str(search.item),
+  validateSearch: (search: Record<string, unknown>): { zone?: string; view?: string; item?: string; q?: string; sort?: string } => ({
+    zone: str(search.zone), view: str(search.view), item: str(search.item), q: str(search.q), sort: formatSort(parseSort(search.sort)),
   }),
   component: lazyRouteComponent(() => import('./pages/email-routing'), 'EmailRoutingPage'),
 });
@@ -234,6 +241,7 @@ const legacyNetwork = createRoute({
 const drift = createRoute({
   getParentRoute: () => authLayout,
   path: '/drift',
+  validateSearch: parseListSearch,
   component: lazyRouteComponent(() => import('./pages/drift'), 'DriftPage'),
 });
 /** V0 placeholder paths now live elsewhere. */

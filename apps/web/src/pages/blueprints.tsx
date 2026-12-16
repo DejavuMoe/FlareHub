@@ -21,6 +21,7 @@ import {
   type Blueprint, type BlueprintDryRun, type BlueprintInput, type BlueprintValue, type ZoneDryRun,
 } from '../lib/api';
 import { hotkey } from '../lib/hotkeys';
+import { useSearchText } from '../lib/search-state';
 import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { entryLabel, resolveEntry, valueSummary, type CatalogEntry } from './blueprint/catalog';
@@ -317,13 +318,14 @@ export function BlueprintsPage() {
   const { id: selectedId, job: jobId } = route.useSearch();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [importing, setImporting] = useState(false);
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useSearchText();
   const list = useQuery({ queryKey: blueprintsKey, queryFn: ({ signal }) => blueprintsApi.list(signal) });
   const { catalog } = useCatalog();
   const labels = useLabels(catalog);
   const blueprints = list.data?.blueprints ?? [];
   const selected = blueprints.find((item) => item.id === selectedId) ?? blueprints[0];
-  const select = (search: { id?: string; job?: string }) => void navigate({ to: '/blueprints', search, replace: true });
+  // Picking a blueprint keeps the list filter.
+  const select = (search: { id?: string; job?: string }) => void navigate({ to: '/blueprints', search: (previous) => ({ q: previous.q, ...search }), replace: true });
   const needle = filter.trim().toLowerCase();
   const visible = needle ? blueprints.filter((item) => item.name.toLowerCase().includes(needle)) : blueprints;
 
@@ -350,7 +352,7 @@ export function BlueprintsPage() {
         : !blueprints.length ? <div className="panel">
           <EmptyState primary icon={StackIcon} title={t('bp_emptyTitle')} description={t('bp_emptyBody')} action={createActions} />
         </div>
-          : <SplitView list={<div className="panel overflow-hidden">
+          : <SplitView list={<div className="panel overflow-clip">
             <div className="border-b border-kumo-hairline p-2.5">
               <SearchField className="w-full" value={filter} onChange={setFilter} placeholder={t('bp_search')} />
             </div>

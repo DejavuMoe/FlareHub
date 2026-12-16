@@ -22,6 +22,8 @@ import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
+import { useSearchState } from '../lib/search-state';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 
 const route = getRouteApi('/_app/integrations/mcp');
 const tokensKey = ['mcp', 'tokens'] as const;
@@ -172,8 +174,12 @@ function tokenStatus(token: McpToken) {
   return 'active';
 }
 
+const RISK_ORDER: Record<RiskLevel, number> = { L0: 0, L1: 1, L2: 2 };
+const STATUS_ORDER = { active: 0, expired: 1, revoked: 2 } as const;
+
 function TokensPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
   const canCreate = hasCapability(user, 'mcp:token_manage');
   const [creating, setCreating] = useState(false);
@@ -194,7 +200,14 @@ function TokensPanel() {
       await queryClient.invalidateQueries({ queryKey: tokensKey });
     },
   });
-  const list = tokens.data?.tokens ?? [];
+  const list = sortRows(tokens.data?.tokens ?? [], sort, {
+    name: (token) => token.name,
+    risk: (token) => RISK_ORDER[token.maxRiskLevel],
+    scopes: (token) => token.grants.length,
+    used: (token) => token.lastUsedAt,
+    expires: (token) => token.expiresAt,
+    status: (token) => STATUS_ORDER[tokenStatus(token)],
+  }, i18n.resolvedLanguage);
 
   return <>
     <Panel title={t('mcpTokens')} description={<span className="flex min-w-0 flex-wrap items-center gap-1.5">{t('mcpEndpoint')}:
@@ -202,7 +215,9 @@ function TokensPanel() {
       actions={canCreate && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('createMcpToken')}</Button>}>
       {tokens.isPending ? <SkeletonRows rows={3} columns={6} /> : tokens.isError ? <PanelError error={tokens.error} retry={() => void tokens.refetch()} />
         : !list.length ? <EmptyState icon={KeyIcon} title={t('mcpTokensEmpty')} description={t('mcp_emptyHint')} />
-          : <DataTable label={t('mcpTokens')} minWidth="60rem" columns={tableColumns([t('name'), t('maxRiskLevel'), t('tokenScopes'), t('lastUsed'), t('expires'), t('status'), <span className="sr-only">{t('actions')}</span>], ['22%', '9rem', '', '9rem', '9rem', '6rem', '3.5rem'])}>
+          : <DataTable label={t('mcpTokens')} minWidth="60rem" sort={sort} onSort={toggleSort}
+            columns={tableColumns([t('name'), t('maxRiskLevel'), t('tokenScopes'), t('lastUsed'), t('expires'), t('status'), <span className="sr-only">{t('actions')}</span>],
+              ['22%', '9rem', '', '9rem', '9rem', '6rem', '3.5rem'], ['name', 'risk', 'scopes', 'used', 'expires', 'status'])}>
             {list.map((token) => {
               const status = tokenStatus(token);
               return <Table.Row key={token.id}>
@@ -250,7 +265,8 @@ function TokensPanel() {
   </>;
 }
 
-type ApprovalFilter = 'pending' | 'executed' | 'rejected' | 'all';
+const APPROVAL_FILTERS = ['pending', 'executed', 'rejected', 'all'] as const;
+type ApprovalFilter = typeof APPROVAL_FILTERS[number];
 
 function ApprovalCard({ approval, zoneName, accountName, highlight }: { approval: Approval; zoneName?: string; accountName?: string; highlight: boolean }) {
   const { t } = useTranslation();
@@ -311,7 +327,8 @@ function ApprovalCard({ approval, zoneName, accountName, highlight }: { approval
 
 function ApprovalsPanel({ highlight }: { highlight?: string }) {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState<ApprovalFilter>('pending');
+  const [search, update] = useSearchState({ status: 'pending' });
+  const filter: ApprovalFilter = (APPROVAL_FILTERS as readonly string[]).includes(search.status) ? search.status as ApprovalFilter : 'pending';
   const approvals = useQuery(approvalsQuery);
   const zones = useQuery(zonesQuery);
   const accounts = useQuery(accountsQuery);
@@ -329,8 +346,8 @@ function ApprovalsPanel({ highlight }: { highlight?: string }) {
 
   return <div className="grid gap-3">
     <div className="flex flex-wrap items-center gap-3">
-      <Segmented label={t('approvalFilter')} value={filter} onChange={setFilter}
-        options={(['pending', 'executed', 'rejected', 'all'] as const).map((value) => ({
+      <Segmented label={t('approvalFilter')} value={filter} onChange={(status) => update({ status })}
+        options={APPROVAL_FILTERS.map((value) => ({
           value, label: <>{t('appr_' + value)}<span className="ml-1.5 text-kumo-subtle tabular-nums">{counts[value]}</span></>,
         }))} />
       <span className="ml-auto text-xs text-kumo-subtle">{t('autoRefresh30')}</span>

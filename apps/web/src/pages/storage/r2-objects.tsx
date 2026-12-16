@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent,
 import { useTranslation } from 'react-i18next';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SearchField, Section, SkeletonRows, Toolbar } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
-import { Bytes, LoadMore, PrefixBreadcrumbs, SelectAll, Truncate, byteLength, triggerDownload, useCanWriteStorage, useDebounced } from '../../components/storage-ui';
+import { Bytes, PrefixBreadcrumbs, SelectAll, Truncate, byteLength, triggerDownload, useCanWriteStorage, useDebounced } from '../../components/storage-ui';
 import { Confirm, ErrorNotice, Modal, Select } from '../../components/ui';
 import { CopyButton, Segmented, formatBytes } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
@@ -26,7 +26,7 @@ import {
 import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
 import { Table } from '@cloudflare/kumo/components/table';
-import { DataTable } from '../../components/data-table';
+import { DataTable, LoadMore } from '../../components/data-table';
 
 const PAGE_SIZE = 200;
 

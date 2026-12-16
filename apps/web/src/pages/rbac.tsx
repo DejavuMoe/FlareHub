@@ -24,6 +24,8 @@ import { notify } from '../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
+import { useSearchState, useSearchText } from '../lib/search-state';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 
 const roleKeys: Record<string, string> = {
   [BUILTIN_ROLE_IDS.OWNER]: 'owner',
@@ -203,13 +205,17 @@ function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void }) {
   </Modal>;
 }
 
+/** Users and roles. The tab (`view`), the user search (`q`) and the order of the users live in the URL. */
 export function RbacPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const principal = usePrincipal();
-  const [tab, setTab] = useState('users');
+  const [{ view }, update] = useSearchState({ view: 'users' });
+  const tab = view === 'roles' ? 'roles' : 'users';
+  const setTab = (next: string) => update({ view: next, q: undefined, sort: undefined });
+  const [sort, toggleSort] = useUrlSort();
   const [userDialog, setUserDialog] = useState<User | 'new'>();
   const [roleDialog, setRoleDialog] = useState<Role | 'new'>();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useSearchText();
   const users = useQuery({
     queryKey: usersKey,
     queryFn: ({ signal }) => api<{ users: User[] }>('/rbac/users', { signal }),
@@ -247,8 +253,12 @@ export function RbacPage() {
   });
   const busy = changeStatus.isPending;
   const needle = search.trim().toLowerCase();
-  const userList = (users.data?.users ?? []).filter((user) => !needle
-    || user.email.toLowerCase().includes(needle) || user.displayName.toLowerCase().includes(needle));
+  const userList = sortRows((users.data?.users ?? []).filter((user) => !needle
+    || user.email.toLowerCase().includes(needle) || user.displayName.toLowerCase().includes(needle)), sort, {
+    name: (user) => user.displayName || user.email,
+    status: (user) => user.status,
+    bindings: (user) => user.bindings.length,
+  }, i18n.resolvedLanguage);
 
   function roleName(roleId: string) {
     const key = roleKeys[roleId];
@@ -262,14 +272,15 @@ export function RbacPage() {
       tabs={[{ value: 'users', label: t('users') }, { value: 'roles', label: t('roles') }]}
       labels={{ scrollStart: t('scrollTabsLeft'), scrollEnd: t('scrollTabsRight') }}
     />
-    {tab === 'users' ? <section className="panel overflow-hidden">
+    {tab === 'users' ? <section className="panel overflow-clip">
       <Toolbar end={<Button size="sm" variant="primary" icon={PlusIcon} disabled={!roles.data} onClick={() => setUserDialog('new')}>{t('addUser')}</Button>}>
         <SearchField value={search} onChange={setSearch} placeholder={t('rb_searchUsers')} />
       </Toolbar>
       {roles.isError && <PanelError error={roles.error} retry={() => void roles.refetch()} />}
       {users.isPending ? <SkeletonRows rows={4} columns={4} /> : users.isError ? <PanelError error={users.error} retry={() => void users.refetch()} />
         : !userList.length ? <EmptyState icon={UsersIcon} title={t(needle ? 'noMatches' : 'emptyUsers')} />
-          : <DataTable label={t('users')} minWidth="52rem" columns={tableColumns([t('name'), t('status'), t('bindings'), <span className="sr-only">{t('actions')}</span>], ['30%', '7rem', '', '9rem'])}>
+          : <DataTable label={t('users')} minWidth="52rem" sort={sort} onSort={toggleSort}
+            columns={tableColumns([t('name'), t('status'), t('bindings'), <span className="sr-only">{t('actions')}</span>], ['30%', '7rem', '', '9rem'], ['name', 'status', 'bindings'])}>
             {userList.map((user) => <Table.Row key={user.id}>
               <Table.Cell>
                 <div className="flex min-w-0 items-center gap-2">
@@ -303,7 +314,7 @@ export function RbacPage() {
               </Table.Cell>
             </Table.Row>)}
           </DataTable>}
-    </section> : <section className="panel overflow-hidden">
+    </section> : <section className="panel overflow-clip">
       <Toolbar end={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setRoleDialog('new')}>{t('addRole')}</Button>}>
         <span className="text-sm text-kumo-subtle">{t('rb_rolesHint')}</span>
       </Toolbar>

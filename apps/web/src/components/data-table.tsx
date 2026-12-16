@@ -1,5 +1,7 @@
+import { Button } from '@cloudflare/kumo/components/button';
+import { Pagination } from '@cloudflare/kumo/components/pagination';
 import { Table } from '@cloudflare/kumo/components/table';
-import { CaretDownIcon, CaretUpDownIcon, CaretUpIcon } from '@phosphor-icons/react';
+import { ArrowsClockwiseIcon, CaretDownIcon, CaretUpDownIcon, CaretUpIcon } from '@phosphor-icons/react';
 import {
   elementScroll, observeElementOffset, observeElementRect, observeWindowOffset, observeWindowRect, useVirtualizer, windowScroll,
 } from '@tanstack/react-virtual';
@@ -20,14 +22,15 @@ export interface TableColumn {
   sortLabel?: string;
 }
 
-/** Zips header cells with column widths; an empty width leaves the column flexible. */
-export function tableColumns(headers: ReactNode[], widths: string[] = []): TableColumn[] {
-  return headers.map((header, index) => ({ header, width: widths[index] || undefined }));
+/** Zips header cells with column widths (an empty width leaves the column flexible) and sort keys. */
+export function tableColumns(headers: ReactNode[], widths: string[] = [], sortKeys: Array<string | undefined> = []): TableColumn[] {
+  return headers.map((header, index) => ({ header, width: widths[index] || undefined, sortKey: sortKeys[index] }));
 }
 
 /**
  * The app's one table. With the default fixed layout the declared column plan holds: long values truncate inside
- * their cell instead of widening a column or growing a row, and narrow screens scroll the table sideways.
+ * their cell instead of widening a column or growing a row, and narrow screens scroll the table sideways. When the
+ * table fits, its header row stays under the top bar while the page scrolls.
  * `layout="auto"` lets columns size to their content, for small result tables without a plan.
  *
  * Rows are `Table.Row` / `Table.Cell` children. `empty` replaces them when there are none: a string is centred,
@@ -48,9 +51,25 @@ export function DataTable({ label, columns, children, empty, loading, minWidth =
   onSort?: (key: string) => void;
 }) {
   const { density } = useDensity();
+  const wrapper = useRef<HTMLDivElement>(null);
+  const [sideways, setSideways] = useState(false);
+  // A table wider than its place scrolls sideways; one that fits keeps its header row in view instead (CSS
+  // `position: sticky` stops working inside a scroll container). Comparing widths does not depend on which of the
+  // two the wrapper currently is, so switching never oscillates.
+  useLayoutEffect(() => {
+    const node = wrapper.current;
+    const table = node?.firstElementChild as HTMLElement | null | undefined;
+    if (!node || !table) return;
+    const measure = () => setSideways(table.offsetWidth > node.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, [loading]);
   if (loading) return <SkeletonRows rows={4} columns={Math.min(columns.length, 5)} />;
   const fixed = layout === 'fixed';
-  return <div className="overflow-x-auto">
+  return <div ref={wrapper} className={sideways ? 'overflow-x-auto' : 'fh-table-sticky'}>
     <Table layout={fixed ? 'fixed' : 'auto'} className="data-table w-full text-sm" style={fixed ? { minWidth } : undefined} aria-label={label}>
       {fixed && <colgroup>
         {columns.map((column, index) => <col key={index} style={column.width ? { width: column.width } : undefined} />)}
@@ -169,4 +188,46 @@ export function VirtualRows<T>({ items, row, colSpan, estimate = 46, threshold =
     }))}
     {spacer(Math.max(0, after))}
   </>;
+}
+
+// ---- Paging ----------------------------------------------------------------------------------------------------
+//
+// A list takes one of three forms, after what its source can do:
+//   - complete lists (most Cloudflare collections, fetched whole): no pager; `VirtualRows` keeps long ones fast and
+//     search and sort work on every row;
+//   - numbered pages when the total is known (Cloudflare `total_count`, FlareHub's audit log): `PageFooter`;
+//   - cursor lists without a total (KV keys, R2 buckets and objects): `LoadMore`.
+
+/** Numbered pages under a table whose total is known. Renders nothing when everything fits on one page. */
+export function PageFooter({ page, perPage, totalCount, onPage }: {
+  page: number;
+  perPage: number;
+  totalCount: number;
+  onPage: (page: number) => void;
+}) {
+  const { t } = useTranslation();
+  if (totalCount <= perPage) return null;
+  return <div className="flex items-center justify-end border-t border-kumo-hairline px-4 py-2.5">
+    <Pagination page={page} setPage={onPage} perPage={perPage} totalCount={totalCount}
+      labels={{ previousPage: t('previous'), nextPage: t('next'), firstPage: t('cmp_firstPage'), lastPage: t('cmp_lastPage'), pageNumber: t('cmp_pageNumber') }}>
+      <Pagination.Info>{({ pageShowingRange }) => <span className="tabular text-xs text-kumo-subtle">
+        {t('cmp_showingRange', { range: pageShowingRange, total: totalCount })}</span>}</Pagination.Info>
+      <Pagination.Controls />
+    </Pagination>
+  </div>;
+}
+
+/** "Load more" under a cursor list; keeps its height while loading. */
+export function LoadMore({ hasMore, loading, onLoad, summary }: {
+  hasMore: boolean;
+  loading: boolean;
+  onLoad: () => void;
+  summary?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (!hasMore && !summary) return null;
+  return <div className="flex min-h-12 items-center justify-between gap-3 border-t border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle">
+    <span className="tabular-nums">{summary}</span>
+    {hasMore && <Button size="sm" icon={ArrowsClockwiseIcon} loading={loading} onClick={onLoad}>{t('loadMore')}</Button>}
+  </div>;
 }

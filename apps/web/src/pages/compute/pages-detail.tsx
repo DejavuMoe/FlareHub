@@ -12,7 +12,7 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DetailHeader, PageFooter, sourceLabel, Trunc, useCanWriteCompute } from '../../components/compute-ui';
+import { DetailHeader, sourceLabel, Trunc, useCanWriteCompute } from '../../components/compute-ui';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows, Toolbar, TypedConfirm } from '../../components/layout';
 import { IsoDate, ToneBadge } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, FormActions, Modal } from '../../components/ui';
@@ -25,7 +25,7 @@ import {
 import { notify } from '../../lib/toast';
 import { deferWithUndo, deleteWithUndo } from '../../lib/undo';
 import { PagesSettingsTab } from './pages-settings';
-import { DataTable } from '../../components/data-table';
+import { DataTable, PageFooter } from '../../components/data-table';
 
 export type PagesView = 'deployments' | 'domains' | 'settings';
 

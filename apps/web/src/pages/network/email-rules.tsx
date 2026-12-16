@@ -20,13 +20,14 @@ import {
   netApi, netKeys, type CatchAllAction, type CatchAllRule, type EmailAction, type EmailRouting, type EmailRule, type EmailRuleInput,
 } from '../../lib/api-network';
 import { optimistic } from '../../lib/optimistic';
+import { sortRows, useUrlSort } from '../../lib/table-sort';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import {
   ActionBadge, actionTarget, isCatchAllRule, isSimpleRule, isWranglerManaged, ruleAddress, useCatchAll, useEmailAddresses,
   useEmailRouting, verifiedAddresses, type EmailView,
 } from './email-shared';
-import { DataTable } from '../../components/data-table';
+import { DataTable, tableColumns } from '../../components/data-table';
 
 type ActionKind = 'forward' | 'worker' | 'drop';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -142,11 +143,20 @@ function actionValid(kind: ActionKind, destination: string, worker: string) {
 // =======================================================================================
 
 export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite: boolean; onView: (view: EmailView) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const routing = useEmailRouting(zone);
+  const [sort, toggleSort] = useUrlSort();
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit'; rule: EmailRule } | null>(null);
-  const rules = [...(routing.data?.rules ?? [])].filter((rule) => !isCatchAllRule(rule))
-    .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || (ruleAddress(a) ?? '').localeCompare(ruleAddress(b) ?? ''));
+  // Rules run in priority order, so that is the order shown until another column is chosen.
+  const custom = (routing.data?.rules ?? []).filter((rule) => !isCatchAllRule(rule));
+  const rules = sort ? sortRows(custom, sort, {
+    address: (rule) => ruleAddress(rule) ?? null,
+    action: (rule) => rule.actions[0]?.type ?? null,
+    destination: (rule) => actionTarget(rule.actions) || null,
+    priority: (rule) => rule.priority ?? null,
+    enabled: (rule) => (rule.enabled === false ? 0 : 1),
+  }, i18n.resolvedLanguage)
+    : [...custom].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || (ruleAddress(a) ?? '').localeCompare(ruleAddress(b) ?? ''));
   // The switch flips at once; a failure flips it back, and the toast's Undo flips it again.
   const toggle = useMutation(optimistic(netKeys.email(zone.cfZoneId), (data: EmailRouting, { rule, enabled }: { rule: EmailRule; enabled: boolean }) => ({
     ...data, rules: data.rules.map((item) => item.id === rule.id ? { ...item, enabled } : item),
@@ -167,14 +177,10 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
     message: t('net_ruleDeleted', { address: ruleAddress(rule) ?? rule.name ?? rule.id }),
   });
 
-  const columns = [
-    { header: t('net_customAddress'), width: '28%' },
-    { header: t('net_emailActionLabel'), width: '9.5rem' },
-    { header: t('net_destination'), width: '30%' },
-    { header: t('priority'), width: '6rem', className: 'text-right' },
-    { header: t('enabled'), width: '6.5rem' },
-    { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
-  ];
+  const columns = tableColumns(
+    [t('net_customAddress'), t('net_emailActionLabel'), t('net_destination'), t('priority'), t('enabled'), <span className="sr-only">{t('actions')}</span>],
+    ['28%', '9.5rem', '30%', '6rem', '6.5rem', '3.5rem'], ['address', 'action', 'destination', 'priority', 'enabled'],
+  ).map((column, index) => (index === 3 ? { ...column, className: 'text-right' } : column));
 
   return <div className="grid gap-4">
     <Panel title={t('net_customAddresses')} description={t('net_customAddressesDescription', { zone: zone.name })}
@@ -183,7 +189,7 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
         {canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('net_addRule')}</Button>}
       </>}>
       {routing.isError ? <PanelError error={routing.error} retry={() => void routing.refetch()} />
-        : <DataTable label={t('net_customAddresses')} columns={columns} loading={routing.isPending}
+        : <DataTable label={t('net_customAddresses')} columns={columns} loading={routing.isPending} sort={sort} onSort={toggleSort}
           empty={!rules.length ? <EmptyState compact icon={AtIcon} title={t('net_noRules')} description={t('net_noRulesHint', { zone: zone.name })} /> : undefined}>
           {rules.map((rule) => {
             const address = ruleAddress(rule);

@@ -12,10 +12,12 @@ import { Confirm, ErrorNotice, Modal } from '../../components/ui';
 import { queryClient, type Zone } from '../../lib/api';
 import { netApi, netKeys, type EmailAddress } from '../../lib/api-network';
 import { describeError } from '../../lib/optimistic';
+import { useSearchText } from '../../lib/search-state';
+import { sortRows, useUrlSort } from '../../lib/table-sort';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
 import { actionTarget, useEmailAddresses, useEmailRouting } from './email-shared';
-import { DataTable } from '../../components/data-table';
+import { DataTable, tableColumns } from '../../components/data-table';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 90;
@@ -27,16 +29,14 @@ type Dialog = { kind: 'add' } | { kind: 'delete'; address: EmailAddress };
  * verification" call; for a pending address the console re-adds it, which sends a new verification email.
  */
 export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const accountId = zone.cfAccountId;
   const addresses = useEmailAddresses(accountId);
   const routing = useEmailRouting(zone);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useSearchText();
+  const [sort, toggleSort] = useUrlSort();
   const needle = query.trim().toLowerCase();
-  const list = useMemo(() => [...(addresses.data?.addresses ?? [])]
-    .filter((address) => !needle || address.email.toLowerCase().includes(needle))
-    .sort((a, b) => Number(Boolean(a.verified)) - Number(Boolean(b.verified)) || a.email.localeCompare(b.email)), [addresses.data, needle]);
   const usage = useMemo(() => {
     const counts = new Map<string, number>();
     for (const rule of routing.data?.rules ?? []) {
@@ -46,6 +46,18 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
     }
     return counts;
   }, [routing.data]);
+  // Without a chosen order, addresses still waiting for verification come first.
+  const list = useMemo(() => {
+    const matching = (addresses.data?.addresses ?? []).filter((address) => !needle || address.email.toLowerCase().includes(needle));
+    return sort ? sortRows(matching, sort, {
+      email: (address) => address.email,
+      status: (address) => (address.verified ? 1 : 0),
+      used: (address) => usage.get(address.email.toLowerCase()) ?? 0,
+      created: (address) => Date.parse(address.created ?? '') || null,
+      verified: (address) => Date.parse(address.verified ?? '') || null,
+    }, i18n.resolvedLanguage)
+      : [...matching].sort((a, b) => Number(Boolean(a.verified)) - Number(Boolean(b.verified)) || a.email.localeCompare(b.email));
+  }, [addresses.data, needle, sort, usage, i18n.resolvedLanguage]);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: netKeys.addresses(accountId) });
 
   // An address still used by forwarding rules is confirmed first (those rules stop delivering); any other
@@ -83,14 +95,10 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
     onSettled: refresh,
   });
 
-  const columns = [
-    { header: t('email'), width: '38%' },
-    { header: t('status'), width: '9.5rem' },
-    { header: t('net_usedByRules'), width: '7rem', className: 'text-right' },
-    { header: t('created'), width: '12rem' },
-    { header: t('net_verifiedAt'), width: '12rem' },
-    { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
-  ];
+  const columns = tableColumns(
+    [t('email'), t('status'), t('net_usedByRules'), t('created'), t('net_verifiedAt'), <span className="sr-only">{t('actions')}</span>],
+    ['38%', '9.5rem', '7rem', '12rem', '12rem', '3.5rem'], ['email', 'status', 'used', 'created', 'verified'],
+  ).map((column, index) => (index === 2 ? { ...column, className: 'text-right' } : column));
 
   return <Panel title={t('net_destinationAddresses')}
     description={t('net_destinationAddressesDescription', { account: zone.accountName ?? zone.cfAccountId })}
@@ -99,7 +107,7 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
       <SearchField value={query} onChange={setQuery} placeholder={t('net_searchAddresses')} />
     </Toolbar>
     {addresses.isError ? <PanelError error={addresses.error} retry={() => void addresses.refetch()} />
-      : <DataTable label={t('net_destinationAddresses')} columns={columns} loading={addresses.isPending}
+      : <DataTable label={t('net_destinationAddresses')} columns={columns} loading={addresses.isPending} sort={sort} onSort={toggleSort}
         empty={!list.length ? (needle ? <EmptyState compact title={t('net_noAddressMatch', { query })} />
           : <EmptyState compact icon={EnvelopeSimpleIcon} title={t('net_noAddresses')} description={t('net_noAddressesHint')} />) : undefined}>
         {list.map((address) => {

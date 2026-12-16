@@ -20,6 +20,8 @@ import {
 import { optimistic } from '../lib/optimistic';
 import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
+import { useSearchState } from '../lib/search-state';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
 
@@ -30,12 +32,14 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   [CREDENTIAL_EVENT]: 'eventCredentialAttention',
 };
 const bindingsKey = ['notifications', 'im-bindings'] as const;
+const VIEWS = ['inbox', 'channels', 'bindings'] as const;
 type InboxData = { notifications: InAppNotification[] };
 
 function Inbox() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [search, update] = useSearchState({ status: '' });
+  const unreadOnly = search.status === 'unread';
   const inbox = useQuery(inboxQuery);
   // Reading is instant: the dot clears now, the request follows.
   const markRead = useMutation(optimistic(inboxQuery.queryKey, (data: InboxData, ids: string[]) => ({
@@ -56,7 +60,7 @@ function Inbox() {
     title={<span className="flex items-center gap-2">{t('inbox')}{unread.length > 0 && <Badge variant="error">{unread.length}</Badge>}</span>}
     description={t('inboxDescription')}
     actions={<>
-      <Checkbox label={t('unreadOnly')} checked={unreadOnly} onCheckedChange={(checked) => setUnreadOnly(Boolean(checked))} />
+      <Checkbox label={t('unreadOnly')} checked={unreadOnly} onCheckedChange={(checked) => update({ status: checked ? 'unread' : '' })} />
       <Button size="sm" icon={ChecksIcon} disabled={!unread.length} loading={markRead.isPending}
         onClick={() => markRead.mutate(unread.map((item) => item.id))}>{t('markAllRead')}</Button>
     </>}
@@ -188,7 +192,8 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel?: NotificationCh
 }
 
 function Channels() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [sort, toggleSort] = useUrlSort();
   const [editing, setEditing] = useState<NotificationChannel | 'new' | null>(null);
   const channels = useQuery({ queryKey: channelsKey, queryFn: ({ signal }) => notificationsApi.channels(signal) });
   const toggle = useMutation({
@@ -207,14 +212,21 @@ function Channels() {
     commit: () => notificationsApi.removeChannel(channel.id),
     message: t('ux_deleted', { name: channel.name }),
   });
-  const list = channels.data?.channels ?? [];
+  const list = sortRows(channels.data?.channels ?? [], sort, {
+    name: (channel) => channel.name,
+    type: (channel) => t('ch_' + channel.type),
+    events: (channel) => channel.events.length,
+    enabled: (channel) => (channel.enabled ? 1 : 0),
+  }, i18n.resolvedLanguage);
   const origin = window.location.origin;
 
   return <Panel title={t('notificationChannels')} description={t('notificationChannelsDescription')}
     actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('addChannel')}</Button>}>
     {channels.isPending ? <SkeletonRows rows={3} columns={5} /> : channels.isError ? <PanelError error={channels.error} retry={() => void channels.refetch()} />
       : !list.length ? <EmptyState icon={ChatsCircleIcon} title={t('channelsEmpty')} description={t('ux_channelsEmptyHint')} />
-      : <DataTable label={t('notificationChannels')} minWidth="60rem" columns={tableColumns([t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), <span className="sr-only">{t('actions')}</span>], ['20%', '7rem', '22%', '', '5rem', '9rem'])}>
+      : <DataTable label={t('notificationChannels')} minWidth="60rem" sort={sort} onSort={toggleSort}
+        columns={tableColumns([t('name'), t('channelType'), t('events'), t('callbackUrl'), t('enabled'), <span className="sr-only">{t('actions')}</span>],
+          ['20%', '7rem', '22%', '', '6.5rem', '9rem'], ['name', 'type', 'events', undefined, 'enabled'])}>
         {list.map((channel) => {
           const callback = channel.type === 'telegram' || channel.type === 'feishu' ? `${origin}/api/webhooks/${channel.type}/${channel.id}` : '';
           return <Table.Row key={channel.id}>
@@ -250,7 +262,8 @@ function Channels() {
 }
 
 function Bindings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [sort, toggleSort] = useUrlSort();
   const [adding, setAdding] = useState(false);
   const [platform, setPlatform] = useState<ImPlatform>('telegram');
   const bindings = useQuery({ queryKey: bindingsKey, queryFn: ({ signal }) => notificationsApi.bindings(signal) });
@@ -272,13 +285,21 @@ function Bindings() {
     commit: () => notificationsApi.removeBinding(binding.id),
     message: t('ux_deleted', { name: binding.displayLabel ?? binding.externalUserId }),
   });
-  const list = bindings.data?.bindings ?? [];
+  const list = sortRows(bindings.data?.bindings ?? [], sort, {
+    platform: (binding) => t('ch_' + binding.platform),
+    external: (binding) => binding.externalUserId,
+    label: (binding) => binding.displayLabel,
+    user: (binding) => userLabel(binding.userId),
+    created: (binding) => binding.createdAt,
+  }, i18n.resolvedLanguage);
 
   return <Panel title={t('imBindings')} description={t('imBindingsDescription')}
     actions={<Button size="sm" variant="primary" icon={PlusIcon} onClick={() => { create.reset(); setAdding(true); }}>{t('addBinding')}</Button>}>
     {bindings.isPending ? <SkeletonRows rows={3} columns={5} /> : bindings.isError ? <PanelError error={bindings.error} retry={() => void bindings.refetch()} />
       : !list.length ? <EmptyState icon={UserCircleIcon} title={t('bindingsEmpty')} />
-      : <DataTable label={t('imBindings')} minWidth="52rem" columns={tableColumns([t('platform'), t('externalUserId'), t('label'), t('flarehubUser'), t('created'), <span className="sr-only">{t('actions')}</span>], ['7rem', '20%', '18%', '', '10rem', '3.5rem'])}>
+      : <DataTable label={t('imBindings')} minWidth="52rem" sort={sort} onSort={toggleSort}
+        columns={tableColumns([t('platform'), t('externalUserId'), t('label'), t('flarehubUser'), t('created'), <span className="sr-only">{t('actions')}</span>],
+          ['7rem', '20%', '18%', '', '10rem', '3.5rem'], ['platform', 'external', 'label', 'user', 'created'])}>
         {list.map((binding) => <Table.Row key={binding.id}>
           <Table.Cell><Badge variant="outline">{t('ch_' + binding.platform)}</Badge></Table.Cell>
           <Table.Cell><code className="block truncate text-xs" title={binding.externalUserId}>{binding.externalUserId}</code></Table.Cell>
@@ -312,7 +333,10 @@ export function NotificationsPage() {
   const { t } = useTranslation();
   const user = usePrincipal();
   const admin = hasCapability(user, 'system:admin');
-  const [tab, setTab] = useState('inbox');
+  const [search, update] = useSearchState({ view: 'inbox' });
+  const tab = (VIEWS as readonly string[]).includes(search.view) ? search.view : 'inbox';
+  // Each tab has its own filter and order: a switch starts the next one clean.
+  const setTab = (view: string) => update({ view, status: undefined, sort: undefined });
   return <>
     <PageHeader title={t('notifications')} description={t('notificationsDescription')} />
     {admin && <Tabs value={tab} onValueChange={setTab} variant="underline"
