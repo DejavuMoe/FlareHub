@@ -16,6 +16,7 @@ const { driftMonitors, driftRuns } = await import('../db/drift-tables');
 const { auditLogs, cfCredentials, cfZones, roles, sessions, userRoleBindings, users } = await import('../db/schema');
 const { blueprints, configSnapshots } = await import('../db/workbench-tables');
 const { inAppNotifications } = await import('../db/mcp-tables');
+const { setWebhookResolver } = await import('../notifications/egress');
 
 const monitorPath = '/api/drift/monitors';
 const exportPath = '/api/zones/zone-a/terraform';
@@ -176,6 +177,8 @@ describe('drift monitors and Terraform export', () => {
 
   test('creates a monitor, saves exact drift, and notifies scoped users and subscribed webhooks', async () => {
     const webhook = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    // example.test does not exist; give it a public address so the webhook destination check passes.
+    setWebhookResolver(async () => ['203.0.113.10']);
     try {
       for (const events of [['approval.pending'], ['approval.pending', 'drift.detected']]) {
         const response = await request('POST', '/api/notifications/channels', {
@@ -206,6 +209,7 @@ describe('drift monitors and Terraform export', () => {
       });
     } finally {
       webhook.mockRestore();
+      setWebhookResolver();
     }
   });
 

@@ -9,7 +9,8 @@ import { config } from '../config';
 import { db } from '../db';
 import { inAppNotifications } from '../db/mcp-tables';
 import { cfCredentials, users } from '../db/schema';
-import { activeChannels, credentialEvent, sendNotification } from '../notifications/dispatcher';
+import { activeChannels, credentialEvent } from '../notifications/dispatcher';
+import { deliver } from '../notifications/outbox';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -55,14 +56,8 @@ async function alert(title: string, body: string): Promise<void> {
         .run();
     }
   });
-  await Promise.all(activeChannels().map(async (channel) => {
-    try {
-      if (!(JSON.parse(channel.eventsJson) as string[]).includes(credentialEvent)) return;
-      await sendNotification(channel, { event: credentialEvent, title, body, link: new URL(link, config.origin).href });
-    } catch {
-      console.warn('[flarehub] credential notification delivery failed', channel.id);
-    }
-  }));
+  const notification = { event: credentialEvent, title, body, link: new URL(link, config.origin).href } as const;
+  await Promise.all(activeChannels().map((channel) => deliver(channel, notification)));
 }
 
 async function verify(row: CfCredentialRow, now: number, report: CredentialWatchReport): Promise<CfCredentialRow> {

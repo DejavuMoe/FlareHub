@@ -168,6 +168,12 @@ CLI 在一个 SQLite 事务内重加密 Cloudflare 凭证、TOTP 密钥、通知
 
 成功后运行 `docker compose up -d`，确认凭证读取和通知正常，并备份新数据库与新密钥。从源码部署时，可在相同配置、服务已停止的情况下运行 `pnpm --filter @flarehub/server key:rotate`。
 
+## 通知投递
+
+Webhook、Slack、Discord 和飞书自定义机器人的地址由管理员填写，但请求是从 FlareHub 所在的网络发出的。为避免被用来访问内网，FlareHub 在发送前会解析目标主机名，只要有一个地址落在环回、私有、链路本地（含云厂商元数据地址 `169.254.169.254`）或运营商级 NAT 网段，就拒绝发送。接收端确实部署在内网时，设置 `FLAREHUB_WEBHOOK_ALLOW_PRIVATE=true` 关闭这项检查。
+
+渠道暂时不可用时通知不会丢失：投递失败的通知进入发件箱，按 1 分钟、5 分钟、30 分钟、2 小时、6 小时的间隔重试，全部失败后放弃。渠道被停用或删除、审批单已有结论时，对应的待发通知会直接丢弃。
+
 ## Telegram 与飞书互动审批
 
 在「通知」创建并启用相应渠道，订阅 `approval.pending`。用面板的测试按钮先确认消息能送达，再在「IM 用户绑定」把审批人的 Telegram 数字用户 ID 或飞书 `open_id` 关联到 FlareHub 用户。绑定用户须具有目标账号或站点范围的 `approval:decide`。最后提交一条测试审批，通过拒绝按钮验证回调可用。
