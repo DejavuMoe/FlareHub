@@ -12,9 +12,7 @@ import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SkeletonBlock, Stat } from '../../components/layout';
-import {
-  BadgeSlot, DotBadge, IdWithCopy, NetDetailHeader, NetTable, Truncated, useNetworkWrite,
-} from '../../components/network-ui';
+import { BadgeSlot, DotBadge, IdWithCopy, NetDetailHeader, Truncated, useNetworkWrite } from '../../components/network-ui';
 import { IsoDate } from '../../components/platform-ui';
 import { Confirm, ErrorNotice } from '../../components/ui';
 import { ApiError, queryClient } from '../../lib/api';
@@ -22,6 +20,7 @@ import { isLocallyManaged, netApi, netKeys, tunnelTarget, type Tunnel, type Tunn
 import { notify } from '../../lib/toast';
 import { PublicHostnamesTab } from './tunnel-hostnames';
 import { PrivateNetworksTab } from './tunnel-routes';
+import { DataTable } from '../../components/data-table';
 
 export const TUNNEL_VIEWS = ['overview', 'hostnames', 'routes', 'connectors'] as const;
 export type TunnelView = (typeof TUNNEL_VIEWS)[number];
@@ -231,7 +230,7 @@ function ConnectorsTab({ accountId, tunnel, canWrite }: { accountId: string; tun
         {canWrite && <Button size="sm" icon={BroomIcon} disabled={!list.length} onClick={() => setCleanup({})}>{t('net_cleanupAll')}</Button>}
       </>}>
       {connectors.isError ? <PanelError error={connectors.error} retry={() => void connectors.refetch()} />
-        : <NetTable label={t('net_connectors')} columns={connectorColumns} loading={connectors.isPending}
+        : <DataTable label={t('net_connectors')} columns={connectorColumns} loading={connectors.isPending}
           empty={!list.length ? <EmptyState compact icon={HardDrivesIcon} title={t('net_noConnectors')} description={t('net_noConnectorsHint')} /> : undefined}>
           {list.map((connector) => {
             const colos = [...new Set(connector.connections.map((conn) => conn.coloName).filter(Boolean))].join(', ');
@@ -249,12 +248,12 @@ function ConnectorsTab({ accountId, tunnel, canWrite }: { accountId: string; tun
               </Table.Cell>
             </Table.Row>;
           })}
-        </NetTable>}
+        </DataTable>}
     </Panel>
 
     <Panel title={t('net_connections')} description={t('net_connectionsDescription')}>
       {connectors.isError ? <ErrorNotice error={connectors.error} />
-        : <NetTable label={t('net_connections')} columns={connectionColumns} loading={connectors.isPending}
+        : <DataTable label={t('net_connections')} columns={connectionColumns} loading={connectors.isPending}
           empty={!connections.length ? <EmptyState compact title={t('net_noConnections')} /> : undefined}>
           {connections.map((conn) => <Table.Row key={conn.id}>
             <Table.Cell><span className="fh-mono">{conn.coloName ?? '—'}</span></Table.Cell>
@@ -266,7 +265,7 @@ function ConnectorsTab({ accountId, tunnel, canWrite }: { accountId: string; tun
               ? <DotBadge variant="warning">{t('net_pendingReconnect')}</DotBadge>
               : <DotBadge variant="success">{t('net_connected')}</DotBadge>}</BadgeSlot></Table.Cell>
           </Table.Row>)}
-        </NetTable>}
+        </DataTable>}
     </Panel>
 
     {cleanup && <Confirm variant="destructive" busy={clean.isPending} error={clean.error} onClose={() => setCleanup(null)}

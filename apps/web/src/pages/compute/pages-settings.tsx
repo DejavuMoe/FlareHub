@@ -9,9 +9,7 @@ import { BroomIcon, FloppyDiskIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from
 import { useMutation } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  CompatDateField, CompatFlagsField, FixedTable, sourceLabel, Trunc, useCanWriteCompute, VarTypeBadge, VarValue,
-} from '../../components/compute-ui';
+import { CompatDateField, CompatFlagsField, sourceLabel, Trunc, useCanWriteCompute, VarTypeBadge, VarValue } from '../../components/compute-ui';
 import { DetailList, Panel, RowActions } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
@@ -21,6 +19,7 @@ import {
   computeApi, computeKeys, invalidateProject, type PagesEnv, type PagesEnvVarItem, type PagesProjectDetail, type PagesProjectPatch,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
+import { DataTable } from '../../components/data-table';
 
 const VAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 type PagesVarKind = 'plain_text' | 'secret_text';
@@ -194,7 +193,7 @@ function PagesVariablesPanel({ accountId, project }: { accountId: string; projec
       <EnvSwitch value={env} onChange={setEnv} />
       {canWrite && <Button size="sm" icon={PlusIcon} onClick={() => setEditing('new')}>{t('cmp_addVariable')}</Button>}
     </>}>
-    <FixedTable label={t('cmp_varsAndSecrets')} minWidth="40rem" columns={[
+    <DataTable label={t('cmp_varsAndSecrets')} minWidth="40rem" columns={[
       { header: t('name'), width: '30%' },
       { header: t('cmp_type'), width: '8.5rem' },
       { header: t('value') },
@@ -211,7 +210,7 @@ function PagesVariablesPanel({ accountId, project }: { accountId: string; projec
           ] : []} />
         </Table.Cell>
       </Table.Row>)}
-    </FixedTable>
+    </DataTable>
     {editing && <PagesVariableDialog accountId={accountId} project={project} env={env} existing={editing === 'new' ? null : editing}
       taken={rows.map((v) => v.name)} onClose={() => setEditing(null)} />}
     {deleting && <Confirm title={t('cmp_deleteVariableTitle', { name: deleting.name })}
@@ -266,7 +265,7 @@ function PagesBindingsPanel({ project }: { project: PagesProjectDetail }) {
   const { t } = useTranslation();
   const rows = (['production', 'preview'] as const).flatMap((env) => project.deploymentConfigs[env].bindings.map((b) => ({ ...b, env })));
   return <Panel title={t('cmp_bindings')} description={t('cmp_pagesBindingsHelp')}>
-    <FixedTable label={t('cmp_bindings')} minWidth="36rem" columns={[
+    <DataTable label={t('cmp_bindings')} minWidth="36rem" columns={[
       { header: t('name'), width: '35%' },
       { header: t('cmp_type') },
       { header: t('environment'), width: '9rem' },
@@ -276,7 +275,7 @@ function PagesBindingsPanel({ project }: { project: PagesProjectDetail }) {
         <Table.Cell><Badge variant="outline">{b.type}</Badge></Table.Cell>
         <Table.Cell><Badge variant={b.env === 'production' ? 'info' : 'secondary'}>{b.env === 'production' ? t('cmp_envProduction') : t('cmp_envPreview')}</Badge></Table.Cell>
       </Table.Row>)}
-    </FixedTable>
+    </DataTable>
   </Panel>;
 }
 

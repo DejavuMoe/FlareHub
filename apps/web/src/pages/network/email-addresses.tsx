@@ -6,13 +6,14 @@ import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, SearchField, Toolbar } from '../../components/layout';
-import { BadgeSlot, DialogActions, DotBadge, NetTable, Truncated } from '../../components/network-ui';
+import { BadgeSlot, DialogActions, DotBadge, Truncated } from '../../components/network-ui';
 import { IsoDate } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, Modal } from '../../components/ui';
 import { queryClient, type Zone } from '../../lib/api';
 import { netApi, netKeys, type EmailAddress } from '../../lib/api-network';
 import { notify } from '../../lib/toast';
 import { actionTarget, useEmailAddresses, useEmailRouting } from './email-shared';
+import { DataTable } from '../../components/data-table';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 90;
@@ -82,7 +83,7 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
       <SearchField value={query} onChange={setQuery} placeholder={t('net_searchAddresses')} />
     </Toolbar>
     {addresses.isError ? <PanelError error={addresses.error} retry={() => void addresses.refetch()} />
-      : <NetTable label={t('net_destinationAddresses')} columns={columns} loading={addresses.isPending}
+      : <DataTable label={t('net_destinationAddresses')} columns={columns} loading={addresses.isPending}
         empty={!list.length ? (needle ? <EmptyState compact title={t('net_noAddressMatch', { query })} />
           : <EmptyState compact icon={EnvelopeSimpleIcon} title={t('net_noAddresses')} description={t('net_noAddressesHint')} />) : undefined}>
         {list.map((address) => {
@@ -104,7 +105,7 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
             </Table.Cell>
           </Table.Row>;
         })}
-      </NetTable>}
+      </DataTable>}
 
     {dialog?.kind === 'add' && <AddAddressDialog accountId={accountId} existing={addresses.data?.addresses ?? []} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'delete' && <Confirm title={t('net_deleteAddressTitle')} action={t('delete')}

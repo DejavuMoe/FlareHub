@@ -8,9 +8,7 @@ import { ArrowSquareOutIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phos
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  CRON_PRESETS, CronPreview, FixedTable, Trunc, nextCronRuns, parseCron, useCanWriteCompute, useCronDescription,
-} from '../../components/compute-ui';
+import { CRON_PRESETS, CronPreview, Trunc, nextCronRuns, parseCron, useCanWriteCompute, useCronDescription } from '../../components/compute-ui';
 import { Panel, PanelError, RowActions, SkeletonRows } from '../../components/layout';
 import { ToneBadge } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
@@ -20,6 +18,7 @@ import {
   computeApi, computeKeys, invalidateWorker, type ComputeWorker, type WorkerDomain, type ZoneWorkerRoute,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
+import { DataTable } from '../../components/data-table';
 
 /** The account's zones (deduplicated across credentials). */
 function useAccountZones(accountId: string) {
@@ -138,7 +137,7 @@ function DomainsPanel({ accountId, name, zones }: { accountId: string; name: str
     actions={canWrite && <Button size="sm" icon={PlusIcon} disabled={!zones.length} onClick={() => setAdding(true)}>{t('cmp_addCustomDomain')}</Button>}>
     {domains.isPending ? <SkeletonRows rows={2} columns={3} />
       : domains.isError ? <PanelError error={domains.error} retry={() => void domains.refetch()} />
-        : <FixedTable label={t('cmp_customDomains')} minWidth="36rem" columns={[
+        : <DataTable label={t('cmp_customDomains')} minWidth="36rem" columns={[
           { header: t('hostname') },
           { header: t('zone'), width: '30%' },
           { header: t('status'), width: '8rem' },
@@ -155,7 +154,7 @@ function DomainsPanel({ accountId, name, zones }: { accountId: string; name: str
               ]} />
             </Table.Cell>
           </Table.Row>)}
-        </FixedTable>}
+        </DataTable>}
     {adding && <AddDomainDialog accountId={accountId} name={name} zones={zones} onClose={() => setAdding(false)} />}
     {removing && <Confirm title={t('cmp_removeDomainTitle', { hostname: removing.hostname })} description={t('cmp_removeDomainDescription')}
       action={t('remove')} busy={detach.isPending} error={detach.error} onClose={() => setRemoving(null)} onConfirm={() => detach.mutate(removing)} />}
@@ -260,7 +259,7 @@ function RoutesPanel({ accountId, name, script, zones, workers }: {
       : routes.isPending ? <SkeletonRows rows={2} columns={2} />
         : routes.isError ? <PanelError error={routes.error} retry={() => void routes.refetch()} />
           : <>
-            <FixedTable label={t('cmp_routes')} minWidth="32rem" columns={[
+            <DataTable label={t('cmp_routes')} minWidth="32rem" columns={[
               { header: t('cmp_routePattern') },
               { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
             ]} empty={mine.length ? undefined : t('cmp_noRoutesInZone', { zone: zone.name })}>
@@ -273,7 +272,7 @@ function RoutesPanel({ accountId, name, script, zones, workers }: {
                   ] : []} />
                 </Table.Cell>
               </Table.Row>)}
-            </FixedTable>
+            </DataTable>
             {all.length > mine.length && <p className="border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
               {t('cmp_otherRoutesInZone', { count: all.length - mine.length })}</p>}
           </>}
@@ -339,7 +338,7 @@ function CronPanel({ accountId, name }: { accountId: string; name: string }) {
     actions={canWrite && <Button size="sm" icon={PlusIcon} disabled={schedules.isPending} onClick={() => { save.reset(); setEditing({ index: -1, cron: '' }); }}>{t('cmp_addCron')}</Button>}>
     {schedules.isPending ? <SkeletonRows rows={2} columns={3} />
       : schedules.isError ? <PanelError error={schedules.error} retry={() => void schedules.refetch()} />
-        : <FixedTable label={t('cmp_cronTriggers')} minWidth="40rem" columns={[
+        : <DataTable label={t('cmp_cronTriggers')} minWidth="40rem" columns={[
           { header: t('cmp_cronExpression'), width: '11rem' },
           { header: t('cmp_cronSchedule') },
           { header: t('cmp_cronNextRun'), width: '13rem' },
@@ -359,7 +358,7 @@ function CronPanel({ accountId, name }: { accountId: string; name: string }) {
               </Table.Cell>
             </Table.Row>;
           })}
-        </FixedTable>}
+        </DataTable>}
     {editing && <CronDialog initial={editing.cron} busy={save.isPending} error={save.error} onClose={() => setEditing(null)}
       onSave={(cron) => save.mutate(editing.index < 0 ? [...crons, cron] : crons.map((c, i) => (i === editing.index ? cron : c)))} />}
     {removing !== null && <Confirm title={t('cmp_deleteCronTitle')} description={t('cmp_deleteCronDescription', { cron: crons[removing] ?? '' })}

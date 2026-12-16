@@ -13,9 +13,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, SearchField, SkeletonRows, Toolbar, TypedConfirm } from '../components/layout';
 import { AccountPage, IsoDate } from '../components/platform-ui';
-import {
-  FixedTable, LoadMore, Truncate, useCanWriteStorage, useDebounced, useJurisdictionLabel, useLocationLabel,
-} from '../components/storage-ui';
+import { LoadMore, Truncate, useCanWriteStorage, useDebounced, useJurisdictionLabel, useLocationLabel } from '../components/storage-ui';
 import { ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
@@ -27,6 +25,8 @@ import { notify } from '../lib/toast';
 import { R2ObjectsTab } from './storage/r2-objects';
 import { R2CorsTab, R2LifecycleTab, R2LockTab } from './storage/r2-policies';
 import { R2AccessTab, R2NotificationsTab, R2SettingsTab } from './storage/r2-settings';
+import { Table } from '@cloudflare/kumo/components/table';
+import { DataTable } from '../components/data-table';
 
 const route = getRouteApi('/_app/r2');
 const VIEWS = ['objects', 'access', 'cors', 'lifecycle', 'lock', 'notifications', 'settings'] as const;
@@ -155,7 +155,7 @@ function BucketList({ accountId, jurisdiction, onJurisdiction, onOpen, onCreate 
     </Toolbar>
     {buckets.isPending ? <SkeletonRows rows={6} columns={4} />
       : buckets.isError ? <PanelError error={buckets.error} retry={() => void buckets.refetch()} />
-        : <FixedTable label={t('sto_r2Buckets')} minWidth="44rem" columns={[
+        : <DataTable label={t('sto_r2Buckets')} minWidth="44rem" columns={[
           { header: t('name') }, { header: t('sto_r2Location'), width: '15rem' }, { header: t('sto_r2StorageClass'), width: '10rem' },
           { header: t('sto_created'), width: '11.5rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
         ]} empty={list.length ? undefined : <EmptyState primary={!nameContains} icon={nameContains ? MagnifyingGlassIcon : ArchiveIcon}
@@ -163,25 +163,25 @@ function BucketList({ accountId, jurisdiction, onJurisdiction, onOpen, onCreate 
           description={nameContains ? t('sto_r2NoBucketsMatchHint', { q: nameContains }) : t('sto_r2NoBucketsHint')}
           action={nameContains ? <Button onClick={() => setSearch('')}>{t('ux_clearFilters')}</Button>
             : canWrite ? <Button variant="primary" icon={PlusIcon} onClick={onCreate}>{t('sto_r2CreateBucket')}</Button> : undefined} />}>
-          {list.map((bucket) => <tr key={bucket.name}>
-            <td>
+          {list.map((bucket) => <Table.Row key={bucket.name}>
+            <Table.Cell>
               <button type="button" className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-kumo-link hover:underline"
                 onClick={() => onOpen(refOf(bucket))}>
                 <ArchiveIcon size={15} className="shrink-0 text-kumo-subtle" aria-hidden />
                 <Truncate text={bucket.name} className="font-medium" />
               </button>
-            </td>
-            <td><Truncate text={locationLabel(bucket.location)} className="text-xs" /></td>
-            <td className="text-xs">{bucket.storageClass ? t('sto_class_' + bucket.storageClass, { defaultValue: bucket.storageClass }) : '—'}</td>
-            <td><IsoDate value={bucket.creationDate} /></td>
-            <td className="text-right">
+            </Table.Cell>
+            <Table.Cell><Truncate text={locationLabel(bucket.location)} className="text-xs" /></Table.Cell>
+            <Table.Cell className="text-xs">{bucket.storageClass ? t('sto_class_' + bucket.storageClass, { defaultValue: bucket.storageClass }) : '—'}</Table.Cell>
+            <Table.Cell><IsoDate value={bucket.creationDate} /></Table.Cell>
+            <Table.Cell className="text-right">
               <RowActions actions={[
                 { label: t('sto_r2OpenBucket'), icon: FolderOpenIcon, onSelect: () => onOpen(refOf(bucket)) },
                 canWrite && { label: t('sto_r2DeleteBucket'), icon: TrashIcon, danger: true, separated: true, onSelect: () => setDeleting(refOf(bucket)) },
               ]} />
-            </td>
-          </tr>)}
-        </FixedTable>}
+            </Table.Cell>
+          </Table.Row>)}
+        </DataTable>}
     {!buckets.isPending && !buckets.isError && <LoadMore hasMore={Boolean(buckets.hasNextPage)} loading={buckets.isFetchingNextPage}
       onLoad={() => void buckets.fetchNextPage()} summary={list.length ? t('sto_r2BucketCount', { count: list.length, n: fmt(list.length) }) : undefined} />}
     {deleting && <DeleteBucketDialog accountId={accountId} bucket={deleting} onClose={() => setDeleting(null)} onDeleted={() => setDeleting(null)} />}

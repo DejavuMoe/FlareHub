@@ -15,7 +15,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../../components/layout';
 import { IsoDate, ZonePicker } from '../../components/platform-ui';
-import { FixedTable, Truncate, useCanWriteStorage, useJurisdictionLabel, useLocationLabel } from '../../components/storage-ui';
+import { Truncate, useCanWriteStorage, useJurisdictionLabel, useLocationLabel } from '../../components/storage-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { CopyButton, JsonView, SettingRow } from '../../components/workbench-ui';
 import { queryClient, type Zone } from '../../lib/api';
@@ -24,6 +24,8 @@ import {
   type R2CustomDomain, type R2StorageClass,
 } from '../../lib/api-storage';
 import { notify } from '../../lib/toast';
+import { Table } from '@cloudflare/kumo/components/table';
+import { DataTable } from '../../components/data-table';
 
 const HOSTNAME = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
@@ -181,26 +183,26 @@ export function R2AccessTab({ accountId, bucket }: { accountId: string; bucket: 
       actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setAdding(true)}>{t('sto_r2AddDomain')}</Button>}>
       {domains.isPending ? <SkeletonRows rows={3} columns={4} />
         : domains.isError ? <PanelError error={domains.error} retry={() => void domains.refetch()} />
-          : <FixedTable label={t('sto_r2CustomDomains')} minWidth="44rem" columns={[
+          : <DataTable label={t('sto_r2CustomDomains')} minWidth="44rem" columns={[
             { header: t('sto_r2Domain') }, { header: t('status'), width: '15rem' }, { header: t('sto_r2MinTls'), width: '7rem' },
             { header: t('sto_r2Access'), width: '7.5rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
           ]} empty={list.length ? undefined : <EmptyState compact icon={GlobeIcon} title={t('sto_r2NoDomains')} description={t('sto_r2NoDomainsHint')} />}>
-            {list.map((domain) => <tr key={domain.domain}>
-              <td>
+            {list.map((domain) => <Table.Row key={domain.domain}>
+              <Table.Cell>
                 <div className="grid min-w-0">
                   <Truncate text={domain.domain} className="font-medium" />
                   {domain.zoneName && <Truncate text={domain.zoneName} className="text-xs text-kumo-subtle" />}
                 </div>
-              </td>
-              <td>
+              </Table.Cell>
+              <Table.Cell>
                 <div className="grid gap-1">
                   <DomainStatus label={t('sto_r2Ownership')} value={domain.ownershipStatus} />
                   <DomainStatus label={t('sto_r2Ssl')} value={domain.sslStatus} />
                 </div>
-              </td>
-              <td className="text-xs tabular-nums">{domain.minTls ? `TLS ${domain.minTls}` : '—'}</td>
-              <td><Badge appearance="dot" variant={domain.enabled ? 'success' : 'neutral'}>{t(domain.enabled ? 'sto_enabled' : 'sto_disabled')}</Badge></td>
-              <td className="text-right">
+              </Table.Cell>
+              <Table.Cell className="text-xs tabular-nums">{domain.minTls ? `TLS ${domain.minTls}` : '—'}</Table.Cell>
+              <Table.Cell><Badge appearance="dot" variant={domain.enabled ? 'success' : 'neutral'}>{t(domain.enabled ? 'sto_enabled' : 'sto_disabled')}</Badge></Table.Cell>
+              <Table.Cell className="text-right">
                 <RowActions actions={[
                   { label: t('sto_open'), icon: ArrowSquareOutIcon, onSelect: () => window.open(`https://${domain.domain}`, '_blank', 'noopener,noreferrer') },
                   canWrite && { label: t('sto_r2EditDomain'), icon: PencilSimpleIcon, onSelect: () => setEditing(domain) },
@@ -208,9 +210,9 @@ export function R2AccessTab({ accountId, bucket }: { accountId: string; bucket: 
                     onSelect: () => toggleDomain.mutate(domain) },
                   canWrite && { label: t('sto_r2RemoveDomain'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setRemoving(domain); } },
                 ]} />
-              </td>
-            </tr>)}
-          </FixedTable>}
+              </Table.Cell>
+            </Table.Row>)}
+          </DataTable>}
     </Panel>
 
     {confirmManaged !== null && <Confirm variant={confirmManaged ? 'primary' : 'destructive'}
@@ -317,23 +319,23 @@ export function R2NotificationsTab({ accountId, bucket }: { accountId: string; b
     {canWrite && queues.isSuccess && !queueList.length && <div className="px-4 pt-3"><Banner variant="alert" size="sm" description={t('sto_r2NoQueues')} /></div>}
     {notifications.isPending ? <SkeletonRows rows={3} columns={4} />
       : notifications.isError ? <PanelError error={notifications.error} retry={() => void notifications.refetch()} />
-        : <FixedTable label={t('sto_r2Notifications')} minWidth="48rem" columns={[
+        : <DataTable label={t('sto_r2Notifications')} minWidth="48rem" columns={[
           { header: t('sto_r2Queue'), width: '20%' }, { header: t('sto_r2EventTypes') }, { header: t('sto_r2Prefix'), width: '14%' },
           { header: t('sto_r2Suffix'), width: '10%' }, { header: t('sto_created'), width: '10rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
         ]} empty={rows.length ? undefined : <EmptyState compact icon={BellRingingIcon} title={t('sto_r2NoNotifications')} description={t('sto_r2NoNotificationsHint')} />}>
-          {rows.map(({ queue, rule }, index) => <tr key={queue.queueId + (rule.ruleId ?? index)}>
-            <td><Truncate text={queueName(queue.queueId, queue.queueName)} className="font-medium" />
-              {rule.description && <Truncate text={rule.description} className="text-xs text-kumo-subtle" />}</td>
-            <td><div className="flex flex-wrap gap-1">{rule.actions.map((action) => <Badge key={action} variant="secondary">{t('sto_r2Event_' + action, { defaultValue: action })}</Badge>)}</div></td>
-            <td>{rule.prefix ? <Truncate mono text={rule.prefix} /> : <span className="text-kumo-subtle">—</span>}</td>
-            <td>{rule.suffix ? <Truncate mono text={rule.suffix} /> : <span className="text-kumo-subtle">—</span>}</td>
-            <td><IsoDate value={rule.createdAt} /></td>
-            <td className="text-right">
+          {rows.map(({ queue, rule }, index) => <Table.Row key={queue.queueId + (rule.ruleId ?? index)}>
+            <Table.Cell><Truncate text={queueName(queue.queueId, queue.queueName)} className="font-medium" />
+              {rule.description && <Truncate text={rule.description} className="text-xs text-kumo-subtle" />}</Table.Cell>
+            <Table.Cell><div className="flex flex-wrap gap-1">{rule.actions.map((action) => <Badge key={action} variant="secondary">{t('sto_r2Event_' + action, { defaultValue: action })}</Badge>)}</div></Table.Cell>
+            <Table.Cell>{rule.prefix ? <Truncate mono text={rule.prefix} /> : <span className="text-kumo-subtle">—</span>}</Table.Cell>
+            <Table.Cell>{rule.suffix ? <Truncate mono text={rule.suffix} /> : <span className="text-kumo-subtle">—</span>}</Table.Cell>
+            <Table.Cell><IsoDate value={rule.createdAt} /></Table.Cell>
+            <Table.Cell className="text-right">
               <RowActions actions={[canWrite && { label: t('delete'), icon: TrashIcon, danger: true,
                 onSelect: () => { remove.reset(); setDeleting({ queueId: queue.queueId, queueName: queueName(queue.queueId, queue.queueName), ruleId: rule.ruleId }); } }]} />
-            </td>
-          </tr>)}
-        </FixedTable>}
+            </Table.Cell>
+          </Table.Row>)}
+        </DataTable>}
     {adding && <AddNotificationDialog accountId={accountId} bucket={bucket} queues={queueList} onClose={() => setAdding(false)} />}
     {deleting && <Confirm title={t('sto_r2DeleteNotification')}
       description={t(deleting.ruleId ? 'sto_r2DeleteNotificationPrompt' : 'sto_r2DeleteQueueRulesPrompt', { queue: deleting.queueName })}

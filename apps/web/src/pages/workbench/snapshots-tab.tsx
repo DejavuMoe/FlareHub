@@ -6,10 +6,11 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PanelError, RowActions, SkeletonRows } from '../../components/layout';
-import { Confirm, DataTable, DateValue, ErrorNotice, Loading, Modal, Select } from '../../components/ui';
+import { Confirm, DateValue, ErrorNotice, Loading, Modal, Select } from '../../components/ui';
 import { DiffList, JsonView, Panel } from '../../components/workbench-ui';
 import { queryClient, snapshotsApi, type Snapshot } from '../../lib/api';
 import { notify } from '../../lib/toast';
+import { DataTable, tableColumns } from '../../components/data-table';
 
 const snapshotsKey = (zoneId: string) => ['zone', zoneId, 'snapshots'] as const;
 
@@ -102,8 +103,7 @@ export function SnapshotsTab({ zoneId }: { zoneId: string }) {
     {rollback.error && !rollingBack ? <PanelError error={rollback.error} /> : null}
     {list.isPending ? <SkeletonRows rows={6} columns={4} /> : list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
       : !filtered.length ? <EmptyState icon={ClockCounterClockwiseIcon} title={t('snapshotsEmpty')} />
-      : <DataTable title={t('snapshots')} minWidth="52rem" columns={['w-44', 'w-[24%]', '', 'w-32']}
-        headers={[t('timestamp'), t('resourceType'), t('summary'), <span className="sr-only">{t('actions')}</span>]}>
+      : <DataTable label={t('snapshots')} minWidth="52rem" columns={tableColumns([t('timestamp'), t('resourceType'), t('summary'), <span className="sr-only">{t('actions')}</span>], ['11rem', '24%', '', '8rem'])}>
         {filtered.map((snapshot) => <Table.Row key={snapshot.id}>
           <Table.Cell className="text-kumo-subtle"><DateValue value={snapshot.createdAt} /></Table.Cell>
           <Table.Cell>

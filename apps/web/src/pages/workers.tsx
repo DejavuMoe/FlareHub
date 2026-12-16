@@ -10,7 +10,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FixedTable, Trunc, useCanWriteCompute } from '../components/compute-ui';
+import { Trunc, useCanWriteCompute } from '../components/compute-ui';
 import { EmptyState, Panel, PanelError, RowActions, SearchField, SkeletonRows, Toolbar } from '../components/layout';
 import { AccountPage, IsoDate } from '../components/platform-ui';
 import { ErrorNotice, FormActions, Modal } from '../components/ui';
@@ -18,6 +18,7 @@ import { computeApi, computeKeys, type ComputeWorker } from '../lib/api-compute'
 import { queryClient } from '../lib/api';
 import { notify } from '../lib/toast';
 import { DeleteWorkerDialog, WorkerDetail, type WorkerView } from './compute/worker-detail';
+import { DataTable } from '../components/data-table';
 
 const route = getRouteApi('/_app/workers');
 
@@ -163,9 +164,9 @@ function WorkersList({ accountId, query, onQuery, onOpen, creating, onCreate, on
         : workers.isError ? <PanelError error={workers.error} retry={() => void workers.refetch()} />
           : !all.length ? <EmptyState primary icon={RocketLaunchIcon} title={t('cmp_noWorkers')} description={t('cmp_noWorkersHint')}
             action={canWrite && <Button variant="primary" icon={PlusIcon} onClick={onCreate}>{t('cmp_createWorker')}</Button>} />
-            : <FixedTable label={t('nav_workers')} columns={columns} empty={list.length ? undefined : t('cmp_noMatches')}>
+            : <DataTable label={t('nav_workers')} columns={columns} empty={list.length ? undefined : t('cmp_noMatches')}>
               {list.map(row)}
-            </FixedTable>}
+            </DataTable>}
     </Panel>
     {creating && <CreateWorkerDialog accountId={accountId} subdomain={subdomain.data?.subdomain ?? null} onClose={onCloseCreate}
       onCreated={(name) => { onCloseCreate(); onOpen(name, 'overview'); }} />}

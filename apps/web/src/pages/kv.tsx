@@ -15,10 +15,7 @@ import {
   TypedConfirm,
 } from '../components/layout';
 import { AccountPage, IsoDate } from '../components/platform-ui';
-import {
-  Bytes, CodeField, DURATION_FACTORS, DurationInput, FixedTable, LoadMore, SelectAll, Truncate, byteLength, fromLocalInput, parseJsonObject,
-  toLocalInput, triggerDownload, useCanWriteStorage, useDebounced, type DurationUnit,
-} from '../components/storage-ui';
+import { Bytes, CodeField, DURATION_FACTORS, DurationInput, LoadMore, SelectAll, Truncate, byteLength, fromLocalInput, parseJsonObject, toLocalInput, triggerDownload, useCanWriteStorage, useDebounced, type DurationUnit } from '../components/storage-ui';
 import { ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton, JsonView, Segmented } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
@@ -28,6 +25,8 @@ import {
 } from '../lib/api-storage';
 import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
+import { Table } from '@cloudflare/kumo/components/table';
+import { DataTable } from '../components/data-table';
 
 const route = getRouteApi('/_app/kv');
 const KEY_PAGE_SIZE = 100;
@@ -377,7 +376,7 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
     </Toolbar>
     {keys.isPending ? <SkeletonRows rows={8} columns={4} />
       : keys.isError ? <PanelError error={keys.error} retry={() => void keys.refetch()} />
-        : <FixedTable label={t('sto_kvKeys')} columns={[
+        : <DataTable label={t('sto_kvKeys')} columns={[
           { header: canWrite ? <SelectAll label={t('selectAll')} total={list.length} selected={count}
             onChange={(all) => setSelected(all ? new Set(list.slice(0, KV_BULK_DELETE_MAX).map((k) => k.name)) : new Set())} /> : null, width: '2.75rem' },
           { header: t('sto_kvKey') },
@@ -389,27 +388,27 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
           action={prefix ? <Button size="sm" onClick={() => setInput('')}>{t('ux_clearFilters')}</Button> : undefined} />}>
           {list.map((item) => {
             const meta = metadataText(item.metadata);
-            return <tr key={item.name} data-selected={selected.has(item.name) || undefined}>
-              <td>{canWrite && <Checkbox aria-label={t('sto_selectItem', { name: item.name })} checked={selected.has(item.name)}
-                disabled={!selected.has(item.name) && count >= KV_BULK_DELETE_MAX} onCheckedChange={(on) => toggle(item.name, Boolean(on))} />}</td>
-              <td>
+            return <Table.Row key={item.name} data-selected={selected.has(item.name) || undefined}>
+              <Table.Cell>{canWrite && <Checkbox aria-label={t('sto_selectItem', { name: item.name })} checked={selected.has(item.name)}
+                disabled={!selected.has(item.name) && count >= KV_BULK_DELETE_MAX} onCheckedChange={(on) => toggle(item.name, Boolean(on))} />}</Table.Cell>
+              <Table.Cell>
                 <button type="button" className="block w-full min-w-0 cursor-pointer text-left text-kumo-link hover:underline"
                   onClick={() => setDialog({ kind: 'view', key: item })}>
                   <Truncate mono text={item.name} />
                 </button>
-              </td>
-              <td>{item.expiration ? <IsoDate value={expiryIso(item.expiration)} /> : <span className="text-kumo-subtle">{t('never')}</span>}</td>
-              <td>{meta ? <Truncate mono text={meta} className="text-kumo-subtle" /> : <span className="text-kumo-subtle">—</span>}</td>
-              <td className="text-right">
+              </Table.Cell>
+              <Table.Cell>{item.expiration ? <IsoDate value={expiryIso(item.expiration)} /> : <span className="text-kumo-subtle">{t('never')}</span>}</Table.Cell>
+              <Table.Cell>{meta ? <Truncate mono text={meta} className="text-kumo-subtle" /> : <span className="text-kumo-subtle">—</span>}</Table.Cell>
+              <Table.Cell className="text-right">
                 <RowActions actions={[
                   { label: t('view'), icon: EyeIcon, onSelect: () => setDialog({ kind: 'view', key: item }) },
                   { label: t('sto_download'), icon: DownloadSimpleIcon, onSelect: () => triggerDownload(storageApi.kvDownloadUrl(accountId, namespace.id, item.name)) },
                   canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => removeKeys([item.name]) },
                 ]} />
-              </td>
-            </tr>;
+              </Table.Cell>
+            </Table.Row>;
           })}
-        </FixedTable>}
+        </DataTable>}
     {!keys.isPending && !keys.isError && <LoadMore hasMore={Boolean(keys.hasNextPage)} loading={keys.isFetchingNextPage}
       onLoad={() => void keys.fetchNextPage()} summary={list.length ? t('sto_loadedCount', { count: list.length, n: fmt(list.length) }) : undefined} />}
 

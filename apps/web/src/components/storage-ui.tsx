@@ -9,7 +9,6 @@ import { ArrowsClockwiseIcon, CaretRightIcon, DatabaseIcon } from '@phosphor-ico
 import { useEffect, useState, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasCapability } from '../lib/api';
-import { useDensity } from '../lib/preferences';
 import { usePrincipal } from '../pages/auth';
 import { Select } from './ui';
 import { formatBytes, formatValue } from './workbench-ui';
@@ -32,40 +31,6 @@ export function useDebounced<T>(value: T, delay = 300) {
 // =======================================================================================
 // Tables
 // =======================================================================================
-
-export interface TableColumn {
-  header: ReactNode;
-  /** CSS width for the `<col>` (e.g. '2.75rem', '9rem', '22%'); omit for the flexible column. */
-  width?: string;
-  className?: string;
-}
-
-/**
- * Data table with a fixed column plan (`table-layout: fixed` + colgroup), so long values truncate inside
- * their cell instead of resizing the table, and row height never depends on content.
- */
-export function FixedTable({ label, columns, children, empty, minWidth = '44rem' }: {
-  label: string;
-  columns: TableColumn[];
-  children?: ReactNode;
-  /** Rendered as one full-width row when set. */
-  empty?: ReactNode;
-  minWidth?: string;
-}) {
-  const { density } = useDensity();
-  return <div className="overflow-x-auto">
-    <table className="data-table w-full table-fixed" aria-label={label} style={{ minWidth }} data-density={density}>
-      <colgroup>{columns.map((column, index) => <col key={index} style={column.width ? { width: column.width } : undefined} />)}</colgroup>
-      <thead>
-        <tr>{columns.map((column, index) => <th key={index} className={'text-left ' + (column.className ?? '')}>{column.header}</th>)}</tr>
-      </thead>
-      <tbody>
-        {children}
-        {empty && <tr><td colSpan={columns.length} className="p-0">{empty}</td></tr>}
-      </tbody>
-    </table>
-  </div>;
-}
 
 /** Select-all checkbox for a table header. */
 export function SelectAll({ total, selected, onChange, label }: {

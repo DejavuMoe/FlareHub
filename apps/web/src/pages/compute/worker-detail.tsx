@@ -11,7 +11,7 @@ import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CodeViewer, DetailHeader, FixedTable, Trunc, useCanWriteCompute } from '../../components/compute-ui';
+import { CodeViewer, DetailHeader, Trunc, useCanWriteCompute } from '../../components/compute-ui';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows, TypedConfirm } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
 import { ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
@@ -23,6 +23,7 @@ import {
 import { notify } from '../../lib/toast';
 import { WorkerSettingsTab } from './worker-settings';
 import { WorkerTriggersTab } from './worker-triggers';
+import { DataTable } from '../../components/data-table';
 
 export type WorkerView = 'overview' | 'settings' | 'triggers' | 'code';
 
@@ -148,7 +149,7 @@ function WorkerOverview({ accountId, name, script }: { accountId: string; name: 
     <Panel title={t('cmp_versionHistory')} description={t('cmp_versionHistoryHelp')}>
       {versions.isPending ? <SkeletonRows rows={4} columns={6} />
         : versions.isError ? <PanelError error={versions.error} retry={() => void versions.refetch()} />
-          : <FixedTable label={t('cmp_versionHistory')} columns={versionColumns} minWidth="56rem"
+          : <DataTable label={t('cmp_versionHistory')} columns={versionColumns} minWidth="56rem"
             empty={versionList.length ? undefined : t('cmp_noVersions')}>
             {versionList.map((version) => {
               const traffic = trafficOf(active, version.id);
@@ -170,7 +171,7 @@ function WorkerOverview({ accountId, name, script }: { accountId: string; name: 
                 </Table.Cell>
               </Table.Row>;
             })}
-          </FixedTable>}
+          </DataTable>}
       {versions.hasNextPage && <div className="flex justify-center border-t border-kumo-hairline p-2.5">
         <Button size="sm" icon={ArrowsClockwiseIcon} loading={versions.isFetchingNextPage} onClick={() => void versions.fetchNextPage()}>{t('cmp_loadMore')}</Button>
       </div>}
@@ -179,7 +180,7 @@ function WorkerOverview({ accountId, name, script }: { accountId: string; name: 
     <Panel title={t('cmp_deploymentHistory')}>
       {deployments.isPending ? <SkeletonRows rows={3} columns={5} />
         : deployments.isError ? <PanelError error={deployments.error} retry={() => void deployments.refetch()} />
-          : <FixedTable label={t('cmp_deploymentHistory')} columns={deploymentColumns} minWidth="52rem"
+          : <DataTable label={t('cmp_deploymentHistory')} columns={deploymentColumns} minWidth="52rem"
             empty={deployments.data.deployments.length ? undefined : t('cmp_noDeployments')}>
             {deployments.data.deployments.map((deployment) => <Table.Row key={deployment.id}>
               <Table.Cell><IsoDate value={deployment.createdOn} /></Table.Cell>
@@ -192,7 +193,7 @@ function WorkerOverview({ accountId, name, script }: { accountId: string; name: 
               <Table.Cell><Trunc>{deployment.source ?? '—'}</Trunc></Table.Cell>
               <Table.Cell><Trunc title={deployment.message ?? undefined}>{deployment.message ?? deployment.triggeredBy ?? <span className="text-kumo-subtle">—</span>}</Trunc></Table.Cell>
             </Table.Row>)}
-          </FixedTable>}
+          </DataTable>}
     </Panel>
     {deploying && <DeployVersionDialog accountId={accountId} name={name} version={deploying} onClose={() => setDeploying(null)} />}
   </div>;

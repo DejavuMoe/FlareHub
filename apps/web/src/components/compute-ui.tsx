@@ -6,7 +6,6 @@ import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Pagination } from '@cloudflare/kumo/components/pagination';
-import { Table } from '@cloudflare/kumo/components/table';
 import { TagInput } from '@cloudflare/kumo/components/tag-input';
 import { DownloadSimpleIcon, LockKeyIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMemo, type ReactNode } from 'react';
@@ -33,45 +32,6 @@ export function sourceLabel(project: { source: PagesSource | null }, t: TFunctio
 // =======================================================================================
 // Tables
 // =======================================================================================
-
-export interface FixedColumn {
-  header: ReactNode;
-  /** CSS width (`12rem`, `20%`); the remaining columns share the rest. */
-  width?: string;
-  className?: string;
-}
-
-/**
- * Fixed-layout table: a declared column plan so long values never widen a column or grow a row.
- * Cells should truncate (`truncate`) and expose the full value in a `title`.
- */
-export function FixedTable({ label, columns, children, empty, minWidth = '48rem' }: {
-  label: string;
-  columns: FixedColumn[];
-  children?: ReactNode;
-  /** Rendered as one full-width row when set. */
-  empty?: ReactNode;
-  minWidth?: string;
-}) {
-  return <div className="overflow-x-auto">
-    <Table layout="fixed" className="data-table w-full text-sm" style={{ minWidth }} aria-label={label}>
-      <colgroup>
-        {columns.map((column, index) => <col key={index} style={column.width ? { width: column.width } : undefined} />)}
-      </colgroup>
-      <Table.Header>
-        <Table.Row>
-          {columns.map((column, index) => <Table.Head key={index} className={column.className}>{column.header}</Table.Head>)}
-        </Table.Row>
-      </Table.Header>
-      <Table.Body>
-        {children}
-        {empty && <Table.Row>
-          <Table.Cell colSpan={columns.length} className="py-8 text-center text-kumo-subtle">{empty}</Table.Cell>
-        </Table.Row>}
-      </Table.Body>
-    </Table>
-  </div>;
-}
 
 /** Truncated single-line text with the full value as a tooltip. */
 export function Trunc({ children, title, mono, className = '' }: { children: ReactNode; title?: string; mono?: boolean; className?: string }) {

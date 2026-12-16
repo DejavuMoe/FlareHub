@@ -10,9 +10,7 @@ import { FloppyDiskIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  CompatDateField, CompatFlagsField, FixedTable, Trunc, useCanWriteCompute, VarTypeBadge, VarValue,
-} from '../../components/compute-ui';
+import { CompatDateField, CompatFlagsField, Trunc, useCanWriteCompute, VarTypeBadge, VarValue } from '../../components/compute-ui';
 import { Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../../components/layout';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { SettingRow } from '../../components/workbench-ui';
@@ -22,6 +20,7 @@ import {
   type WorkerSettingsPatch,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
+import { DataTable } from '../../components/data-table';
 
 const VAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 type VarKind = 'plain_text' | 'json' | 'secret_text';
@@ -114,7 +113,7 @@ function VariablesPanel({ accountId, name, settings }: { accountId: string; name
     : computeApi.deleteVar(accountId, name, binding.name), t('cmp_varDeleted', { name: deleting?.name ?? '' }), () => setDeleting(null));
   return <Panel title={t('cmp_varsAndSecrets')} description={t('cmp_varsAndSecretsHelp')}
     actions={canWrite && <Button size="sm" icon={PlusIcon} onClick={() => setEditing('new')}>{t('cmp_addVariable')}</Button>}>
-    <FixedTable label={t('cmp_varsAndSecrets')} minWidth="40rem" columns={[
+    <DataTable label={t('cmp_varsAndSecrets')} minWidth="40rem" columns={[
       { header: t('name'), width: '30%' },
       { header: t('cmp_type'), width: '8.5rem' },
       { header: t('value') },
@@ -131,7 +130,7 @@ function VariablesPanel({ accountId, name, settings }: { accountId: string; name
           ] : []} />
         </Table.Cell>
       </Table.Row>)}
-    </FixedTable>
+    </DataTable>
     {editing && <VariableDialog accountId={accountId} name={name} existing={editing === 'new' ? null : editing}
       taken={settings.bindings.map((b) => b.name)} onClose={() => setEditing(null)} />}
     {deleting && <Confirm title={t('cmp_deleteVariableTitle', { name: deleting.name })}
@@ -150,7 +149,7 @@ function BindingsPanel({ settings }: { settings: WorkerSettingsDetail }) {
   const { t } = useTranslation();
   const rows = settings.bindings.filter((b) => !isVarBinding(b));
   return <Panel title={t('cmp_bindings')} description={t('cmp_bindingsHelp')}>
-    <FixedTable label={t('cmp_bindings')} minWidth="40rem" columns={[
+    <DataTable label={t('cmp_bindings')} minWidth="40rem" columns={[
       { header: t('name'), width: '30%' },
       { header: t('cmp_type'), width: '14rem' },
       { header: t('cmp_target') },
@@ -160,7 +159,7 @@ function BindingsPanel({ settings }: { settings: WorkerSettingsDetail }) {
         <Table.Cell><Badge variant="outline">{binding.type}</Badge></Table.Cell>
         <Table.Cell><Trunc mono>{bindingTarget(binding) || '—'}</Trunc></Table.Cell>
       </Table.Row>)}
-    </FixedTable>
+    </DataTable>
   </Panel>;
 }
 

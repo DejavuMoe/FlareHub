@@ -15,7 +15,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions, Section, SkeletonRows } from '../../components/layout';
-import { CodeField, FixedTable, Truncate, useCanWriteStorage } from '../../components/storage-ui';
+import { CodeField, Truncate, useCanWriteStorage } from '../../components/storage-ui';
 import { Confirm, ErrorNotice, FormActions, Modal } from '../../components/ui';
 import { CopyButton, Segmented } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
@@ -24,6 +24,8 @@ import {
   type R2LockCondition, type R2LockRule,
 } from '../../lib/api-storage';
 import { notify } from '../../lib/toast';
+import { Table } from '@cloudflare/kumo/components/table';
+import { DataTable } from '../../components/data-table';
 
 const DAY = 86400;
 
@@ -424,24 +426,24 @@ export function R2LifecycleTab({ accountId, bucket }: { accountId: string; bucke
     actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('sto_r2AddRule')}</Button>}>
     {list.query.isPending ? <SkeletonRows rows={4} columns={4} />
       : list.query.isError ? <PanelError error={list.query.error} retry={() => void list.query.refetch()} />
-        : <FixedTable label={t('sto_r2Lifecycle')} minWidth="44rem" columns={[
+        : <DataTable label={t('sto_r2Lifecycle')} minWidth="44rem" columns={[
           { header: t('sto_r2RuleName'), width: '24%' }, { header: t('sto_r2Prefix'), width: '18%' }, { header: t('sto_r2RuleActions') },
           { header: t('status'), width: '7.5rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
         ]} empty={list.rules.length ? undefined : <EmptyState compact icon={ClockCountdownIcon} title={t('sto_r2NoLifecycle')} description={t('sto_r2NoLifecycleHint')} />}>
-          {list.rules.map((rule) => <tr key={rule.id}>
-            <td><Truncate text={rule.id} className="font-medium" /></td>
-            <td>{rule.conditions.prefix ? <Truncate mono text={rule.conditions.prefix} /> : <span className="text-xs text-kumo-subtle">{t('sto_r2WholeBucket')}</span>}</td>
-            <td><Truncate text={summary(rule) || '—'} className="text-xs" /></td>
-            <td><Badge appearance="dot" variant={rule.enabled ? 'success' : 'neutral'}>{t(rule.enabled ? 'sto_enabled' : 'sto_disabled')}</Badge></td>
-            <td className="text-right">
+          {list.rules.map((rule) => <Table.Row key={rule.id}>
+            <Table.Cell><Truncate text={rule.id} className="font-medium" /></Table.Cell>
+            <Table.Cell>{rule.conditions.prefix ? <Truncate mono text={rule.conditions.prefix} /> : <span className="text-xs text-kumo-subtle">{t('sto_r2WholeBucket')}</span>}</Table.Cell>
+            <Table.Cell><Truncate text={summary(rule) || '—'} className="text-xs" /></Table.Cell>
+            <Table.Cell><Badge appearance="dot" variant={rule.enabled ? 'success' : 'neutral'}>{t(rule.enabled ? 'sto_enabled' : 'sto_disabled')}</Badge></Table.Cell>
+            <Table.Cell className="text-right">
               <RowActions actions={canWrite ? [
                 { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(rule) },
                 { label: t(rule.enabled ? 'sto_disable' : 'sto_enable'), icon: ToggleLeftIcon, disabled: list.mutation.isPending, onSelect: () => void toggle(rule) },
                 { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { list.mutation.reset(); setDeleting(rule); } },
               ] : []} />
-            </td>
-          </tr>)}
-        </FixedTable>}
+            </Table.Cell>
+          </Table.Row>)}
+        </DataTable>}
     {editing && <LifecycleDialog rule={editing === 'new' ? null : editing} existing={list.rules.map((rule) => rule.id)} onClose={() => setEditing(null)}
       onSave={async (rule) => {
         await list.upsert(rule, editing === 'new' ? undefined : editing.id);
@@ -544,24 +546,24 @@ export function R2LockTab({ accountId, bucket }: { accountId: string; bucket: Bu
     actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setEditing('new')}>{t('sto_r2AddRule')}</Button>}>
     {list.query.isPending ? <SkeletonRows rows={4} columns={4} />
       : list.query.isError ? <PanelError error={list.query.error} retry={() => void list.query.refetch()} />
-        : <FixedTable label={t('sto_r2Lock')} minWidth="40rem" columns={[
+        : <DataTable label={t('sto_r2Lock')} minWidth="40rem" columns={[
           { header: t('sto_r2RuleName'), width: '28%' }, { header: t('sto_r2Prefix') }, { header: t('sto_r2Retention'), width: '13rem' },
           { header: t('status'), width: '7.5rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
         ]} empty={list.rules.length ? undefined : <EmptyState compact icon={LockKeyIcon} title={t('sto_r2NoLock')} description={t('sto_r2NoLockHint')} />}>
-          {list.rules.map((rule) => <tr key={rule.id}>
-            <td><Truncate text={rule.id} className="font-medium" /></td>
-            <td>{rule.prefix ? <Truncate mono text={rule.prefix} /> : <span className="text-xs text-kumo-subtle">{t('sto_r2WholeBucket')}</span>}</td>
-            <td className="text-xs">{retention(rule.condition)}</td>
-            <td><Badge appearance="dot" variant={rule.enabled ? 'success' : 'neutral'}>{t(rule.enabled ? 'sto_enabled' : 'sto_disabled')}</Badge></td>
-            <td className="text-right">
+          {list.rules.map((rule) => <Table.Row key={rule.id}>
+            <Table.Cell><Truncate text={rule.id} className="font-medium" /></Table.Cell>
+            <Table.Cell>{rule.prefix ? <Truncate mono text={rule.prefix} /> : <span className="text-xs text-kumo-subtle">{t('sto_r2WholeBucket')}</span>}</Table.Cell>
+            <Table.Cell className="text-xs">{retention(rule.condition)}</Table.Cell>
+            <Table.Cell><Badge appearance="dot" variant={rule.enabled ? 'success' : 'neutral'}>{t(rule.enabled ? 'sto_enabled' : 'sto_disabled')}</Badge></Table.Cell>
+            <Table.Cell className="text-right">
               <RowActions actions={canWrite ? [
                 { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(rule) },
                 { label: t(rule.enabled ? 'sto_disable' : 'sto_enable'), icon: ToggleLeftIcon, disabled: list.mutation.isPending, onSelect: () => void toggle(rule) },
                 { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { list.mutation.reset(); setDeleting(rule); } },
               ] : []} />
-            </td>
-          </tr>)}
-        </FixedTable>}
+            </Table.Cell>
+          </Table.Row>)}
+        </DataTable>}
     {editing && <LockDialog rule={editing === 'new' ? null : editing} existing={list.rules.map((rule) => rule.id)} onClose={() => setEditing(null)}
       onSave={async (rule) => {
         await list.upsert(rule, editing === 'new' ? undefined : editing.id);
