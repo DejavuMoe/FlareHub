@@ -1,4 +1,7 @@
-import { CUSTOM_ERROR_LIMITS, CUSTOM_ERRORS_PHASE, type CreateErrorAssetInput, type UpdateErrorAssetInput } from '@flarehub/shared';
+import {
+  CUSTOM_ERROR_LIMITS, CUSTOM_ERRORS_PHASE, ERROR_PAGE_IDS, isErrorPageId,
+  type CreateErrorAssetInput, type ErrorPageId, type UpdateErrorAssetInput, type UpdateErrorPageInput,
+} from '@flarehub/shared';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { ApiError } from '../lib/errors';
@@ -118,5 +121,82 @@ export async function deleteErrorAsset(ctx: ZoneContext, name: string): Promise<
     await cfFetch(ctx.auth, assetPath(ctx, name), { method: 'DELETE', priority: ctx.priority });
   } catch (err) {
     if (!(err instanceof CloudflareApiError && err.status === 404)) throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Error Pages (`/zones/{zone_id}/custom_pages/{identifier}`): what Cloudflare serves for its own errors, challenges
+// and blocks: its default page, or a page fetched from a URL that holds the page's required token.
+// ---------------------------------------------------------------------------------------
+
+export interface ErrorPage {
+  id: ErrorPageId;
+  description: string;
+  state: 'default' | 'customized';
+  /** The page's URL; may stay set after a return to the default page. */
+  url: string;
+  /** Tokens the custom page must contain, such as `::CAPTCHA_BOX::`. */
+  required_tokens: string[];
+  modified_on: string | null;
+}
+
+export interface ErrorPagesOverview {
+  plan: ZoneContext['plan'];
+  /** Whether the plan lets the zone replace its error pages (Pro and up). */
+  available: boolean;
+  pages: ErrorPage[];
+}
+
+const PAGES = '/custom_pages';
+
+function toPage(raw: unknown): ErrorPage | null {
+  const item = (raw ?? {}) as Record<string, unknown>;
+  const id = text(item.id);
+  if (!id || !isErrorPageId(id)) return null;
+  return {
+    id,
+    description: text(item.description) ?? '',
+    state: item.state === 'customized' ? 'customized' : 'default',
+    url: text(item.url) ?? '',
+    required_tokens: Array.isArray(item.required_tokens) ? item.required_tokens.filter((token): token is string => typeof token === 'string') : [],
+    modified_on: text(item.modified_on),
+  };
+}
+
+export const errorPagesAvailable = (ctx: ZoneContext) => ctx.plan !== 'free';
+
+export function requireErrorPages(ctx: ZoneContext) {
+  if (!errorPagesAvailable(ctx)) throw new ApiError(422, 'Error Pages need a Pro plan or higher', { code: 'plan_required', plan: ctx.plan });
+}
+
+/** The zone's error pages in display order (`ERROR_PAGE_IDS`); types Cloudflare adds later are left out. */
+export async function listErrorPages(ctx: ZoneContext): Promise<ErrorPage[]> {
+  const res = await cfFetch<unknown[]>(ctx.auth, zonePath(ctx, PAGES), { priority: ctx.priority });
+  const pages = (Array.isArray(res.result) ? res.result : []).map(toPage).filter((page): page is ErrorPage => page !== null);
+  return pages.sort((a, b) => ERROR_PAGE_IDS.indexOf(a.id) - ERROR_PAGE_IDS.indexOf(b.id));
+}
+
+export async function errorPagesOverview(ctx: ZoneContext): Promise<ErrorPagesOverview> {
+  // Free zones keep Cloudflare's pages: nothing to ask.
+  if (!errorPagesAvailable(ctx)) return { plan: ctx.plan, available: false, pages: [] };
+  return { plan: ctx.plan, available: true, pages: await listErrorPages(ctx) };
+}
+
+/**
+ * Sets a page to Cloudflare's default or to the page at a URL (fetched now, also when the URL is unchanged). A return
+ * to the default page sends the URL it had, so switching back needs no retyping (the schema wants a URI either way).
+ */
+export async function updateErrorPage(ctx: ZoneContext, before: ErrorPage, input: UpdateErrorPageInput): Promise<ErrorPage> {
+  const url = input.state === 'customized' ? (input.url ?? '').trim() : before.url;
+  try {
+    const res = await cfFetch<unknown>(ctx.auth, zonePath(ctx, `${PAGES}/${before.id}`), {
+      method: 'PUT', body: { state: input.state, url }, priority: ctx.priority,
+    });
+    return toPage(res.result) ?? { ...before, state: input.state, url, modified_on: new Date().toISOString() };
+  } catch (err) {
+    if (err instanceof CloudflareApiError && err.status >= 400 && err.status < 500) {
+      throw new ApiError(422, `Cloudflare could not use the page: ${sanitizeUpstreamMessage(err, [ctx.auth.secret])}`, { code: 'page_fetch_failed' });
+    }
+    throw err;
   }
 }

@@ -21,6 +21,7 @@ import { commitPending, deleteWithUndo } from '../../lib/undo';
 import { ruleFromTemplate, templateRuleFrom } from './rule-templates';
 import { RuleTester } from './rules-tools';
 import { ErrorAssetsPanel } from './rules/error-assets-panel';
+import { ErrorPagesPanel } from './rules/error-pages-panel';
 import { SnippetsListItem, SnippetsPanel } from './rules/snippets-panel';
 import { PhaseJsonEditor } from './rules/phase-json-editor';
 import { phaseDescription, phaseLabel } from './rules/phases';
@@ -236,7 +237,7 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
                   onAction={onAction} />}
           </>}
         </Panel>
-        {current.phase === 'http_custom_errors' && !unavailable && <ErrorAssetsPanel zoneId={zoneId} />}
+        {current.phase === 'http_custom_errors' && !unavailable && <><ErrorAssetsPanel zoneId={zoneId} /><ErrorPagesPanel zoneId={zoneId} /></>}
         {!unavailable && <RuleTester zoneId={zoneId} zoneName={data.zone.name} phase={current.phase} phaseLabel={label(current)} />}
       </>}
     </SplitView>
