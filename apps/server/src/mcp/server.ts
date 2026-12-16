@@ -25,6 +25,7 @@ import { DDOS_PHASE, buildDdosOverview, ddosRulesetOf } from '../services/http-d
 import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/managed-waf';
 import { EVENT_FILTERS, EVENT_RANGES, EventFiltersSchema, eventsPlanNote, readSecurityEvents, type EventRange } from '../services/security-events';
 import { normalizePlan } from '../services/zone-context';
+import { HOLD_PATH, SECURITY_TXT_PATH, serializeHold, serializeSecurityTxt } from '../services/zone-protection';
 import { findDnsRecords, guardOperation, guardRead, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -415,6 +416,32 @@ export function createMcpServer(identity: McpIdentity) {
     const plan = normalizePlan(zone.planId);
     const rules = raw.map(serializeLockdown).filter((rule): rule is LockdownView => rule !== null);
     return { zone: zone.name, plan, limit: LOCKDOWN_LIMITS[plan], rules };
+  }));
+  server.registerTool('get_zone_hold', {
+    description: 'Read the zone\'s zone hold (Enterprise): while on, nobody else in the organisation can add this hostname to another Cloudflare account, and with includeSubdomains its subdomains and SSL for SaaS custom hostnames are blocked too. state is on, off, or released (turned off until releasedUntil, when Cloudflare turns it back on).',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'get_zone_hold', method: 'GET', path: `/zones/${zone_id}${HOLD_PATH}`,
+    }));
+    const plan = normalizePlan(zone.planId);
+    return { zone: zone.name, plan, available: plan === 'enterprise', ...serializeHold(result) };
+  }));
+  server.registerTool('get_security_txt', {
+    description: 'Read the zone\'s security.txt (RFC 9116), which Cloudflare serves at /.well-known/security.txt while enabled: contacts for reporting vulnerabilities, expiry, encryption key, policy, acknowledgments, hiring and preferred languages. securityTxt is null when none is configured; expired tells whether the file has gone stale.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const { result } = await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool: 'get_security_txt', method: 'GET', path: `/zones/${zone_id}${SECURITY_TXT_PATH}`,
+    }));
+    const file = serializeSecurityTxt(result);
+    return {
+      zone: zone.name,
+      url: `https://${zone.name}/.well-known/security.txt`,
+      securityTxt: file && { ...file, expired: Date.parse(file.expires) <= Date.now() },
+    };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

@@ -32,6 +32,7 @@ import { openapiRoutes } from './routes/openapi';
 import { computeAccountRoutes, zoneWorkerRoutes } from './routes/compute';
 import { storageAccountRoutes } from './routes/storage';
 import { zoneLifecycleRoutes } from './routes/zone-lifecycle';
+import { securityTxtRoutes, zoneHoldRoutes } from './routes/zone-protection';
 import { networkAccountRoutes, zoneEmailRoutingRoutes } from './routes/network';
 import { CloudflareApiError } from './cloudflare/client';
 import { RateLimitExceededError } from './cloudflare/rate-limiter';
@@ -172,6 +173,8 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/security-events', securityEventRoutes)
     .route('/api/zones/:zoneId/firewall/access-rules', zoneAccessRuleRoutes)
     .route('/api/zones/:zoneId/firewall', firewallToolRoutes)
+    .route('/api/zones/:zoneId/hold', zoneHoldRoutes)
+    .route('/api/zones/:zoneId/security-txt', securityTxtRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
     .route('/api/zones/:zoneId/settings', zoneSettingRoutes)

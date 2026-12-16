@@ -481,3 +481,61 @@ export const uaRuleInput = (rule: UaRule): UaRuleInput => ({ mode: rule.mode as 
 export const lockdownInput = (rule: Lockdown): LockdownInput => ({
   description: rule.description, urls: rule.urls, addresses: rule.addresses, priority: rule.priority, paused: rule.paused,
 });
+
+// ---- Zone Hold and security.txt -------------------------------------------------------------------------------
+
+/** `released`: off until `releasedUntil`, when Cloudflare turns it back on. */
+export type HoldState = 'on' | 'released' | 'off';
+
+export interface ZoneHold {
+  state: HoldState;
+  includeSubdomains: boolean;
+  releasedUntil: string | null;
+}
+
+/** `available`: whether the plan offers holds (Enterprise). */
+export interface ZoneHoldView {
+  zone: { name: string; plan: PlanId };
+  available: boolean;
+  hold: ZoneHold;
+}
+
+export interface SecurityTxt {
+  enabled: boolean;
+  contact: string[];
+  expires: string;
+  encryption: string[];
+  acknowledgments: string[];
+  canonical: string[];
+  policy: string[];
+  hiring: string[];
+  preferredLanguages: string;
+}
+
+/** `securityTxt` is null when the zone has none. */
+export interface SecurityTxtView {
+  zone: { name: string };
+  url: string;
+  securityTxt: SecurityTxt | null;
+}
+
+export const zoneHoldKey = (zoneId: string) => ['zone', zoneId, 'hold'] as const;
+export const securityTxtKey = (zoneId: string) => ['zone', zoneId, 'security-txt'] as const;
+
+const holdPath = (zoneId: string) => `${endpoint('/zones', zoneId)}/hold`;
+const securityTxtPath = (zoneId: string) => `${endpoint('/zones', zoneId)}/security-txt`;
+
+export const zoneHoldApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<ZoneHoldView>(holdPath(zoneId), { signal }),
+  /** Turns the hold on, or back on after a release. */
+  enable: (zoneId: string, includeSubdomains: boolean) => api<{ hold: ZoneHold }>(holdPath(zoneId), { method: 'POST', body: { includeSubdomains } }),
+  setSubdomains: (zoneId: string, includeSubdomains: boolean) => api<{ hold: ZoneHold }>(holdPath(zoneId), { method: 'PATCH', body: { includeSubdomains } }),
+  release: (zoneId: string, until: string) => api<{ hold: ZoneHold }>(`${holdPath(zoneId)}?until=${encodeURIComponent(until)}`, { method: 'DELETE' }),
+  remove: (zoneId: string) => api<{ hold: ZoneHold }>(holdPath(zoneId), { method: 'DELETE' }),
+};
+
+export const securityTxtApi = {
+  get: (zoneId: string, signal?: AbortSignal) => api<SecurityTxtView>(securityTxtPath(zoneId), { signal }),
+  save: (zoneId: string, file: SecurityTxt) => api<{ securityTxt: SecurityTxt }>(securityTxtPath(zoneId), { method: 'PUT', body: file }),
+  remove: (zoneId: string) => api<{ deleted: true }>(securityTxtPath(zoneId), { method: 'DELETE' }),
+};
