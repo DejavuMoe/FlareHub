@@ -1,3 +1,4 @@
+import { formatSort, parseSort } from './lib/table-sort';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router';
@@ -54,7 +55,8 @@ const RbacPage = lazyRouteComponent(() => import('./pages/rbac'), 'RbacPage');
 const zones = createRoute({
   getParentRoute: () => authLayout,
   path: '/',
-  validateSearch: (search: Record<string, unknown>): { zone?: string; account?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { zone?: string; account?: string; sort?: string } => ({
+    sort: formatSort(parseSort(search.sort)),
     zone: typeof search.zone === 'string' ? search.zone : undefined,
     account: typeof search.account === 'string' ? search.account : undefined,
   }),
@@ -89,7 +91,8 @@ const zoneWorkbench = createRoute({
   getParentRoute: () => authLayout,
   path: '/zones/$zoneId',
   /** `q` filters the DNS table; `add` carries a record typed into the command palette (see lib/intents). */
-  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string; sort?: string } => ({
+    sort: formatSort(parseSort(search.sort)),
     tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item), q: str(search.q), add: str(search.add),
   }),
   component: lazyRouteComponent(() => import('./pages/zone-workbench'), 'ZoneWorkbenchPage'),
@@ -97,7 +100,8 @@ const zoneWorkbench = createRoute({
 const reverseSearch = createRoute({
   getParentRoute: () => authLayout,
   path: '/dns/reverse-search',
-  validateSearch: (search: Record<string, unknown>): { q?: string; mode?: 'exact' | 'contains' } => ({
+  validateSearch: (search: Record<string, unknown>): { q?: string; mode?: 'exact' | 'contains'; sort?: string } => ({
+    sort: formatSort(parseSort(search.sort)),
     q: str(search.q),
     mode: search.mode === 'exact' || search.mode === 'contains' ? search.mode : undefined,
   }),
