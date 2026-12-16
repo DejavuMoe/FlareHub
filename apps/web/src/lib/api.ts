@@ -172,7 +172,8 @@ export async function api<T = void>(path: string, { method = 'GET', body, signal
 
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    const sessionError = ['Unauthorized', 'Session expired or invalid', 'User disabled or not found'].includes(error?.error);
+    // A 401 with one of these codes means the session is gone; other 401s (a wrong password) leave it alone.
+    const sessionError = ['unauthenticated', 'session_expired', 'user_disabled'].includes(error?.code);
     if (response.status === 401 && sessionError && !signal?.aborted &&
         queryClient.getQueryData<AuthStatus>(authKey)?.authenticated) {
       clearSession();

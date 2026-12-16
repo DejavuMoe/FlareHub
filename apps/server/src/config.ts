@@ -24,6 +24,11 @@ export interface AppConfig {
   webDistDir: string;
   sessionTtlMs: number;
   retention: RetentionPolicy;
+  /**
+   * How many reverse proxies in front of the server are trusted to report the client address in `X-Forwarded-For`.
+   * 0 (the default) ignores the header: anyone can send it, so trusting it blindly lets a client pick its own IP.
+   */
+  trustProxy: number;
 }
 
 const dataDir = resolve(process.env.FLAREHUB_DATA_DIR || resolve(process.cwd(), '../../data'));
@@ -35,6 +40,15 @@ function days(name: string, fallback: number): number {
   if (raw === undefined || raw.trim() === '') return fallback;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
+/** `FLAREHUB_TRUST_PROXY`: a hop count, or `true` for one proxy. */
+function proxyHops(raw: string | undefined): number {
+  const value = raw?.trim().toLowerCase();
+  if (!value || value === 'false') return 0;
+  if (value === 'true') return 1;
+  const hops = Number(value);
+  return Number.isInteger(hops) && hops > 0 ? hops : 0;
 }
 
 const port = Number(process.env.PORT || process.env.FLAREHUB_PORT || 3456);
@@ -54,6 +68,7 @@ export const config: AppConfig = {
   origin,
   webDistDir: resolve(process.env.FLAREHUB_WEB_DIST || resolve(process.cwd(), '../web/dist')),
   sessionTtlMs: Number(process.env.FLAREHUB_SESSION_TTL_DAYS || 7) * 24 * 60 * 60 * 1000,
+  trustProxy: proxyHops(process.env.FLAREHUB_TRUST_PROXY),
   retention: {
     auditDays: days('FLAREHUB_RETENTION_AUDIT_DAYS', 365),
     snapshotDays: days('FLAREHUB_RETENTION_SNAPSHOT_DAYS', 180),

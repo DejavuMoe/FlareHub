@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -22,6 +22,7 @@ import { networkAccountRoutes, zoneEmailRoutingRoutes } from './routes/network';
 import { CloudflareApiError } from './cloudflare/client';
 import { RateLimitExceededError } from './cloudflare/rate-limiter';
 import { ApiError } from './lib/errors';
+import { inlineScriptHashes, sameOriginWrites, securityHeaders, spaContentSecurityPolicy } from './lib/security';
 import type { AppEnv } from './lib/http';
 import { mountMcp } from './mcp/mount';
 import { mountDriftTerraformRoutes } from './routes/drift-terraform';
@@ -64,14 +65,32 @@ function serveSpa(webDistDir: string, pathname: string): Response | null {
   if (extname(decoded) && extname(decoded) !== '.html') return null;
 
   return new Response(Bun.file(indexPath), {
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' },
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'Content-Security-Policy': shellPolicy(indexPath),
+    },
   });
+}
+
+let shellPolicyCache: { key: string; policy: string } | null = null;
+
+/** CSP of the SPA shell, with the hashes of its inline scripts; recomputed when index.html changes on disk. */
+function shellPolicy(indexPath: string): string {
+  const stat = statSync(indexPath);
+  const key = `${indexPath}:${stat.mtimeMs}:${stat.size}`;
+  if (shellPolicyCache?.key !== key) {
+    shellPolicyCache = { key, policy: spaContentSecurityPolicy(inlineScriptHashes(readFileSync(indexPath, 'utf8'))) };
+  }
+  return shellPolicyCache.policy;
 }
 
 export function createApp(opts: { webDistDir?: string } = {}) {
   const webDistDir = resolve(opts.webDistDir ?? config.webDistDir);
 
   const app = new Hono<AppEnv>()
+    .use(securityHeaders)
+    .use('/api/*', sameOriginWrites)
     .get('/api/health', (c) =>
       c.json({ status: 'ok', uptimeMs: Date.now() - startedAt, time: new Date().toISOString() })
     )

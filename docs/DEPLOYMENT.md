@@ -46,6 +46,24 @@ ssh -N -L 3456:127.0.0.1:3456 user@your-server
 
 以下三种方式任选其一。若代理也在容器中，把它连入 FlareHub 的 Compose 网络，使用 `http://flarehub:3456` 作为上游，并可省略 FlareHub 的主机端口发布。确保 `/mcp` 的 `Authorization` 头和通知回调路径原样传给应用。
 
+### 客户端地址与 `FLAREHUB_TRUST_PROXY`
+
+审计日志、会话记录和登录限速都要用到客户端 IP。`X-Forwarded-For` 可以由任何客户端随意填写，所以 FlareHub 默认忽略它，只认 TCP 连接的对端地址。经过反向代理访问时，对端永远是代理本身，需要把 `FLAREHUB_TRUST_PROXY` 设为 FlareHub 前面受信任代理的层数：
+
+| 部署方式 | 取值 |
+| --- | --- |
+| 直接访问，无代理 | 不设置（默认 `0`） |
+| 一层 Caddy、Nginx 或 Cloudflare Tunnel | `1` |
+| Cloudflare 橙云代理后再接一层 Caddy 或 Nginx | `2` |
+
+取值大于实际层数时，客户端可以伪造自己的 IP；小于实际层数时，记录到的会是某一层代理的地址。设置后 FlareHub 从 `X-Forwarded-For` 的右侧数第 N 项读取客户端地址。
+
+### 响应头与跨站请求
+
+FlareHub 自带 `Content-Security-Policy`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy` 等响应头，`FLAREHUB_ORIGIN` 为 `https://` 时还会发送 `Strict-Transport-Security`，反向代理不需要重复配置。
+
+浏览器发起的写请求（非 GET）必须来自 FlareHub 自己的页面：请求的 `Origin` 要么等于 `FLAREHUB_ORIGIN`，要么其主机名与请求的 `Host` 一致，否则返回 403。反向代理需要把原始 `Host` 传给 FlareHub（Caddy 默认如此，Nginx 见下方的 `proxy_set_header Host $host`）。不带 `Origin` 的请求（curl、脚本、Telegram 与飞书回调）不受影响。
+
 ### Caddy
 
 在同机 Caddy 的 `Caddyfile` 中配置域名并将 DNS 指向服务器：

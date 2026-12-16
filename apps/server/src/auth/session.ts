@@ -8,6 +8,7 @@ import { db, sqlite } from '../db';
 import { sessions } from '../db/schema';
 import { generateRandomToken, sha256Hex } from '../crypto/vault';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from './rbac';
+import { clientIp } from '../lib/http';
 
 export const SESSION_COOKIE_NAME = 'flarehub_session';
 
@@ -31,7 +32,7 @@ export async function createSession(
     userId,
     tokenHash,
     expiresAt,
-    ip: c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || null,
+    ip: clientIp(c),
     userAgent: c.req.header('user-agent') || null,
     createdAt: now,
   });
@@ -92,12 +93,12 @@ export function purgeExpiredSessions(): number {
 export const requireAuth: MiddlewareHandler<{ Variables: AppVariables }> = async (c, next) => {
   const result = await lookupSession(c);
   if (!result.ok) {
-    if (result.reason === 'missing') return c.json({ error: 'Unauthorized' }, 401);
+    if (result.reason === 'missing') return c.json({ error: 'Unauthorized', code: 'unauthenticated' }, 401);
     if (result.reason === 'invalid') {
       deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
-      return c.json({ error: 'Session expired or invalid' }, 401);
+      return c.json({ error: 'Session expired or invalid', code: 'session_expired' }, 401);
     }
-    return c.json({ error: 'User disabled or not found' }, 401);
+    return c.json({ error: 'User disabled or not found', code: 'user_disabled' }, 401);
   }
 
   c.set('principal', result.principal);
