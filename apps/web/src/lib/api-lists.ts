@@ -1,5 +1,5 @@
-/** Custom lists API client: /api/accounts/:accountId/rules/lists. */
-import type { CreateListInput, ListItemInput, ListKind, ListQuota, RedirectStatusCode } from '@flarehub/shared';
+/** Custom lists and bulk redirect rules API client: /api/accounts/:accountId/rules/{lists,redirects}. */
+import type { CreateBulkRedirectInput, CreateListInput, ListItemInput, ListKind, ListQuota, RedirectStatusCode } from '@flarehub/shared';
 import { api, endpoint } from './api';
 
 export interface RuleList {
@@ -46,7 +46,42 @@ export interface ListsOverview {
   quota: { custom: ListQuota; redirect: ListQuota; kinds: ListKind[] };
 }
 
+export interface BulkRedirectRule {
+  id: string;
+  description: string;
+  enabled: boolean;
+  /** The redirect list the rule looks up, if it names one. */
+  list: string | null;
+  expression: string;
+  /** The expression is not the plain `http.request.full_uri in $list` (written outside FlareHub). */
+  customExpression: boolean;
+  last_updated: string | null;
+}
+
+export interface BulkRedirectsOverview {
+  rulesetId: string | null;
+  plan: ListsOverview['plan'];
+  limit: number;
+  rules: BulkRedirectRule[];
+}
+
 const base = (accountId: string) => endpoint('/accounts', accountId) + '/rules/lists';
+const redirectsBase = (accountId: string) => endpoint('/accounts', accountId) + '/rules/redirects';
+
+export const redirectKeys = {
+  overview: (accountId: string) => ['lists', accountId, 'redirect-rules'] as const,
+};
+
+export const redirectsApi = {
+  overview: (accountId: string, signal?: AbortSignal) => api<BulkRedirectsOverview>(redirectsBase(accountId), { signal }),
+  create: (accountId: string, input: CreateBulkRedirectInput) =>
+    api<{ rule: BulkRedirectRule }>(redirectsBase(accountId), { method: 'POST', body: input }),
+  update: (accountId: string, ruleId: string, patch: Partial<Pick<BulkRedirectRule, 'description' | 'enabled'>> & { list?: string }) =>
+    api<{ rule: BulkRedirectRule }>(endpoint(redirectsBase(accountId), ruleId), { method: 'PATCH', body: patch }),
+  remove: (accountId: string, ruleId: string) => api<{ deleted: true; id: string }>(endpoint(redirectsBase(accountId), ruleId), { method: 'DELETE' }),
+  reorder: (accountId: string, ids: string[]) =>
+    api<{ rules: BulkRedirectRule[] }>(redirectsBase(accountId) + '/order', { method: 'PUT', body: { ids } }),
+};
 const listBase = (accountId: string, listId: string) => endpoint(base(accountId), listId);
 
 export const listKeys = {

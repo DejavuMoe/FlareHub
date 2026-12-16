@@ -67,4 +67,6 @@ export const enForm = {
   fv_taken: "This name is already taken",
   fv_duplicate: "This value appears more than once",
   fv_duplicateLine: "Same value as line {{line}}",
+  fv_noSuchList: "There is no list with this name",
+  fv_notRedirectList: "Choose a redirect list",
 };

@@ -575,6 +575,7 @@ function registerFirewallRoutes(): void {
   route('DELETE', `${accountBase}/:ruleId`, (req) => remove(accountRulesOf(req.account), req.params.ruleId));
 
   registerListRoutes();
+  registerBulkRedirectRoutes();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -595,7 +596,8 @@ function listById(account: DemoAccount, listId: string): RuleList {
   return list;
 }
 
-const withoutItems = ({ items: _items, ...list }: RuleList) => clone(list);
+/** A list as the API shows it: no items, and a redirect list's references counted from the bulk redirect rules. */
+const withoutItems = (account: DemoAccount, { items: _items, ...list }: RuleList) => ({ ...clone(list), num_referencing_filters: references(account, list) });
 
 function itemKey(item: Record<string, any>): string {
   return String(item.ip ?? item.hostname?.url_hostname ?? item.asn ?? item.redirect?.source_url ?? '');
@@ -636,7 +638,7 @@ function upsertItems(list: RuleList, items: Array<Record<string, unknown>>): voi
 
 function registerListRoutes(): void {
   const base = '/accounts/:accountId/rules/lists';
-  route('GET', base, (req) => listsOf(req.account).map(withoutItems));
+  route('GET', base, (req) => listsOf(req.account).map((list) => withoutItems(req.account, list)));
   route('POST', base, (req) => {
     const { name, kind, description = '' } = req.body ?? {};
     if (typeof name !== 'string' || !/^[a-zA-Z0-9_]{1,50}$/.test(name)) fail(400, 10003, 'filters.api.invalid_list_name');
@@ -651,7 +653,7 @@ function registerListRoutes(): void {
     const list = ruleList(req.account, name, kind, String(description), [], 0, 0);
     list.id = newId('list');
     lists.push(list);
-    return withoutItems(list);
+    return withoutItems(req.account, list);
   });
   route('GET', `${base}/bulk_operations/:operationId`, (req) => {
     const operation = listOperations.get(req.params.operationId!);
@@ -660,18 +662,18 @@ function registerListRoutes(): void {
     if (operation.status === 'pending') operation.status = 'completed';
     return view.status === 'pending' ? { ...view, status: 'running' } : view;
   });
-  route('GET', `${base}/:listId`, (req) => withoutItems(listById(req.account, req.params.listId!)));
+  route('GET', `${base}/:listId`, (req) => withoutItems(req.account, listById(req.account, req.params.listId!)));
   route('PUT', `${base}/:listId`, (req) => {
     const list = listById(req.account, req.params.listId!);
     const { description } = req.body ?? {};
     if (typeof description !== 'string' || description.length > 500) fail(400, 10005, 'filters.api.invalid_description');
     list.description = description;
     list.modified_on = nowIso();
-    return withoutItems(list);
+    return withoutItems(req.account, list);
   });
   route('DELETE', `${base}/:listId`, (req) => {
     const list = listById(req.account, req.params.listId!);
-    if (list.num_referencing_filters > 0) fail(400, 10017, 'filters.api.referenced_by_filters');
+    if (references(req.account, list) > 0) fail(400, 10017, 'filters.api.referenced_by_filters');
     const lists = listsOf(req.account);
     lists.splice(lists.indexOf(list), 1);
     return { id: list.id };
@@ -708,6 +710,106 @@ function registerListRoutes(): void {
     list.items = list.items.filter((item) => !ids.has(item.id));
     touch(list);
     return startOperation();
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+// Bulk Redirects: the account entry point of phase http_request_redirect. Written whole with PUT; a rule sent with
+// the `ref` of an existing one keeps its id. Redirect lists count the rules that use them.
+// ---------------------------------------------------------------------------------------
+
+const REDIRECT_PHASE = 'http_request_redirect';
+
+interface RedirectEntrypoint {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'root';
+  phase: string;
+  version: string;
+  last_updated: string;
+  rules: Array<Record<string, any>>;
+}
+
+const redirectEntrypoints = new Map<string, RedirectEntrypoint | null>();
+
+function bulkRedirectRule(account: DemoAccount, key: string, description: string, list: string, ageDays: number, expression?: string): Record<string, any> {
+  const id = hex(`bulk-redirect:${account.key}:${key}`);
+  return {
+    id, ref: id, version: '1', description, enabled: true, expression: expression ?? `http.request.full_uri in $${list}`, action: 'redirect',
+    action_parameters: { from_list: { name: list, key: 'http.request.full_uri' } }, last_updated: daysAgo(ageDays),
+  };
+}
+
+function redirectEntrypoint(account: DemoAccount): RedirectEntrypoint | null {
+  if (!redirectEntrypoints.has(account.id)) {
+    const rules = account.key === 'northwind'
+      ? [
+        bulkRedirectRule(account, 'legacy', 'Old catalogue URLs to the storefront', 'legacy_product_redirects', 370),
+        bulkRedirectRule(account, 'vanity', 'Short links printed on packaging', 'campaign_vanity_urls', 40),
+      ]
+      // Written outside FlareHub with an extra condition, as Terraform or the API allow.
+      : account.key === 'aurora' ? [bulkRedirectRule(account, 'portfolio', '', 'old_portfolio_urls', 200,
+        'http.request.full_uri in $old_portfolio_urls and not http.host eq "staging.aurora-studio.example"')] : [];
+    redirectEntrypoints.set(account.id, rules.length ? {
+      id: hex(`redirect-entrypoint:${account.key}`), name: 'default', description: '', kind: 'root', phase: REDIRECT_PHASE,
+      version: String(rules.length), last_updated: rules.at(-1)!.last_updated, rules,
+    } : null);
+  }
+  return redirectEntrypoints.get(account.id) ?? null;
+}
+
+function references(account: DemoAccount, list: Pick<RuleList, 'kind' | 'name' | 'num_referencing_filters'>): number {
+  if (list.kind !== 'redirect') return list.num_referencing_filters;
+  return (redirectEntrypoint(account)?.rules ?? []).filter((rule) => rule.action_parameters?.from_list?.name === list.name).length;
+}
+
+function registerBulkRedirectRoutes(): void {
+  const path = '/accounts/:accountId/rulesets/phases/:phase/entrypoint';
+  route('GET', path, (req) => {
+    const entrypoint = req.params.phase === REDIRECT_PHASE ? redirectEntrypoint(req.account) : null;
+    if (!entrypoint) notFound('Ruleset');
+    return clone(entrypoint);
+  });
+  route('PUT', path, (req) => {
+    if (req.params.phase !== REDIRECT_PHASE) fail(400, 20021, `the demo has no account rulesets for phase ${req.params.phase}`);
+    const inputs = req.body?.rules;
+    if (!Array.isArray(inputs)) fail(400, 20021, "'rules' must be an array");
+    const limit = bestPlan(req.account) === 'enterprise' ? 50 : 15;
+    if (inputs.length > limit) fail(400, 20217, `exceeded maximum number of rules in the phase ${REDIRECT_PHASE}: ${limit}`);
+    const lists = listsOf(req.account);
+    const previous = redirectEntrypoint(req.account)?.rules ?? [];
+    const now = nowIso();
+    const rules = inputs.map((input: Record<string, any>, index: number) => {
+      const name = input?.action_parameters?.from_list?.name;
+      if (input?.action !== 'redirect') fail(400, 20021, `rules[${index}]: the action must be 'redirect'`);
+      if (!lists.some((list) => list.name === name && list.kind === 'redirect')) fail(400, 20021, `rules[${index}]: could not find list '${name}'`);
+      if (typeof input.expression !== 'string' || !input.expression.trim()) fail(400, 20021, `rules[${index}]: the expression is required`);
+      const kept = previous.find((rule) => input.ref !== undefined && rule.ref === input.ref);
+      const rule = {
+        description: typeof input.description === 'string' ? input.description : '',
+        enabled: input.enabled !== false,
+        expression: input.expression,
+        action: 'redirect',
+        action_parameters: clone(input.action_parameters),
+      };
+      const same = kept && JSON.stringify(rule) === JSON.stringify({
+        description: kept.description, enabled: kept.enabled, expression: kept.expression, action: kept.action, action_parameters: kept.action_parameters,
+      });
+      const id = kept?.id ?? newId('bulk-redirect');
+      return {
+        id, ref: input.ref ?? id, version: same ? kept.version : String(Number(kept?.version ?? 0) + 1), ...rule,
+        last_updated: same ? kept.last_updated : now,
+      };
+    });
+    const entrypoint = redirectEntrypoint(req.account) ?? {
+      id: newId('ruleset'), name: 'default', description: '', kind: 'root' as const, phase: REDIRECT_PHASE, version: '0', last_updated: now, rules: [],
+    };
+    entrypoint.rules = rules;
+    entrypoint.version = String(Number(entrypoint.version) + 1);
+    entrypoint.last_updated = now;
+    redirectEntrypoints.set(req.account.id, entrypoint);
+    return clone(entrypoint);
   });
 }
 
