@@ -76,7 +76,7 @@ function CreateDialog({ zoneId, zoneName, onClose, onIssued }: {
   </Modal>;
 }
 
-function PemBlock({ label, text, filename }: { label: string; text: string; filename: string }) {
+export function PemBlock({ label, text, filename }: { label: string; text: string; filename: string }) {
   const { t } = useTranslation();
   return <div className="grid gap-1.5">
     <div className="flex flex-wrap items-center justify-between gap-2">

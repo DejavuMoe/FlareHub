@@ -115,7 +115,7 @@
 - ✅ Total TLS（开关与颁发机构，带快照）、高级证书配额提示、Authenticated Origin Pulls 全局开关。
 - 证书透明度告警：Cloudflare 没有公开文档化的 API，待官方开放后再做。
 - ✅ Origin CA 证书的签发（服务端生成密钥与 CSR，私钥仅展示一次、不落盘）、列表、吊销（MCP：`list_origin_certificates`）。
-- 客户端证书（mTLS）与按主机名启用。
+- ✅ 客户端证书（mTLS）：托管 CA 签发（服务端生成密钥或使用自带 CSR）、按状态筛选、吊销与撤销吊销、按主机名索要证书（移除需确认），并给出强制所需的 WAF 规则表达式（MCP：`list_client_certificates`）。
 - ✅ Authenticated Origin Pulls 自带证书：站点级证书与开关、按主机名证书与关联（停用、移除需确认，仍被使用的证书拒删），私钥从不返回（MCP：`list_origin_pull_certificates`）。
 - ✅ 自定义证书上传、替换、优先级与删除（Business 及以上，上传前校验证书与私钥）；Keyless SSL 只读；SSL 页拆为设置 / 边缘证书 / 源站三个子视图。
 

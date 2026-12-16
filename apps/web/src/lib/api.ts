@@ -724,6 +724,47 @@ export const originPullsApi = {
     }),
 };
 
+// mTLS client certificates — /api/zones/:zoneId/client-certificates
+export interface ClientCertificate {
+  id: string;
+  commonName: string | null;
+  organization: string | null;
+  certificateAuthority: string | null;
+  /** `active`, `pending_revocation`, `pending_reactivation` or `revoked`. */
+  status: string;
+  issuedOn: string | null;
+  expiresOn: string | null;
+  validityDays: number | null;
+  serialNumber: string | null;
+  fingerprintSha256: string | null;
+  pem: string | null;
+}
+export interface ClientCertificateList {
+  zone: { name: string; plan: PlanId };
+  certificates: ClientCertificate[];
+  /** Hostnames on which Cloudflare asks for a client certificate; null when Cloudflare would not say. */
+  hostnames: string[] | null;
+}
+export type ClientCertificateInput =
+  | { commonName: string; keyType: 'rsa' | 'ecc'; validityDays: number }
+  | { csr: string; validityDays: number };
+/** `privateKey` is set only when FlareHub made the key; it is shown once and kept nowhere. */
+export interface IssuedClientCertificate { certificate: ClientCertificate; privateKey: string | null }
+
+export const clientCertificatesApi = {
+  list: (zoneId: string, signal?: AbortSignal) => api<ClientCertificateList>(zonePath(zoneId, '/client-certificates'), { signal }),
+  create: (zoneId: string, input: ClientCertificateInput) =>
+    api<IssuedClientCertificate>(zonePath(zoneId, '/client-certificates'), { method: 'POST', body: input }),
+  /** The caller has already asked the user. */
+  revoke: (zoneId: string, certificateId: string) =>
+    api<{ certificate: ClientCertificate }>(zonePath(zoneId, `/client-certificates/${encodeURIComponent(certificateId)}`) + '?confirm=true', { method: 'DELETE' }),
+  reactivate: (zoneId: string, certificateId: string) =>
+    api<{ certificate: ClientCertificate }>(zonePath(zoneId, `/client-certificates/${encodeURIComponent(certificateId)}/reactivate`), { method: 'POST', body: {} }),
+  /** Replaces the whole set; taking hostnames away has been confirmed by the caller. */
+  setHostnames: (zoneId: string, hostnames: string[], confirmed: boolean) =>
+    api<{ hostnames: string[] }>(zonePath(zoneId, '/client-certificates/hostnames') + (confirmed ? '?confirm=true' : ''), { method: 'PUT', body: { hostnames } }),
+};
+
 // Origin CA certificates — /api/zones/:zoneId/origin-certificates
 export interface OriginCertificate {
   id: string;
