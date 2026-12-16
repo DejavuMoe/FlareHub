@@ -9,8 +9,8 @@ const parameter = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/).refine((value) => 
 export const rawInput = {
   operation_id: z.string().min(1).max(200),
   account_id: resourceId,
-  params: z.record(parameter).default({}),
-  query: z.record(z.union([z.string().max(2048), z.number(), z.boolean()])).optional(),
+  params: z.record(z.string(), parameter).default({}),
+  query: z.record(z.string(), z.union([z.string().max(2048), z.number(), z.boolean()])).optional(),
   body: z.unknown().optional(),
   reason: z.string().trim().max(1000).optional(),
 };

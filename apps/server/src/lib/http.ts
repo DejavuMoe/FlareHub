@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { getConnInfo } from 'hono/bun';
+import { getConnInfo } from '@hono/bun';
 import { validator } from 'hono/validator';
 import type { z } from 'zod';
 import type { AppVariables } from '../auth/session';

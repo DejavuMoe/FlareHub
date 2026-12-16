@@ -17,14 +17,14 @@ import { readResource, zonePath, type RulesetState } from '../services/zone-reso
 
 const DryRun = z.object({
   phase: z.string().refine((phase) => SUPPORTED_PHASES.includes(phase), 'Unsupported ruleset phase').optional(),
-  rules: z.array(z.record(z.unknown())).max(1000).optional(),
+  rules: z.array(z.record(z.string(), z.unknown())).max(1000).optional(),
   request: z.object({
     url: z.string().max(8192),
     method: z.string().regex(/^[a-z]+$/i).max(32).optional(),
-    ip: z.string().ip().optional(),
+    ip: z.union([z.ipv4(), z.ipv6()]).optional(),
     country: z.string().regex(/^(?:[a-z]{2}|t1)$/i).optional(),
     userAgent: z.string().max(8192).optional(),
-    headers: z.record(z.union([z.string().max(8192), z.array(z.string().max(8192)).max(100)])).optional(),
+    headers: z.record(z.string(), z.union([z.string().max(8192), z.array(z.string().max(8192)).max(100)])).optional(),
     cookie: z.string().max(8192).optional(),
     threatScore: z.number().int().min(0).max(100).optional(),
     botScore: z.number().int().min(0).max(99).optional(),

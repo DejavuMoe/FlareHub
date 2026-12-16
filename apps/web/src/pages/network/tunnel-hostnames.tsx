@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
@@ -182,7 +183,7 @@ function originIssues(draft: OriginDraft): Partial<Record<keyof OriginDraft, str
 }
 
 /** Short labels for the table's "Origin settings" column. */
-function originSummary(origin: OriginRequest | undefined, t: (key: string, options?: Record<string, unknown>) => string): string[] {
+function originSummary(origin: OriginRequest | undefined, t: TFunction): string[] {
   if (!origin) return [];
   const parts: string[] = [];
   if (origin.noTLSVerify) parts.push(t('net_osNoTlsVerify'));

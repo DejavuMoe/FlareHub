@@ -29,7 +29,7 @@ const feishuApp = z.object({
 }).strict();
 
 export const channelConfigSchemas = {
-  webhook: webhook.extend({ secret: secret.optional(), payload: z.record(z.unknown()).optional() }),
+  webhook: webhook.extend({ secret: secret.optional(), payload: z.record(z.string(), z.unknown()).optional() }),
   slack: webhook,
   discord: webhook,
   telegram,

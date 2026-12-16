@@ -18,7 +18,7 @@ const pagination = z.object({
 });
 const channelFields = z.object({
   name: z.string().trim().min(1).max(100), enabled: z.boolean(), events: z.array(z.enum([approvalEvent, driftEvent])).max(2),
-  config: z.record(z.unknown()),
+  config: z.record(z.string(), z.unknown()),
 });
 const createChannel = channelFields.extend({
   type: z.enum(channelTypes), enabled: channelFields.shape.enabled.default(true), events: channelFields.shape.events.default([approvalEvent]),

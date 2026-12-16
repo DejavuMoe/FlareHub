@@ -107,7 +107,7 @@ const KvPutSchema = z
     /** Absolute expiry (UNIX seconds); must be at least 60 seconds in the future. */
     expiration: z.number().int().positive().optional(),
     metadata: z
-      .record(z.unknown())
+      .record(z.string(), z.unknown())
       .refine((m) => JSON.stringify(m).length <= 1024, 'Metadata must serialize to at most 1024 bytes')
       .optional(),
   })

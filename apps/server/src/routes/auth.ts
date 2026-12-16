@@ -8,7 +8,7 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
   type AuthenticationResponseJSON,
-  type AuthenticatorTransportFuture,
+  type AuthenticatorTransport,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { BootstrapOwnerSchema, BUILTIN_ROLE_IDS, LoginSchema } from '@flarehub/shared';
@@ -109,11 +109,11 @@ const PasskeyLoginVerifySchema = z.object({
   response: z.custom<AuthenticationResponseJSON>((v) => typeof v === 'object' && v !== null),
 });
 
-function parseTransports(json: string | null): AuthenticatorTransportFuture[] | undefined {
+function parseTransports(json: string | null): AuthenticatorTransport[] | undefined {
   if (!json) return undefined;
   try {
     const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? (parsed as AuthenticatorTransportFuture[]) : undefined;
+    return Array.isArray(parsed) ? (parsed as AuthenticatorTransport[]) : undefined;
   } catch {
     return undefined;
   }
@@ -443,7 +443,7 @@ export const authRoutes = new Hono<AppEnv>()
       // no / non-JSON body
     }
 
-    let allowCredentials: { id: string; transports?: AuthenticatorTransportFuture[] }[] | undefined;
+    let allowCredentials: { id: string; transports?: AuthenticatorTransport[] }[] | undefined;
     if (email) {
       const user = db.select().from(users).where(eq(users.email, email)).get();
       if (user) {
