@@ -68,6 +68,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         : path.endsWith('/settings/http3') ? { id: 'http3', value: 'off', editable: true }
         : path.endsWith('/client_certificates') ? [{ id: 'mtls-1', common_name: 'device-1', status: 'active', certificate: 'CLIENT-PEM', expires_on: '2027-02-01T00:00:00Z' }]
         : path.endsWith('/certificate_authorities/hostname_associations') ? { hostnames: ['api.a.example.test'] }
+        : path.endsWith('/dns_records/scan/review') ? [{ id: 'scan-1', type: 'MX', name: 'a.example.test', content: 'mx1.mail.test', ttl: 3600, priority: 10, meta: { auto_added: true } }]
         : path.endsWith('/dns_settings') ? { flatten_all_cnames: true, multi_provider: false, ns_ttl: 3600, nameservers: { type: 'cloudflare.standard' }, soa: { rname: 'dns.cloudflare.com', ttl: 3600 } }
         : path.endsWith('/dnssec') ? { status: 'active', ds: 'a.example.test. 3600 IN DS 1 13 2 AB', dnssec_use_nsec3: true }
         : path.endsWith('/origin_tls_client_auth') ? [{ id: 'zone-cert', issuer: 'Own CA', status: 'active', private_key: 'PRIVATE-KEY-MATERIAL', certificate: 'PEM' }]
@@ -176,7 +177,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(16);
+      expect((await discovered.json() as any).result.tools).toHaveLength(17);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -211,6 +212,11 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         dnssec: { status: 'active', nsec3: true, multiSigner: false },
       });
       expect((await call(row.token, 'get_dns_settings', { zone_id: 'zone-b' })).isError).toBe(true);
+      expect((await call(row.token, 'list_scanned_dns_records', { zone_id: 'zone-a' })).structuredContent).toEqual({
+        zone: 'a.example.test',
+        records: [{ id: 'scan-1', type: 'MX', name: 'a.example.test', content: 'mx1.mail.test', ttl: 3600, priority: 10 }],
+      });
+      expect((await call(row.token, 'list_scanned_dns_records', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

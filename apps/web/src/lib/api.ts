@@ -395,6 +395,22 @@ export interface DnsImportResult {
   deleted?: number;
 }
 
+/** How a scanned record fits the zone: new, already there, or refused if added (a CNAME clash). */
+export type ScanFit = 'new' | 'exists' | 'conflict';
+export interface ScannedRecord extends DnsRecord {
+  fit: ScanFit;
+  clash?: { id: string; type: string; name: string; content: string };
+}
+export interface DnsScanList {
+  zone: { name: string; plan: string };
+  records: ScannedRecord[];
+}
+export interface DnsScanReview {
+  accepted: DnsRecord[];
+  rejected: string[];
+  snapshotId: string | null;
+}
+
 export type MatchMode = 'exact' | 'contains';
 export interface ReverseSearchResult {
   query: string;
@@ -483,6 +499,10 @@ export const dnsApi = {
     api<DnsImportPreview>(zonePath(zoneId, '/dns/import/preview'), { method: 'POST', body: input }),
   importApply: (zoneId: string, input: DnsImportInput) =>
     api<DnsImportResult>(zonePath(zoneId, '/dns/import/apply'), { method: 'POST', body: input }),
+  scanList: (zoneId: string, signal?: AbortSignal) => api<DnsScanList>(zonePath(zoneId, '/dns/scan'), { signal }),
+  scanStart: (zoneId: string) => api<{ triggered: boolean }>(zonePath(zoneId, '/dns/scan'), { method: 'POST' }),
+  scanReview: (zoneId: string, input: { accept: string[]; reject: string[] }) =>
+    api<DnsScanReview>(zonePath(zoneId, '/dns/scan/review'), { method: 'POST', body: input }),
   reverseSearch: (params: { q: string; mode?: MatchMode; types?: string[]; limit?: number; refresh?: boolean }, signal?: AbortSignal) =>
     api<ReverseSearchResult>('/dns/reverse-search' + qs({
       q: params.q, mode: params.mode, types: params.types?.join(','), limit: params.limit, refresh: params.refresh || undefined,

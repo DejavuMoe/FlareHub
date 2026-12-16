@@ -5,7 +5,7 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Switch } from '@cloudflare/kumo/components/switch';
 import { Table } from '@cloudflare/kumo/components/table';
 import {
-  ArrowsClockwiseIcon, CloudArrowDownIcon, DownloadSimpleIcon, FileTextIcon, GlobeHemisphereWestIcon, ListMagnifyingGlassIcon,
+  ArrowsClockwiseIcon, BinocularsIcon, CloudArrowDownIcon, DownloadSimpleIcon, FileTextIcon, GlobeHemisphereWestIcon, ListMagnifyingGlassIcon,
   MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon, UploadSimpleIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -29,6 +29,7 @@ import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
 import { ImportDialog } from './dns-import';
+import { ScanDialog, usePendingScan } from './dns-scan';
 import { DataTable, VirtualRows, type TableColumn } from '../../components/data-table';
 import { sortRows, useUrlSort } from '../../lib/table-sort';
 
@@ -176,6 +177,7 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
   // What the open row started from; a record typed into the palette arrives as a draft that is already unsaved work.
   const [origin, setOrigin] = useState<Draft>(toDraft());
   const [importing, setImporting] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [batchTtl, setBatchTtl] = useState(1);
   const [notice, setNotice] = useState('');
 
@@ -184,6 +186,9 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
     queryFn: ({ signal }) => dnsApi.list(zoneId, {}, signal),
     refetchInterval: (query) => (query.state.data?.revalidating ? 5_000 : false),
   });
+  // Records a scan found that nobody has added or discarded yet (usually right after the zone was added).
+  const pendingScan = usePendingScan(zoneId, canWrite);
+  const pendingCount = pendingScan.data?.records.length ?? 0;
   const refresh = useMutation({
     mutationFn: () => dnsApi.list(zoneId, { refresh: true }),
     onSuccess: (data) => queryClient.setQueryData(dnsKey(zoneId), data),
@@ -325,6 +330,7 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
   useCommands([
     canWrite && { id: 'dns.add', title: t('addRecord'), icon: PlusIcon, shortcut: 'c', keywords: 'new create dns record 新建', run: () => startEdit() },
     { id: 'dns.import', title: t('import'), icon: UploadSimpleIcon, shortcut: 'i', keywords: 'import bind zone file 导入', run: () => setImporting(true) },
+    { id: 'dns.scan', title: t('dscan_command'), icon: BinocularsIcon, keywords: 'scan discover find records quick scan 扫描 发现', run: () => setScanOpen(true) },
     { id: 'dns.exportBind', title: t('exportBind'), icon: FileTextIcon, keywords: 'export bind download 导出', run: () => exporter.mutate('bind') },
     { id: 'dns.exportJson', title: t('exportJson'), icon: CloudArrowDownIcon, keywords: 'export json download 导出', run: () => exporter.mutate('json') },
     { id: 'dns.refresh', title: t('refreshLive'), icon: ArrowsClockwiseIcon, shortcut: 'r', keywords: 'refresh reload sync 刷新', run: () => refresh.mutate() },
@@ -406,6 +412,11 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
         <Select aria-label={t('recordType')} value={type} onChange={setType} size="sm" className="w-36"
           options={[{ value: '', label: t('allTypes') }, ...types.map((item) => ({ value: item, label: item }))]} />
       </Toolbar>}
+      {pendingCount > 0 && <div className="fh-toolbar bg-kumo-info-tint" role="status">
+        <BinocularsIcon size={16} aria-hidden className="text-kumo-subtle" />
+        <span className="text-sm">{t('dscan_pending', { count: pendingCount })}</span>
+        <Button size="sm" className="ml-auto" onClick={() => setScanOpen(true)}>{t('dscan_review')}</Button>
+      </div>}
       <SuccessNote>{notice}</SuccessNote>
       <UnsavedChangesGuard watch={DNS_PLACE} busy={save.isPending}
         dirty={editing !== null && JSON.stringify(draft) !== JSON.stringify(origin)} />
@@ -465,6 +476,7 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
           action={canWrite && <>
             <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => startEdit()}>{t('addRecord')}</Button>
             <Button icon={UploadSimpleIcon} {...hotkey('i')} onClick={() => setImporting(true)}>{t('import')}</Button>
+            <Button icon={BinocularsIcon} onClick={() => setScanOpen(true)}>{t('dscan_title')}</Button>
           </>} />)}
       {canWrite && filtered.length > 0 && <div className="fh-key-legend">
         <span><kbd>J</kbd><kbd>K</kbd>{t('ux_keyRows')}</span>
@@ -476,7 +488,9 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
       </div>}
     </Panel>
     {importing && <ImportDialog zoneId={zoneId} canWrite={canWrite} onClose={() => setImporting(false)}
+      onScan={() => { setImporting(false); setScanOpen(true); }}
       onApplied={(message) => { setImporting(false); void afterWrite(message); }} />}
+    {scanOpen && <ScanDialog zoneId={zoneId} canWrite={canWrite} onClose={() => setScanOpen(false)} onChanged={() => void afterWrite('')} />}
   </>;
 }
 

@@ -8,22 +8,27 @@ import { ApiError } from '../lib/errors';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
 import {
   DNS_CACHE_STALE_MS,
+  classifyScanned,
   diffImport,
   exportBind,
   getCachedRecords,
   lastDnsSync,
+  listScannedRecords,
   parseBind,
   parseJsonRecords,
   planReplacement,
   reverseSearch,
+  reviewScannedRecords,
   syncZoneDns,
+  triggerDnsScan,
   writableRecord,
   type DnsBatchOps,
   type DnsRecord,
   type ParseResult,
 } from '../services/dns';
 import { dnsIndexCoverage, refreshDnsIndex, syncZoneIndex, waitForSyncs } from '../services/dns-index';
-import { DnsChangeError, executeDnsChange } from '../services/snapshots';
+import { auditedWrite } from '../services/dev-platform';
+import { DnsChangeError, executeDnsChange, executeDnsCreation } from '../services/snapshots';
 import {
   bulkJobsDraining,
   createBulkJob,
@@ -90,6 +95,16 @@ const ImportSchema = z.object({
   content: z.union([z.string().max(5_000_000), z.array(z.unknown()), z.record(z.string(), z.unknown())]),
   removeMissing: z.boolean().default(false),
 });
+
+const ScanId = z.string().trim().min(1).max(32);
+const ScanReviewSchema = z
+  .object({
+    accept: z.array(ScanId).max(500).default([]),
+    reject: z.array(ScanId).max(500).default([]),
+  })
+  .strict()
+  .refine((v) => v.accept.length + v.reject.length > 0, 'Nothing to review')
+  .refine((v) => !v.accept.some((id) => v.reject.includes(id)), 'A record cannot be both accepted and rejected');
 
 const ReverseQuery = z.object({
   q: z.string().trim().min(1).max(255),
@@ -291,6 +306,53 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       deleted: res.result.deletes.length,
       skipped,
     });
+  })
+
+  // --- Record scan ------------------------------------------------------------------------
+  // Cloudflare looks up common names (apex, www, mail, MX, TXT, …) at the zone's current DNS
+  // provider. Found records wait in a review list until they are accepted into the zone or rejected.
+
+  .get('/scan', async (c) => {
+    const ctx = await zoneFromRequest(c);
+    const [scanned, current] = await Promise.all([listScannedRecords(ctx), liveOrCached(ctx)]);
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, records: classifyScanned(scanned, current) });
+  })
+
+  .post('/scan', async (c) => {
+    const ctx = await zoneFromRequest(c, 'dns:write');
+    await auditedWrite(
+      { actor: actorFrom(c), action: 'dns.scan', targetScope: `zone:${ctx.zone.cfZoneId}`, summary: `Scan ${ctx.zone.name} for common DNS records`, secret: ctx.auth.secret },
+      () => triggerDnsScan(ctx)
+    );
+    return c.json({ triggered: true }, 202);
+  })
+
+  .post('/scan/review', jsonBody(ScanReviewSchema), async (c) => {
+    const ctx = await zoneFromRequest(c, 'dns:write');
+    const body = c.req.valid('json');
+    const actor = actorFrom(c);
+    // Accepted records are sent as Cloudflare listed them, never as the client describes them.
+    const scanned = new Map((await listScannedRecords(ctx)).map((r) => [r.id, r]));
+    const missing = [...body.accept, ...body.reject].filter((id) => !scanned.has(id));
+    if (missing.length) {
+      throw new ApiError(409, 'Some scanned records are no longer waiting for review; reload the list', { missing });
+    }
+    const accepts = [...new Set(body.accept)].map((id) => scanned.get(id)!);
+    const rejects = [...new Set(body.reject)];
+    const names = accepts.slice(0, 5).map((r) => `${r.type} ${r.name}`).join(', ');
+    const summary = `Review scanned records: ${accepts.length} accepted${accepts.length ? ` (${names}${accepts.length > 5 ? ', …' : ''})` : ''}, ${rejects.length} rejected`;
+    if (!accepts.length) {
+      const res = await auditedWrite(
+        { actor, action: 'dns.scan.review', targetScope: `zone:${ctx.zone.cfZoneId}`, summary: `${summary} (${ctx.zone.name})`, secret: ctx.auth.secret },
+        () => reviewScannedRecords(ctx, [], rejects)
+      );
+      return c.json({ accepted: [], rejected: res.rejected, snapshotId: null });
+    }
+    const res = await executeDnsCreation(ctx, { actor, action: 'dns.scan.review', summary }, async () => {
+      const out = await reviewScannedRecords(ctx, accepts, rejects);
+      return { ...out, created: out.accepted };
+    });
+    return c.json({ accepted: res.result.accepted, rejected: res.result.rejected, snapshotId: res.snapshotId });
   })
 
   .patch('/:recordId', jsonBody(RecordPatchSchema), async (c) => {
