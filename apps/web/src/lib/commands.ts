@@ -5,6 +5,7 @@
  */
 import type { Icon } from '@phosphor-icons/react';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { onStorageUserChange, readUserItem, writeUserItem } from './user-storage';
 
 export type Command = {
   id: string;
@@ -57,15 +58,20 @@ export function usePageCommands() {
 
 export type RecentZone = { zoneId: string; name: string; at: number };
 
-const RECENT_KEY = 'flarehub.recentZones';
+const RECENT_KEY = 'recentZones';
 const RECENT_LIMIT = 6;
 const recentListeners = new Set<() => void>();
 let recentCache: RecentZone[] | null = null;
+// Another user signed in: their list is a different one.
+onStorageUserChange(() => {
+  recentCache = null;
+  for (const listener of recentListeners) listener();
+});
 
 function readRecent(): RecentZone[] {
   if (recentCache) return recentCache;
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    const parsed: unknown = JSON.parse(readUserItem(RECENT_KEY) ?? '[]');
     recentCache = Array.isArray(parsed)
       ? parsed.filter((item): item is RecentZone => Boolean(item) && typeof item.zoneId === 'string' && typeof item.name === 'string').slice(0, RECENT_LIMIT)
       : [];
@@ -80,7 +86,7 @@ export function trackRecentZone(zoneId: string, name: string) {
   const current = readRecent();
   if (current[0]?.zoneId === zoneId && current[0].name === name) return;
   recentCache = [{ zoneId, name, at: Date.now() }, ...current.filter((item) => item.zoneId !== zoneId)].slice(0, RECENT_LIMIT);
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentCache)); } catch { /* storage unavailable */ }
+  writeUserItem(RECENT_KEY, JSON.stringify(recentCache));
   for (const listener of recentListeners) listener();
 }
 

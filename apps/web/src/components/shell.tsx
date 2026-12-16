@@ -197,7 +197,7 @@ export function Shell({ user }: { user: Principal }) {
       await flushPendingUndo();
       return api('/auth/logout', { method: 'POST' });
     },
-    onSuccess: clearSession,
+    onSuccess: () => clearSession(true),
   });
   const openPalette = useCallback(() => { setHelpOpen(false); setSearchOpen(true); }, []);
   const openHelp = useCallback(() => { setSearchOpen(false); setHelpOpen(true); }, []);

@@ -5,8 +5,9 @@ import {
   browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Navigate } from '@tanstack/react-router';
-import { type FormEvent } from 'react';
+import { Navigate, useRouter, useSearch } from '@tanstack/react-router';
+import { safeReturnPath } from '../lib/user-storage';
+import { useEffect, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandWordmark, PoweredByFooter } from '../components/brand-logo';
 import { ErrorNotice, Loading, TotpInput, formText } from '../components/ui';
@@ -31,9 +32,17 @@ export function LanguageButton() {
   >{i18n.resolvedLanguage === 'zh-CN' ? 'EN' : '简中'}</Button>;
 }
 
+/** Goes back to a page of the app by its full path, in place of the sign-in page in the history. */
+function ReturnTo({ href }: { href: string }) {
+  const router = useRouter();
+  useEffect(() => { router.history.replace(href); }, [router, href]);
+  return null;
+}
+
 export function AuthPage({ setup = false }: { setup?: boolean }) {
   const { t } = useTranslation();
   const status = useAuth();
+  const { next } = useSearch({ strict: false }) as { next?: string };
   const refreshStatus = () => queryClient.invalidateQueries({ queryKey: authQuery.queryKey });
   const passwordLogin = useMutation({
     mutationFn: async (form: FormData) => {
@@ -65,7 +74,10 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
   });
 
   if (status.data?.needsBootstrap && !setup) return <Navigate to="/setup" replace />;
-  if (status.data?.authenticated) return <Navigate to="/" replace search={{}} />;
+  if (status.data?.authenticated) {
+    const back = safeReturnPath(next);
+    return back ? <ReturnTo href={back} /> : <Navigate to="/" replace search={{}} />;
+  }
   if (setup && status.data && !status.data.needsBootstrap) return <Navigate to="/login" replace />;
 
   function submit(event: FormEvent<HTMLFormElement>) {

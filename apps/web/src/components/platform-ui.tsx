@@ -6,13 +6,12 @@ import { BuildingsIcon } from '@phosphor-icons/react';
 import { EmptyState, PageHeader, SkeletonBlock } from './layout';
 import { useTranslation } from 'react-i18next';
 import { ApiError, accountsQuery, zonesQuery, type Account, type Zone } from '../lib/api';
+import { readUserItem, writeUserItem } from '../lib/user-storage';
 import { ErrorNotice, Select } from './ui';
 
-const ACCOUNT_KEY = 'flarehub.account';
+const ACCOUNT_KEY = 'account';
 
-function storedAccount() {
-  try { return localStorage.getItem(ACCOUNT_KEY) ?? undefined; } catch { return undefined; }
-}
+const storedAccount = () => readUserItem(ACCOUNT_KEY) ?? undefined;
 
 /**
  * Resolves the account an account-level page works on: the `account` search param when it is visible to the
@@ -42,7 +41,7 @@ export function AccountSwitcher({ value, onChange, list, disabled }: {
   return <Select aria-label={t('account')} className="w-56 max-w-full" value={value ?? ''} disabled={disabled || !list.length}
     placeholder={t('chooseAccount')}
     onChange={(next) => {
-      try { localStorage.setItem(ACCOUNT_KEY, next); } catch { /* storage unavailable */ }
+      writeUserItem(ACCOUNT_KEY, next);
       onChange(next);
     }}
     options={list.map((account) => ({ value: account.cfAccountId, label: account.name }))} />;

@@ -1,7 +1,7 @@
 import { formatSort, parseSort } from './lib/table-sort';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
-import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router';
+import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { ErrorNotice, Loading } from './components/ui';
 import { AuthPage, useAuth, usePrincipal } from './pages/auth';
@@ -9,6 +9,7 @@ import { hasCapability } from './lib/api';
 import { DEV_TABS, parseResourceSearch, parseWorkbenchTab, type ResourceSearch, type WorkbenchTab } from './lib/navigation';
 import type { Capability } from '@flarehub/shared';
 import { Suspense, lazy, type ReactNode } from 'react';
+import { safeReturnPath, setStorageUser } from './lib/user-storage';
 
 function NotFound() {
   const { t } = useTranslation();
@@ -31,12 +32,20 @@ const Shell = lazy(() => import('./components/shell').then((module) => ({ defaul
 
 function ProtectedShell() {
   const auth = useAuth();
+  const href = useRouterState({ select: (state) => state.location.href });
   if (auth.isPending) return <Loading />;
   if (auth.isError) return <main className="mx-auto max-w-lg p-6">
     <ErrorNotice error={auth.error} retry={() => void auth.refetch()} />
   </main>;
   if (auth.data.needsBootstrap) return <Navigate to="/setup" replace />;
-  if (!auth.data.authenticated || !auth.data.user) return <Navigate to="/login" replace />;
+  // Signed out, or the session ran out mid-work: remember the page so signing in leads back to it.
+  if (!auth.data.authenticated || !auth.data.user) {
+    // This component is still mounted while the router moves to the sign-in page; navigating again from there
+    // would drop the remembered page.
+    if (href.split('?')[0] === '/login') return null;
+    return <Navigate to="/login" search={{ next: auth.data.signedOut ? undefined : safeReturnPath(href) }} replace />;
+  }
+  setStorageUser(auth.data.user.userId);
   return <Suspense fallback={<Loading />}>
     <Shell user={auth.data.user} key={auth.data.user.userId} />
   </Suspense>;
@@ -83,7 +92,10 @@ const security = createRoute({
   component: lazyRouteComponent(() => import('./pages/security'), 'SecurityPage'),
 });
 const setup = createRoute({ getParentRoute: () => root, path: '/setup', component: () => <AuthPage setup /> });
-const login = createRoute({ getParentRoute: () => root, path: '/login', component: AuthPage });
+const login = createRoute({
+  getParentRoute: () => root, path: '/login', component: AuthPage,
+  validateSearch: (search: Record<string, unknown>): { next?: string } => ({ next: typeof search.next === 'string' && search.next ? search.next : undefined }),
+});
 
 const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
