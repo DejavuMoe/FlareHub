@@ -134,7 +134,7 @@ export function PlanBadge({ id, name }: { id: string; name?: string }) {
 
 const jobVariants: Record<string, BadgeVariant> = {
   queued: 'secondary', running: 'info', pending: 'secondary', completed: 'success', ok: 'success',
-  unchanged: 'secondary', completed_with_errors: 'warning', skipped: 'warning', failed: 'error',
+  unchanged: 'secondary', completed_with_errors: 'warning', interrupted: 'warning', skipped: 'warning', failed: 'error',
   approved: 'info', executed: 'success', rejected: 'error', expired: 'secondary',
   change: 'info', skip: 'warning', error: 'error',
 };

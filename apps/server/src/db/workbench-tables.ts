@@ -41,7 +41,7 @@ export const bulkJobs = sqliteTable('bulk_jobs', {
   id: text('id').primaryKey(),
   kind: text('kind').notNull(), // blueprint_apply | dns_bulk_replace
   blueprintId: text('blueprint_id'),
-  status: text('status').notNull(), // queued | running | completed | completed_with_errors | failed
+  status: text('status').notNull(), // queued | running | completed | completed_with_errors | failed | interrupted
   totalItems: integer('total_items').notNull().default(0),
   okItems: integer('ok_items').notNull().default(0),
   failedItems: integer('failed_items').notNull().default(0),
