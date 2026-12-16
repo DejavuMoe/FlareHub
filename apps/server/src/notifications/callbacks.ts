@@ -9,6 +9,7 @@ import { imUserBindings } from '../db/mcp-tables';
 import { decideApproval } from '../mcp/guardrails';
 import { McpError } from '../mcp/tokens';
 import { activeChannels, readChannelConfig, telegramCall, type FeishuConfig, type TelegramConfig } from './dispatcher';
+import { log } from '../lib/log';
 
 const callbackAction = /^(approve|reject):([0-9a-f-]{36})$/;
 const idSchema = z.string().uuid();
@@ -173,7 +174,7 @@ export function startTelegramPolling() {
       pollers.set(channel.id, { configEnc: channel.configEnc, controller });
       void pollTelegram(settings, controller.signal);
     } catch {
-      console.warn('[flarehub] Telegram polling configuration is unavailable', channel.id);
+      log.warn('Telegram polling configuration is unavailable', channel.id);
     }
   }
 }

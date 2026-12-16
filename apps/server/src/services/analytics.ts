@@ -3,6 +3,7 @@ import { cfGraphql } from '../cloudflare/client';
 import { RateLimitExceededError } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { findZone, zoneContextFor, type ZoneContext } from './zone-context';
+import { log } from '../lib/log';
 
 /**
  * M3 basic analytics over the Cloudflare GraphQL Analytics API (Free-plan datasets
@@ -400,7 +401,7 @@ export function startAnalyticsArchiver(intervalMs = HOUR): () => void {
         await runArchivePull(await zoneContextFor(zone, 'background'));
       } catch (err) {
         if (!(err instanceof RateLimitExceededError)) {
-          console.error(`[flarehub] analytics archive pull failed for ${zone.name}:`, sanitizeUpstreamMessage(err));
+          log.error(`analytics archive pull failed for ${zone.name}:`, sanitizeUpstreamMessage(err));
         }
       }
     }

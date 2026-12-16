@@ -50,7 +50,9 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
   } else if (error instanceof Error && error.message === 'passkeyFailed') {
     message = 'passkeyFailed';
   }
-  const detail = error instanceof ApiError ? error.detail : undefined;
+  // An unexpected server failure has nothing to show but the id that finds it in the server log.
+  const requestId = error instanceof ApiError && typeof error.details.requestId === 'string' ? error.details.requestId : undefined;
+  const detail = error instanceof ApiError ? error.detail ?? (requestId && t('requestIdNote', { id: requestId })) : undefined;
   return (
     <Banner
       role="alert"

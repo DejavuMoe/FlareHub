@@ -3,6 +3,7 @@ import { RateLimitExceededError, type RequestPriority } from '../cloudflare/rate
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { dnsSyncTimes, syncZoneDns } from './dns';
 import { findZone, zoneContextFor, type ZoneRow } from './zone-context';
+import { log } from '../lib/log';
 
 /**
  * Keeps the local DNS cache covering every zone, not only the zones whose DNS tab was opened.
@@ -60,7 +61,7 @@ export function syncZoneIndex(zone: ZoneRow, priority: RequestPriority): Promise
     } catch (err) {
       const error = sanitizeUpstreamMessage(err, [secret]);
       failures.set(zone.cfZoneId, { at: Date.now(), error });
-      if (!(err instanceof RateLimitExceededError)) console.warn(`[flarehub] DNS sync failed for ${zone.name}: ${error}`);
+      if (!(err instanceof RateLimitExceededError)) log.warn(`DNS sync failed for ${zone.name}: ${error}`);
       return false;
     } finally {
       release();
@@ -175,7 +176,7 @@ export function startDnsIndexer(): () => void {
     try {
       refreshDnsIndex(indexableZones(), { maxAgeMs: INDEXER_MAX_AGE_MS, priority: 'background' });
     } catch (err) {
-      console.error('[flarehub] DNS indexer failed:', err);
+      log.error('DNS indexer failed:', err);
     }
   };
   const first = setTimeout(tick, 5_000);

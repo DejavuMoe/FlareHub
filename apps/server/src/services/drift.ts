@@ -14,6 +14,7 @@ import { deliver } from '../notifications/outbox';
 import { applyTarget, dryRunBlueprintOnZone, resolveTarget, validateBlueprintItems } from './power-tweaks';
 import { findZone, zoneContextFor, type ZoneContext } from './zone-context';
 import { capabilityForResource, jsonEqual, refId } from './zone-resources';
+import { log } from '../lib/log';
 
 type Monitor = typeof driftMonitors.$inferSelect;
 type Run = typeof driftRuns.$inferSelect;
@@ -123,7 +124,7 @@ async function saveRun(monitor: Monitor, priority: RequestPriority, ctx?: ZoneCo
 
   if (zone && diff.length && monitor.alertOnDrift) {
     const notified = await dispatchDriftAlert(zone, diff, run.id).catch(() => {
-      console.warn('[flarehub] drift alert could not be dispatched', run.id);
+      log.warn('drift alert could not be dispatched', run.id);
       return false;
     });
     if (notified) {
@@ -196,7 +197,7 @@ export function startDriftScheduler(): () => void {
         if ((current.lastCheckedAt ?? 0) + current.intervalMinutes * 60_000 <= Date.now()) await runDriftCheck(current.id);
       }
     } catch (error) {
-      console.error('[flarehub] scheduled drift check failed:', sanitizeUpstreamMessage(error));
+      log.error('scheduled drift check failed:', sanitizeUpstreamMessage(error));
     } finally {
       running = false;
     }

@@ -82,6 +82,43 @@ describe('health', () => {
   });
 });
 
+describe('request ids', () => {
+  test('every response names its request, and a well-formed inbound id is kept', async () => {
+    const own = (await app.request(`${URL_BASE}/api/health`)).headers.get('x-request-id');
+    expect(own).toMatch(/^[0-9a-f-]{36}$/);
+    const kept = await app.request(`${URL_BASE}/api/health`, { headers: { 'X-Request-Id': 'proxy-1234abcd' } });
+    expect(kept.headers.get('x-request-id')).toBe('proxy-1234abcd');
+    const replaced = await app.request(`${URL_BASE}/api/health`, { headers: { 'X-Request-Id': 'bad id' } });
+    expect(replaced.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    // Error answers and the SPA shell carry it too.
+    expect((await app.request(`${URL_BASE}/api/nope`)).headers.get('x-request-id')).toBeTruthy();
+    expect((await app.request(`${URL_BASE}/zones/abc`)).headers.get('x-request-id')).toBeTruthy();
+  });
+
+  test('an unexpected failure answers with the id that its log line carries', async () => {
+    const { handleAppError, requestTracing } = await import('../app');
+    const { Hono } = await import('hono');
+    const failing = new Hono().use(requestTracing).get('/boom', () => { throw new Error('kaboom'); });
+    failing.onError(handleAppError);
+    const seen: unknown[][] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => { seen.push(args); };
+    try {
+      const res = await failing.request('/boom', { headers: { 'X-Request-Id': 'trace-me-12345' } });
+      expect(res.status).toBe(500);
+      expect(res.headers.get('x-request-id')).toBe('trace-me-12345');
+      // The client learns the id, never the cause.
+      expect(await res.json()).toEqual({ error: 'Internal server error', requestId: 'trace-me-12345' });
+    } finally {
+      console.error = original;
+    }
+    expect(seen).toHaveLength(1);
+    expect(seen[0]![0]).toBe('[flarehub] Unhandled error:');
+    expect((seen[0]![1] as Error).message).toBe('kaboom');
+    expect(seen[0]!.at(-1)).toBe('(request trace-me-12345)');
+  });
+});
+
 describe('cross-origin writes', () => {
   test('a write from another site is refused before it reaches the handler', async () => {
     for (const origin of ['https://evil.example', 'https://hub.example.com.evil.example', 'https://hub.example.com:8443', 'null']) {

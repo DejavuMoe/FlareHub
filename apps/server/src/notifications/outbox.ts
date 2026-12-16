@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { approvalRequests, notificationChannels } from '../db/mcp-tables';
 import { sendNotification, type Channel, type Notification } from './dispatcher';
+import { log } from '../lib/log';
 
 const MINUTE = 60_000;
 /** Wait before each retry. After the last one the notification is given up on. */
@@ -41,7 +42,7 @@ export async function deliver(channel: Channel, notification: Notification): Pro
        VALUES (?, ?, ?, 1, ?, ?, ?)`,
       [crypto.randomUUID(), channel.id, JSON.stringify(notification), now + RETRY_DELAYS_MS[0]!, reason(err), now]
     );
-    console.warn('[flarehub] notification queued for retry', channel.id, notification.event);
+    log.warn('notification queued for retry', channel.id, notification.event);
     return 'queued';
   }
 }
@@ -79,7 +80,7 @@ export async function flushOutbox(now = Date.now()): Promise<{ sent: number; ret
       if (delay === undefined) {
         remove();
         report.dropped += 1;
-        console.warn('[flarehub] notification given up after', row.attempts + 1, 'attempts', row.channel_id, notification.event);
+        log.warn('notification given up after', row.attempts + 1, 'attempts', row.channel_id, notification.event);
       } else {
         sqlite.run('UPDATE notification_outbox SET attempts = attempts + 1, next_attempt_at = ?, last_error = ? WHERE id = ?', [now + delay, reason(err), row.id]);
         report.retrying += 1;
@@ -96,7 +97,7 @@ export function startOutbox(): () => void {
     if (running) return;
     running = true;
     flushOutbox()
-      .catch((err) => console.error('[flarehub] notification outbox failed:', err))
+      .catch((err) => log.error('notification outbox failed:', err))
       .finally(() => { running = false; });
   }, FLUSH_INTERVAL_MS);
   timer.unref?.();
