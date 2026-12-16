@@ -143,7 +143,7 @@
 - ✅ User-Agent 封禁与区域锁定（Zone Lockdown）：放在安全 → 工具，与 IP 访问规则用二级切换并列，链接可直达。两者都显示当前套餐的规则配额（UA 封禁 Free 10 / Pro 50 / Business 250 / Enterprise 1000；区域锁定 Free 不可用 / Pro 3 / Business 10 / Enterprise 200），达到上限时添加按钮禁用并说明原因；Free 站点的区域锁定显示改用自定义规则的指引。UA 规则提示必须完全匹配、`*` 不是通配符，可一键填入当前浏览器的 UA；区域锁定的 URL 校验必须属于本站点（以 `/` 开头的行自动补上站点域名），地址只接受 Cloudflare 支持的网段，保存前提醒 1106。启用开关、修改与添加都即时生效并可撤销，删除可撤销（MCP：`list_user_agent_rules`、`list_zone_lockdowns`）。超出配额时 Cloudflare 返回的错误码尚待用真实账户确认。
 - 泄露凭据检测的自定义检测项。
 - Page Shield（客户端安全）与 API Shield 的只读概览。
-- `security.txt`、Zone Hold。
+- ✅ `security.txt` 与区域保留（Zone Hold）：放在安全 → 工具。security.txt 可创建、编辑、停止提供与删除：联系方式里的邮箱、电话、网址自动补全为 `mailto:` / `tel:` / `https:`，每个字段按 RFC 9116 校验可用的 URI 类型，编辑时实时预览文件内容；已过期、30 天内过期和超过一年的文件分别提示，可一键延长到一年后；正在提供的文件不能保存为已过期。区域保留（Enterprise）显示启用、临时解除（到期时间与剩余时长）或未启用，可开关子域名与自定义主机名的保护、临时解除 1 小时到 30 天、立即恢复或停用；在临时解除期间修改子域名设置不会提前结束解除。每项更改即时生效并可撤销，写入均有审计（MCP：`get_zone_hold`、`get_security_txt`）。没有 security.txt 时 Cloudflare 返回 404 还是空文件、临时解除期间 `hold` 的取值，尚待用真实账户确认。
 
 #### 5D 规则
 - Lists 完整管理（IP、主机名、ASN、重定向列表及其条目），并在表达式编辑器里可引用。
