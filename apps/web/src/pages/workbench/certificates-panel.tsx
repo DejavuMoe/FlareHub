@@ -24,7 +24,7 @@ const certificatesKey = (zoneId: string) => ['zone', zoneId, 'certificates'] as 
 const AUTHORITIES: CertificateAuthority[] = ['google', 'lets_encrypt', 'ssl_com'];
 const METHODS: CertificateValidationMethod[] = ['txt', 'http', 'email'];
 const VALIDITIES = [14, 30, 90, 365] as const;
-const HOSTNAME = /^(\*\.)?(?=.{1,253}$)(?!-)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/;
+export const HOSTNAME = /^(\*\.)?(?=.{1,253}$)(?!-)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/;
 const DAY = 86_400_000;
 /** Renewal normally happens a month ahead, so a certificate this close to its end is one that failed to renew. */
 const EXPIRY_WARNING_DAYS = 14;
@@ -39,21 +39,21 @@ function statusOf(status: string): { key: string; variant: BadgeVariant } {
   return { key: 'crt_status_deploying', variant: 'warning' };
 }
 
-function Expiry({ pack }: { pack: CertificatePack }) {
+export function Expiry({ pack, warnDays = EXPIRY_WARNING_DAYS }: { pack: { expiresOn: string | null }; warnDays?: number }) {
   const { t, i18n } = useTranslation();
   if (!pack.expiresOn) return <span className="text-kumo-subtle">{t('crt_notIssued')}</span>;
   const date = new Date(pack.expiresOn);
   const days = Math.floor((date.getTime() - Date.now()) / DAY);
-  const tone = days < 0 ? 'text-kumo-danger' : days <= EXPIRY_WARNING_DAYS ? 'text-kumo-warning' : 'text-kumo-subtle';
+  const tone = days < 0 ? 'text-kumo-danger' : days <= warnDays ? 'text-kumo-warning' : 'text-kumo-subtle';
   return <div className="grid leading-tight">
     <time dateTime={date.toISOString()} className="whitespace-nowrap">{date.toLocaleDateString(i18n.resolvedLanguage, { dateStyle: 'medium' })}</time>
-    <span className={'text-xs ' + tone + (days <= EXPIRY_WARNING_DAYS ? ' font-medium' : '')}>
+    <span className={'text-xs ' + tone + (days <= warnDays ? ' font-medium' : '')}>
       {days < 0 ? t('crt_expired') : t('crt_inDays', { count: days })}
     </span>
   </div>;
 }
 
-function Hosts({ hosts }: { hosts: string[] }) {
+export function Hosts({ hosts }: { hosts: string[] }) {
   const { t } = useTranslation();
   const shown = hosts.slice(0, 2);
   return <div className="flex min-w-0 items-center gap-2" title={hosts.join('\n')}>

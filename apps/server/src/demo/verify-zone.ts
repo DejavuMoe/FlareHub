@@ -43,6 +43,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const settings = await read('settings');
     await read('ssl');
     const certificates = await read('certificates');
+    const origin = await read('origin-certificates');
+    ctx.check(Array.isArray(origin?.certificates), `${zone.name}: origin certificates`, JSON.stringify(origin).slice(0, 160));
     ctx.check(Array.isArray(certificates?.packs), `${zone.name}: edge certificates`, JSON.stringify(certificates).slice(0, 160));
     await read('cache/settings');
     await read('dnssec');
@@ -105,6 +107,26 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check((await ctx.get(`/api/zones/${free.cfZoneId}/ssl`)).totalTls === null, 'Total TLS reads as unavailable without the add-on');
     ctx.check((await ctx.get(`/api/zones/${free.cfZoneId}/certificates`)).quota?.allocated === 0, 'a zone without the add-on has no allowance');
     ctx.check(refused.status === 502 && /Advanced Certificate Manager/.test(refused.body?.error ?? ''), 'a zone without the add-on is refused', JSON.stringify(refused.body).slice(0, 200));
+  });
+
+  // ---- Origin CA: issue, list, revoke ---------------------------------------------------------------------------
+  await ctx.section('zone:origin-ca', async () => {
+    const zone = ctx.zone('northwind-cdn.example');
+    const base = `/api/zones/${zone.cfZoneId}/origin-certificates`;
+    const before: any[] = (await ctx.get(base)).certificates;
+    await ctx.send('POST', base, { hostnames: ['not-this-zone.example'] }, { expect: 400 });
+    const issued = await ctx.send('POST', base, { hostnames: [zone.name, `*.${zone.name}`], keyType: 'ecc', validityDays: 90 }, { expect: 201 });
+    ctx.check(/BEGIN CERTIFICATE/.test(issued?.pem ?? '') && /BEGIN PRIVATE KEY/.test(issued?.privateKey ?? ''), 'issuing returns the certificate and its key');
+    const listed: any[] = (await ctx.get(base)).certificates;
+    ctx.check(listed.length === before.length + 1 && listed.every((cert) => !('privateKey' in cert) && !('pem' in cert)), 'the list never carries key material');
+    if (issued?.certificate?.id) {
+      await ctx.send('DELETE', `${base}/${issued.certificate.id}`, undefined, { expect: 409 });
+      await ctx.send('DELETE', `${base}/${issued.certificate.id}?confirm=true`);
+      // A certificate of another zone cannot be revoked from here.
+      const other = (await ctx.get(`/api/zones/${ctx.zone('northwind.example').cfZoneId}/origin-certificates`)).certificates[0];
+      if (other) await ctx.send('DELETE', `${base}/${other.id}?confirm=true`, undefined, { expect: 404 });
+    }
+    ctx.check((await ctx.get(base)).certificates.length === before.length, 'the issued certificate is gone after revoking');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------

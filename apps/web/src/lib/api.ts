@@ -612,6 +612,36 @@ export const certificatesApi = {
     api<{ ok: true }>(zonePath(zoneId, `/certificates/packs/${encodeURIComponent(packId)}`) + '?confirm=true', { method: 'DELETE' }),
 };
 
+// Origin CA certificates — /api/zones/:zoneId/origin-certificates
+export interface OriginCertificate {
+  id: string;
+  hostnames: string[];
+  expiresOn: string | null;
+  /** `rsa`, `ecc`, or Cloudflare's own name for anything else (keyless). */
+  keyType: string | null;
+  validityDays: number | null;
+}
+export interface OriginCertificateInput {
+  hostnames: string[];
+  keyType: 'rsa' | 'ecc';
+  validityDays: number;
+}
+/** What issuing returns, once: the certificate and the private key made for it. Neither is stored by FlareHub. */
+export interface IssuedOriginCertificate {
+  certificate: OriginCertificate;
+  pem: string;
+  privateKey: string;
+}
+
+export const originCaApi = {
+  list: (zoneId: string, signal?: AbortSignal) =>
+    api<{ zone: { name: string }; certificates: OriginCertificate[] }>(zonePath(zoneId, '/origin-certificates'), { signal }),
+  create: (zoneId: string, input: OriginCertificateInput) =>
+    api<IssuedOriginCertificate>(zonePath(zoneId, '/origin-certificates'), { method: 'POST', body: input }),
+  revoke: (zoneId: string, certificateId: string) =>
+    api<{ ok: true }>(zonePath(zoneId, `/origin-certificates/${encodeURIComponent(certificateId)}`) + '?confirm=true', { method: 'DELETE' }),
+};
+
 export interface ZoneSettingState {
   id: string;
   value: unknown;
