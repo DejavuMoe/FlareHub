@@ -14,7 +14,7 @@ import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '..
 import { Confirm, DateValue, ErrorNotice, FormActions, Modal, Select, formText } from '../components/ui';
 import { CopyButton, Panel, Segmented } from '../components/workbench-ui';
 import {
-  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
+  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, CREDENTIAL_EVENT, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, hasCapability, inboxQuery, notificationsApi, queryClient,
   type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type NotificationEvent, type User,
 } from '../lib/api';
 import { optimistic } from '../lib/optimistic';
@@ -26,6 +26,7 @@ const channelsKey = ['notifications', 'channels'] as const;
 const EVENT_LABELS: Record<NotificationEvent, string> = {
   [APPROVAL_EVENT]: 'eventApprovalPending',
   [DRIFT_EVENT]: 'eventDriftDetected',
+  [CREDENTIAL_EVENT]: 'eventCredentialAttention',
 };
 const bindingsKey = ['notifications', 'im-bindings'] as const;
 type InboxData = { notifications: InAppNotification[] };
@@ -223,7 +224,7 @@ function Channels() {
             <Table.Cell><div className="truncate font-medium" title={channel.name}>{channel.name}</div><div className="text-xs text-kumo-subtle"><DateValue value={channel.createdAt} /></div></Table.Cell>
             <Table.Cell><Badge variant="outline">{t('ch_' + channel.type)}</Badge></Table.Cell>
             <Table.Cell>{channel.events.length ? <div className="flex flex-wrap gap-1">
-              {channel.events.map((name) => <Badge key={name} variant={name === DRIFT_EVENT ? 'warning' : 'info'}>
+              {channel.events.map((name) => <Badge key={name} variant={name === APPROVAL_EVENT ? 'info' : 'warning'}>
                 {t(EVENT_LABELS[name as NotificationEvent] ?? name, { defaultValue: name })}
               </Badge>)}
             </div> : '—'}</Table.Cell>

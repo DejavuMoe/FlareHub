@@ -1109,7 +1109,8 @@ export function findZoneByCfId(zones: Zone[] | undefined, cfZoneId: string) {
 // =======================================================================================
 
 export const DRIFT_EVENT = 'drift.detected';
-export const NOTIFICATION_EVENTS = [APPROVAL_EVENT, DRIFT_EVENT] as const;
+export const CREDENTIAL_EVENT = 'credential.attention';
+export const NOTIFICATION_EVENTS = [APPROVAL_EVENT, DRIFT_EVENT, CREDENTIAL_EVENT] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
 // ---------------------------------------------------------------------------------------
