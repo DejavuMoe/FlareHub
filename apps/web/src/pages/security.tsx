@@ -6,12 +6,15 @@ import { FingerprintIcon, LockKeyIcon, PlusIcon, ShieldCheckIcon, TrashIcon } fr
 import {
   browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
+import { ChangePasswordSchema, keyed } from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
 import { DateValue, ErrorNotice, FormActions, Modal, TotpInput, formText } from '../components/ui';
-import { ApiError, api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
+import { api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
+import { useFormCheck } from '../lib/form-check';
 import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
@@ -19,27 +22,33 @@ import { DataTable, tableColumns } from '../components/data-table';
 
 const passkeysKey = ['auth', 'passkeys'];
 
+/** The server's checks, plus typing the new password twice. */
+const PasswordFormSchema = ChangePasswordSchema.safeExtend({ confirmPassword: z.string() })
+  .refine((form) => form.confirmPassword === form.newPassword, { path: ['confirmPassword'], message: 'Passwords differ', ...keyed('mismatch') });
+
 function PasswordDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const change = useMutation({
-    mutationFn: (form: FormData) => {
-      const currentPassword = formText(form, 'currentPassword');
-      const newPassword = formText(form, 'newPassword');
-      if (newPassword !== formText(form, 'confirmPassword')) throw new ApiError(400, 'password_mismatch', t('sec_mismatch'));
-      return api('/auth/password', { method: 'POST', body: { currentPassword, newPassword } });
-    },
+    mutationFn: (body: { currentPassword: string; newPassword: string }) => api('/auth/password', { method: 'POST', body }),
     onSuccess: () => {
       notify.success(t('sec_passwordChanged'), t('sec_otherSessions'));
       onClose();
     },
   });
+  const check = useFormCheck(PasswordFormSchema, { currentPassword, newPassword, confirmPassword }, change.error);
   return <Modal title={t('sec_changePassword')} onClose={onClose} busy={change.isPending}>
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); change.mutate(new FormData(event.currentTarget)); }}>
-      <Input label={t('sec_currentPassword')} name="currentPassword" type="password" autoComplete="current-password" required />
-      <Input label={t('sec_newPassword')} name="newPassword" type="password" autoComplete="new-password" required minLength={10}
-        description={t('passwordHint')} />
-      <Input label={t('sec_confirmPassword')} name="confirmPassword" type="password" autoComplete="new-password" required minLength={10} />
-      <ErrorNotice error={change.error} />
+    <form className="grid gap-4" noValidate onSubmit={check.submit((form) =>
+      change.mutate({ currentPassword: form.currentPassword, newPassword: form.newPassword }))}>
+      <Input label={t('sec_currentPassword')} type="password" autoComplete="current-password" required value={currentPassword}
+        onChange={(event) => setCurrentPassword(event.target.value)} {...check.field('currentPassword')} />
+      <Input label={t('sec_newPassword')} type="password" autoComplete="new-password" required description={t('passwordHint')}
+        value={newPassword} onChange={(event) => setNewPassword(event.target.value)} {...check.field('newPassword')} />
+      <Input label={t('sec_confirmPassword')} type="password" autoComplete="new-password" required value={confirmPassword}
+        onChange={(event) => setConfirmPassword(event.target.value)} {...check.field('confirmPassword')} />
+      <ErrorNotice error={change.error} fields={check.shownAt} />
       <FormActions submit={t('sec_changePassword')} onClose={onClose} busy={change.isPending} />
     </form>
   </Modal>;

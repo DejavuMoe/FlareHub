@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { fieldIssues } from '@flarehub/shared';
 import { requireAuth } from '../auth/session';
 import { cfFetch, cfFetchAll } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
@@ -132,11 +133,11 @@ async function parseLockdown(request: Request, zoneName: string) {
   try {
     body = await request.json();
   } catch {
-    throw new ApiError(400, 'Invalid request', { issues: [{ path: '', message: 'Body is not JSON' }] });
+    throw new ApiError(400, 'Invalid request', { issues: [{ path: '', code: 'custom', message: 'Body is not JSON', params: { key: 'json' } }] });
   }
   const parsed = lockdownInputSchema(zoneName).safeParse(body);
   if (!parsed.success) {
-    throw new ApiError(400, 'Invalid request', { issues: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })) });
+    throw new ApiError(400, 'Invalid request', { issues: fieldIssues(parsed.error.issues) });
   }
   return parsed.data;
 }

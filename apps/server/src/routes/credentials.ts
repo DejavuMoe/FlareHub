@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { count, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { CreateCredentialSchema } from '@flarehub/shared';
+import { CreateCredentialSchema, UpdateCredentialSchema } from '@flarehub/shared';
 import { db, sqlite } from '../db';
 import { cfAccounts, cfCredentials, cfZones } from '../db/schema';
 import { recordAudit } from '../audit/logger';
@@ -106,13 +106,6 @@ const CreateQuerySchema = z.object({
   skipVerify: z.enum(['true', 'false']).optional(),
 });
 const EgressQuerySchema = z.object({ force: z.enum(['true', 'false']).optional() });
-const UpdateCredentialSchema = z
-  .object({
-    name: z.string().trim().min(1).max(100).optional(),
-    /** Replacement secret (token rotation). Verified with Cloudflare before it is stored. */
-    secret: z.string().trim().min(8).max(500).optional(),
-  })
-  .refine((body) => body.name !== undefined || body.secret !== undefined, 'Nothing to update');
 
 export const credentialRoutes = new Hono<AppEnv>()
   .use(requireAuth, requireCapability('credential:manage'))

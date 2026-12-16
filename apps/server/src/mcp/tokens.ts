@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { CapabilitySchema, ScopeTypeSchema, type Capability } from '@flarehub/shared';
+import { CreateMcpTokenSchema, formatted, MCP_TOKEN_CAPABILITIES, type Capability } from '@flarehub/shared';
 import { z } from 'zod';
 import { hasCapability, loadPrincipal, type AuthPrincipal, type ResolvedBinding } from '../auth/rbac';
 import { db } from '../db';
@@ -15,27 +15,10 @@ export class McpError extends Error {
 
 export type RiskLevel = (typeof riskLevels)[number];
 export type ScopeTarget = { cfAccountId: string; cfZoneId?: string };
-export const resourceId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const tokenCapabilities = [
-  'asset:read', 'openapi:read', 'dns:write', 'cache:purge', 'ssl:write',
-  'rulesets:write', 'tweaks:write', 'openapi:execute_write',
-] as const satisfies readonly Capability[];
+export const resourceId = formatted('resourceId');
+const tokenCapabilities = MCP_TOKEN_CAPABILITIES;
 const readCapabilities: readonly Capability[] = ['asset:read', 'openapi:read'];
-const scopeSchema = z.discriminatedUnion('scopeType', [
-  z.object({ scopeType: ScopeTypeSchema.extract(['global']), scopeId: z.null().optional() }),
-  z.object({ scopeType: ScopeTypeSchema.extract(['account']), scopeId: resourceId }),
-  z.object({ scopeType: ScopeTypeSchema.extract(['zone']), scopeId: resourceId }),
-]);
-
-export const createMcpTokenSchema = z.object({
-  name: z.string().trim().min(1).max(100),
-  maxRiskLevel: z.enum(riskLevels).default('L0'),
-  scopes: z.array(scopeSchema).min(1).max(100).optional(),
-  capabilities: z.array(CapabilitySchema).min(1).max(tokenCapabilities.length).optional(),
-  allowRawOpenapi: z.boolean().default(false),
-  autoApproveL1: z.boolean().default(false),
-  expiresAt: z.string().datetime().nullable().optional(),
-}).strict();
+export const createMcpTokenSchema = CreateMcpTokenSchema;
 
 type Scope = Pick<ResolvedBinding, 'scopeType' | 'scopeId'>;
 type TokenGrant = Scope & { capabilities: Capability[] };
