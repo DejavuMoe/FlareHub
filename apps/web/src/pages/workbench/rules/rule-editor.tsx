@@ -107,7 +107,7 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
           </Section>
 
           <Section title={t('rul_secWhen')} description={t('rul_secWhenHint')}>
-            <ExpressionField value={draft.expression} regexAllowed={regexAllowed} error={error('expression')}
+            <ExpressionField zoneId={zoneId} value={draft.expression} regexAllowed={regexAllowed} error={error('expression')}
               action={draft.action} parameters={rule.action_parameters}
               onChange={(expression) => setDraft((current) => ({ ...current, expression }))} />
           </Section>

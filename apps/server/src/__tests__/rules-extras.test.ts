@@ -135,6 +135,13 @@ describe('Wirefilter previews', () => {
     expect(() => explainExpression('ssl and (http.host eq "test"')).toThrow('Expected )');
   });
 
+  test('reads custom and managed list references', () => {
+    const summary = explainExpression('ip.src in $office_networks and not ip.src in $cf.open_proxies and ip.src.asnum in $partner_asns');
+    expect(summary.zh).toBe('来源 IP 在列表 office_networks 中 且 不满足：来源 IP 在 Cloudflare 托管列表“开放代理”中 且 来源 AS 号 在列表 partner_asns 中');
+    expect(summary.en).toBe("Source IP is in list office_networks and not Source IP is in Cloudflare's list of open proxies and Source AS number is in list partner_asns");
+    expect(() => explainExpression('ip.src in $cf..vpn')).toThrow();
+  });
+
   test('uses boolean precedence, sets, prefix, substring, regex and rule order', () => {
     const result = evaluateRulesetDryRun([
       { id: 'disabled', enabled: false, expression: 'true', action: 'block' },

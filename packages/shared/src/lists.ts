@@ -11,6 +11,22 @@ import type { PlanTier } from './zone-settings';
 export const LIST_KINDS = ['ip', 'hostname', 'asn', 'redirect'] as const;
 export type ListKind = (typeof LIST_KINDS)[number];
 
+/** The field each list kind is matched against in a rule expression (`ip.src in $office`); redirect lists only feed Bulk Redirects. */
+export const LIST_EXPRESSION_FIELD = { ip: 'ip.src', hostname: 'http.host', asn: 'ip.src.asnum' } as const;
+export type ExpressionListKind = keyof typeof LIST_EXPRESSION_FIELD;
+
+/** The list kind a field can be matched against with `in $name`, if any. */
+export function listKindForField(field: string): ExpressionListKind | undefined {
+  return (Object.keys(LIST_EXPRESSION_FIELD) as ExpressionListKind[]).find((kind) => LIST_EXPRESSION_FIELD[kind] === field);
+}
+
+/**
+ * Cloudflare's managed IP lists, referenced as `$cf.<name>`. All need Enterprise; every one but `cf.open_proxies` also
+ * needs the Advanced application security add-on.
+ */
+export const MANAGED_IP_LISTS = ['cf.open_proxies', 'cf.anonymizer', 'cf.vpn', 'cf.malware', 'cf.botnetcc'] as const;
+export type ManagedIpList = (typeof MANAGED_IP_LISTS)[number];
+
 export const REDIRECT_STATUS_CODES = [301, 302, 307, 308] as const;
 export type RedirectStatusCode = (typeof REDIRECT_STATUS_CODES)[number];
 
