@@ -1,7 +1,7 @@
 import { ACCOUNTS, CATALOG, SHARED_IPS, allZones, type DemoZone } from './data';
 import { onZoneDeleted } from './fake-core';
 import { fail, notFound, ok, page, raw, route } from './router';
-import { clone, daysAgo, hex, newId, nowIso, randInt } from './util';
+import { clone, daysAgo, hex, minutesAgo, newId, nowIso, randInt } from './util';
 
 /**
  * DNS records of the fake Cloudflare API: seeded per zone, fully stateful
@@ -674,6 +674,79 @@ export function registerDnsRoutes(): void {
   });
   // Account custom nameservers: Northwind runs one set under its own domain.
   route('GET', '/accounts/:accountId/custom_ns', (req) => clone(CUSTOM_NS[req.params.accountId ?? ''] ?? []));
+  route('POST', '/accounts/:accountId/custom_ns', (req) => {
+    const accountId = req.params.accountId ?? '';
+    const name = String(req.body?.ns_name ?? '').trim().toLowerCase().replace(/\.$/, '');
+    const set = Number(req.body?.ns_set ?? 1);
+    if (!Number.isInteger(set) || set < 1 || set > 5) fail(400, 1002, 'ns_set must be between 1 and 5');
+    const host = allZones().find((z) => z.accountId === accountId && name.endsWith(`.${z.name}`));
+    if (!host) fail(400, 1003, 'The nameserver must be a subdomain of a zone in this account');
+    const list = (CUSTOM_NS[accountId] ??= []);
+    if (list.some((ns) => ns.ns_name === name)) fail(400, 1004, 'A custom nameserver with that name already exists');
+    const octet = 100 + randInt(`custom-ns:${name}`, 0, 99);
+    const entry = {
+      ns_name: name, ns_set: set, status: 'verified', zone_tag: host.id,
+      dns_records: [{ type: 'A', value: `198.51.100.${octet}` }, { type: 'AAAA', value: `2001:db8::${octet.toString(16)}` }],
+    };
+    list.push(entry);
+    return clone(entry);
+  });
+  route('DELETE', '/accounts/:accountId/custom_ns/:name', (req) => {
+    const accountId = req.params.accountId ?? '';
+    const list = CUSTOM_NS[accountId] ?? [];
+    const index = list.findIndex((ns) => ns.ns_name === req.params.name?.toLowerCase());
+    if (index < 0) fail(404, 1005, 'Custom nameserver not found');
+    const set = list[index]!.ns_set;
+    const inUse = allZones().some((z) => {
+      const ns = z.accountId === accountId ? dnsSettingsStore.get(z.id)?.nameservers : undefined;
+      return ns?.type === 'custom.account' && (ns.ns_set ?? 1) === set;
+    });
+    if (inUse) fail(400, 1006, `Nameserver set ${set} is in use by a zone of this account`);
+    list.splice(index, 1);
+    return [];
+  });
+
+  // --- Secondary DNS (zone transfers) ----------------------------------------------------------
+  route('GET', '/accounts/:accountId/secondary_dns/peers', (req) => clone(PEERS[req.params.accountId ?? ''] ?? []));
+  route('GET', '/accounts/:accountId/secondary_dns/tsigs', (req) => clone(TSIGS[req.params.accountId ?? ''] ?? []));
+  route('GET', '/zones/:zoneId/secondary_dns/incoming', (req) => {
+    if (req.zone.type !== 'secondary') fail(404, 1003, 'Secondary zone configuration not found');
+    const primary = (PEERS[req.zone.accountId] ?? [])[0];
+    return {
+      id: req.zone.id, name: req.zone.name, peers: primary ? [primary.id] : [], auto_refresh_seconds: 86400,
+      soa_serial: 2026121501, checked_time: minutesAgo(12), created_time: daysAgo(2), modified_time: daysAgo(2),
+    };
+  });
+  route('GET', '/zones/:zoneId/secondary_dns/outgoing', (req) => outgoingOf(req.zone));
+  route('GET', '/zones/:zoneId/secondary_dns/outgoing/status', (req) => {
+    outgoingOf(req.zone);
+    return 'Enabled';
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+// Secondary DNS: Northwind sends its main zone to a backup provider, signed with a TSIG key
+// ---------------------------------------------------------------------------------------
+
+const NORTHWIND = ACCOUNTS.find((account) => account.key === 'northwind')!;
+const PEERS: Record<string, Array<Record<string, unknown> & { id: string }>> = {
+  [NORTHWIND.id]: [
+    { id: hex('peer:legacy-primary'), name: 'legacy-primary', ip: '192.0.2.53', port: 53, ixfr_enable: false, tsig_id: hex('tsig:northwind-xfr') },
+    { id: hex('peer:backup-secondary'), name: 'backup-secondary', ip: '198.51.100.153', port: 53, ixfr_enable: true, tsig_id: hex('tsig:northwind-xfr') },
+    { id: hex('peer:monitoring'), name: 'monitoring-probe', ip: '203.0.113.153', port: 5353, ixfr_enable: false, tsig_id: null },
+  ],
+};
+const TSIGS: Record<string, Array<Record<string, unknown>>> = {
+  [NORTHWIND.id]: [{ id: hex('tsig:northwind-xfr'), name: 'northwind-xfr.', algo: 'hmac-sha256.', secret: Buffer.from(hex('tsig-secret', 64), 'hex').toString('base64') }],
+};
+
+function outgoingOf(zone: DemoZone): Record<string, unknown> {
+  if (zone.name !== 'northwind.example') fail(404, 1003, 'Primary zone configuration not found');
+  const peers = PEERS[zone.accountId] ?? [];
+  return {
+    id: zone.id, name: zone.name, peers: peers.slice(1).map((peer) => peer.id), soa_serial: 2026121602,
+    checked_time: minutesAgo(4), created_time: daysAgo(400), last_transferred_time: minutesAgo(38),
+  };
 }
 
 // ---------------------------------------------------------------------------------------

@@ -247,6 +247,39 @@ export function createMcpServer(identity: McpIdentity) {
       })),
     };
   }));
+  server.registerTool('get_zone_transfers', {
+    description: 'Read a zone\'s Secondary DNS zone transfers: incoming (the zone is a secondary of another provider) and outgoing (other providers copy it), with peer ids, SOA serial and status. null means not set up.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const read = async (path: string) => {
+      try {
+        return (await guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool: 'get_zone_transfers', method: 'GET', path }))).result;
+      } catch (err) {
+        // Not configured comes back as a Cloudflare 4xx; anything else (scope, approval, outage) stays an error.
+        if (err instanceof CloudflareApiError && err.status >= 400 && err.status < 500 && err.status !== 429) return null;
+        throw err;
+      }
+    };
+    const config = z.looseObject({
+      peers: z.array(z.string()).nullish(), soa_serial: z.number().nullish(), auto_refresh_seconds: z.number().nullish(),
+      checked_time: z.string().nullish(), last_transferred_time: z.string().nullish(),
+    }).nullish();
+    const incoming = config.catch(null).parse(await read(`/zones/${zone_id}/secondary_dns/incoming`));
+    const outgoing = config.catch(null).parse(await read(`/zones/${zone_id}/secondary_dns/outgoing`));
+    const status = outgoing ? await read(`/zones/${zone_id}/secondary_dns/outgoing/status`) : null;
+    return {
+      zone: zone.name,
+      incoming: incoming ? {
+        peers: incoming.peers ?? [], soaSerial: incoming.soa_serial ?? null, autoRefreshSeconds: incoming.auto_refresh_seconds ?? null,
+        checkedAt: incoming.checked_time ?? null,
+      } : null,
+      outgoing: outgoing ? {
+        peers: outgoing.peers ?? [], status: typeof status === 'string' ? status : null, soaSerial: outgoing.soa_serial ?? null,
+        lastTransferredAt: outgoing.last_transferred_time ?? null,
+      } : null,
+    };
+  }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },
     ({ zone_id, record_id, record, reason: why }) => reply(async () => {
