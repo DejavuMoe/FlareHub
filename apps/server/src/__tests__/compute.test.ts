@@ -29,7 +29,6 @@ const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
 const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
 const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
-const { setDevPlatformFetch } = await import('../services/dev-platform');
 const { PAGES_PROJECTS_MAX_PER_PAGE, CronSchema } = await import('../services/compute');
 
 cfRateLimiter.reset();
@@ -406,7 +405,6 @@ async function fakeCloudflare(input: string, init?: RequestInit): Promise<Respon
 }
 
 setCloudflareFetch(fakeCloudflare);
-setDevPlatformFetch(fakeCloudflare);
 
 const owner = new Client();
 const viewer = new Client();
@@ -427,7 +425,6 @@ function allAuditText() {
 
 afterAll(() => {
   setCloudflareFetch();
-  setDevPlatformFetch();
   try {
     dbModule.sqlite.close();
   } catch {
