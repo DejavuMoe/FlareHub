@@ -64,6 +64,9 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     await read('firewall/access-rules');
     const waf = await read('waf/managed');
     if (!flaky) ctx.check(Array.isArray(waf?.rulesets) && Array.isArray(waf?.deployments) && Array.isArray(waf?.exceptions), `${zone.name}: WAF managed rules`, JSON.stringify(waf).slice(0, 160));
+    const bots = await read('bots');
+    ctx.check(['fight_mode', 'sbfm_pro', 'sbfm_biz', 'enterprise'].includes(bots?.variant) && bots.settings && typeof bots.settings === 'object',
+      `${zone.name}: bot protection`, JSON.stringify(bots).slice(0, 160));
     const ddos = await read('ddos/http');
     if (!flaky) ctx.check(Array.isArray(ddos?.overrides) && typeof ddos?.managed?.id === 'string', `${zone.name}: HTTP DDoS overrides`, JSON.stringify(ddos).slice(0, 160));
     const rulesets = await read('rulesets');
@@ -466,6 +469,37 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(firstOverride?.overrides?.sensitivity_level === 'low' && first.snapshotId, 'the first override creates the phase, with a snapshot');
     if (firstOverride) await ctx.send('DELETE', `${labsBase}/overrides/${firstOverride.ruleId}`);
     ctx.check((await ctx.get(labsBase))?.overrides?.length === 0, 'and removing it brings the defaults back');
+  });
+
+  // ---- Bot protection: each product's settings, plan limits, rollback ------------------------------------------
+  await ctx.section('zone:bots', async () => {
+    const at = (name: string) => `/api/zones/${ctx.zone(name).cfZoneId}/bots`;
+    const enterprise = await ctx.get(at('northwind.example'));
+    ctx.check(enterprise?.variant === 'enterprise' && enterprise.settings.auto_update_model === true && !('fight_mode' in enterprise.settings),
+      'northwind.example has Bot Management, without Bot Fight Mode', JSON.stringify(enterprise).slice(0, 200));
+    ctx.check((await ctx.get(at('northwind-shop.example')))?.variant === 'sbfm_biz', 'a Business zone has Super Bot Fight Mode with likely automated');
+    const free = await ctx.get(at('northwind-labs.example'));
+    ctx.check(free?.variant === 'fight_mode' && free.settings.fight_mode === false && free.stale?.sbfm_definitely_automated === 'managed_challenge',
+      'a Free zone has Bot Fight Mode and shows what its earlier plan left active', JSON.stringify(free).slice(0, 200));
+
+    const cdn = at('northwind-cdn.example');
+    const before = await ctx.get(cdn);
+    ctx.check(before?.variant === 'sbfm_pro' && !('sbfm_likely_automated' in before.settings), 'a Pro zone has Super Bot Fight Mode without likely automated');
+    const changed = await ctx.send('PATCH', cdn, { sbfm_definitely_automated: 'block', sbfm_static_resource_protection: true });
+    ctx.check(changed?.overview?.settings?.sbfm_definitely_automated === 'block' && changed.snapshotId, 'Super Bot Fight Mode changes with a snapshot');
+    if (changed?.snapshotId) await ctx.send('POST', `/api/snapshots/${changed.snapshotId}/rollback`);
+    ctx.check((await ctx.get(cdn))?.settings?.sbfm_definitely_automated === before?.settings?.sbfm_definitely_automated, 'rolling back restores it');
+    const likely = await ctx.request('PATCH', cdn, { sbfm_likely_automated: 'block' });
+    ctx.check(likely.status === 422 && likely.body?.issues?.[0]?.code === 'plan_required', 'likely automated is refused on Pro before Cloudflare', JSON.stringify(likely.body).slice(0, 160));
+    await ctx.send('PATCH', cdn, { ai_training: 'sometimes' }, { expect: 400 });
+
+    const labs = at('northwind-labs.example');
+    const on = await ctx.send('PATCH', labs, { fight_mode: true, ai_bots_protection: 'block' });
+    ctx.check(on?.overview?.settings?.fight_mode === true && on.overview.settings.ai_bots_protection === 'block', 'Bot Fight Mode and AI crawler blocking switch on');
+    if (on?.snapshotId) await ctx.send('POST', `/api/snapshots/${on.snapshotId}/rollback`);
+    ctx.check((await ctx.get(labs))?.settings?.fight_mode === false, 'and back off');
+    const refused = await ctx.request('PATCH', labs, { sbfm_definitely_automated: 'allow' });
+    ctx.check(refused.status === 422, 'a Free zone cannot change its stale Super Bot Fight Mode setting');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------

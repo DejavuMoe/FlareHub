@@ -16,6 +16,7 @@ import {
 } from '../routes/origin-pulls';
 import { serializeClientCertificate, type CfClientCertificate } from '../routes/client-certificates';
 import { serializeDnsSettings, type CfDnsSettings } from '../routes/dns-settings';
+import { buildBotOverview } from '../services/bot-management';
 import { DDOS_PHASE, buildDdosOverview, ddosRulesetOf } from '../services/http-ddos';
 import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/managed-waf';
 import { normalizePlan } from '../services/zone-context';
@@ -334,6 +335,15 @@ export function createMcpServer(identity: McpIdentity) {
       overrides: overview.overrides.map(({ ruleId: _ruleId, ...override }) => override),
       otherRules: overview.otherRules,
     };
+  }));
+  server.registerTool('get_bot_management', {
+    description: 'Read a zone\'s bot protection: which product it has (fight_mode = Bot Fight Mode, sbfm_pro / sbfm_biz = Super Bot Fight Mode, enterprise = Bot Management), the settings Cloudflare reports for it (Super Bot Fight Mode actions, JavaScript detections, AI crawler blocking, managed robots.txt and its AI policies), and settings left active by an earlier plan.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const res = await guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool: 'get_bot_management', method: 'GET', path: `/zones/${zone_id}/bot_management` }));
+    const plan = normalizePlan(zone.planId);
+    return { zone: zone.name, plan, ...buildBotOverview(plan, res.result) };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

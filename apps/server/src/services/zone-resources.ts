@@ -109,7 +109,16 @@ const BOT_MANAGEMENT_WRITABLE = [
   'optimize_wordpress',
   'suppress_session_score',
   'auto_update_model',
+  'bm_cookie_enabled',
+  'jsd_api_results_enabled',
+  'content_bots_protection',
+  'ai_agents',
   'is_robots_txt_managed',
+  'ai_search',
+  'ai_training',
+  'ai_user',
+  'bot_preference_sync_enabled',
+  'cf_robots_variant',
 ] as const;
 
 /** Bot Management config reduced to fields the PUT endpoint accepts. */
