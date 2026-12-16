@@ -1,9 +1,7 @@
 import { setCloudflareFetch } from '../cloudflare/client';
 import { cfRateLimiter } from '../cloudflare/rate-limiter';
 import openapiSeed from '../data/openapi-seed.json';
-import { setDevPlatformFetch } from '../services/dev-platform';
 import { setOpenApiFetch } from '../services/openapi-engine';
-import { setStorageFetch } from '../services/storage';
 import { EGRESS_IP } from './data';
 import { registerComputeRoutes } from './fake-compute';
 import { registerNetworkRoutes } from './fake-network';
@@ -16,7 +14,7 @@ import { hex, sleep } from './util';
 /**
  * Installs the stateful in-memory fake Cloudflare API on every outbound seam of the server:
  *
- * - `setCloudflareFetch` / `setDevPlatformFetch` / `setStorageFetch` → the fake API router;
+ * - `setCloudflareFetch` → the fake API router;
  * - `setOpenApiFetch` → an OpenAPI document generated from the bundled offline seed;
  * - `globalThis.fetch` → a guard that answers the few remaining callers (public-IP probes,
  *   notification webhooks) locally and refuses everything else, so no request can leave the
@@ -141,8 +139,6 @@ export function installFakeCloudflare(): void {
   registerNetworkRoutes();
 
   setCloudflareFetch(dispatch);
-  setDevPlatformFetch(dispatch);
-  setStorageFetch(dispatch);
   setOpenApiFetch(openApiFetch);
   globalThis.fetch = Object.assign(guardedFetch, { preconnect: () => undefined }) as unknown as typeof fetch;
 

@@ -2,22 +2,7 @@
  * KV, D1 and R2 (storage) operations for the Developer Platform pages.
  * Shared account plumbing (context, redaction, raw transport, audit) lives in ./dev-platform.
  */
-import {
-  assertCloudflareApiUrl,
-  assertNotRedirect,
-  buildAuthHeaders,
-  CF_API_BASE,
-  cfFetch,
-  cfFetchAll,
-  CloudflareApiError,
-  rateLimitKeyFor,
-  type CfApiMessage,
-  type CfEnvelope,
-  type CfResultInfo,
-  type FetchLike,
-} from '../cloudflare/client';
-import { cfRateLimiter } from '../cloudflare/rate-limiter';
-import { MAX_UPSTREAM_MESSAGE_LENGTH, sanitizeUpstreamMessage } from '../cloudflare/redact';
+import { cfFetch, cfFetchAll, cfSendOk, CloudflareApiError, readEnvelope, type CfEnvelope, type CfResultInfo } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { accountPath, cfRaw, readCapped, seg, str, type AccountContext } from './dev-platform';
 
@@ -25,18 +10,8 @@ import { accountPath, cfRaw, readCapped, seg, str, type AccountContext } from '.
 // Transport with extra headers / long timeouts
 // =======================================================================================
 //
-// `cfFetch` / `cfRaw` send no custom headers and abort after 20 s. R2 needs the
-// `cf-r2-jurisdiction` and `cf-r2-storage-class` headers, and object downloads/uploads need
-// longer timeouts, so those calls go through this transport (same guarantees: rate limiting,
-// strict API URL check, no redirects, sanitized errors). Calls without extra headers keep
-// using `cfFetch` / `cfRaw`.
-
-let storageFetch: FetchLike = (input, init) => fetch(input, init);
-
-/** Overrides the transport of `storageRaw` (tests point it at the same fake as `setCloudflareFetch`). */
-export function setStorageFetch(impl?: FetchLike): void {
-  storageFetch = impl ?? ((input, init) => fetch(input, init));
-}
+// R2 needs the `cf-r2-jurisdiction` and `cf-r2-storage-class` headers, and object downloads and uploads need
+// longer timeouts than the default 20 s. Both are options of the shared transport (`cfSend`).
 
 interface StorageRequest {
   method: string;
@@ -47,57 +22,15 @@ interface StorageRequest {
   timeoutMs?: number;
 }
 
-async function storageRaw(ctx: AccountContext, path: string, req: StorageRequest): Promise<Response> {
-  const key = rateLimitKeyFor(ctx.auth);
-  cfRateLimiter.consume(key, ctx.priority);
-  const url = new URL(`${CF_API_BASE}${path}`);
-  for (const [k, v] of Object.entries(req.query ?? {})) {
-    if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
-  }
-  assertCloudflareApiUrl(url);
-
-  const headers: Record<string, string> = { ...req.headers, ...buildAuthHeaders(ctx.auth) };
-  if (req.contentType) headers['Content-Type'] = req.contentType;
-  let res: Response;
-  try {
-    res = await storageFetch(url.toString(), {
-      method: req.method,
-      headers,
-      body: req.body,
-      signal: AbortSignal.timeout(req.timeoutMs ?? 20_000),
-      redirect: 'manual',
-    });
-  } catch (err) {
-    throw new CloudflareApiError(`Cloudflare request failed: ${sanitizeUpstreamMessage(err, [ctx.auth.secret])}`, 0);
-  }
-  assertNotRedirect(res);
-  if (res.status === 429) {
-    const retryAfter = Number(res.headers.get('retry-after'));
-    cfRateLimiter.markBlocked(key, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
-  }
-  if (!res.ok) {
-    const errors = await readErrors(res, ctx);
-    throw new CloudflareApiError(describe(errors, res.status), res.status, errors);
-  }
-  return res;
-}
-
-async function readErrors(res: Response, ctx: AccountContext): Promise<CfApiMessage[]> {
-  try {
-    const body = (await res.json()) as { errors?: unknown };
-    if (!Array.isArray(body?.errors)) return [];
-    return body.errors.slice(0, 5).map((e: any) => ({
-      code: typeof e?.code === 'number' ? e.code : 0,
-      message: sanitizeUpstreamMessage(typeof e?.message === 'string' ? e.message : 'Unknown error', [ctx.auth.secret]),
-    }));
-  } catch {
-    return [];
-  }
-}
-
-function describe(errors: CfApiMessage[], status: number): string {
-  const text = errors.length ? errors.map((e) => `${e.code}: ${e.message}`).join('; ') : `HTTP ${status}`;
-  return text.slice(0, MAX_UPSTREAM_MESSAGE_LENGTH);
+function storageRaw(ctx: AccountContext, path: string, req: StorageRequest): Promise<Response> {
+  return cfSendOk(ctx.auth, path, {
+    method: req.method,
+    query: req.query,
+    body: req.body,
+    headers: req.contentType ? { ...req.headers, 'Content-Type': req.contentType } : req.headers,
+    priority: ctx.priority,
+    timeoutMs: req.timeoutMs,
+  });
 }
 
 /** JSON-envelope call through `storageRaw`. */
@@ -111,29 +44,7 @@ async function storageJson<T>(
     body: req.json === undefined ? undefined : JSON.stringify(req.json),
     contentType: req.json === undefined ? undefined : 'application/json',
   });
-  let envelope: CfEnvelope<T> | null = null;
-  try {
-    envelope = (await res.json()) as CfEnvelope<T>;
-  } catch {
-    envelope = null;
-  }
-  if (!envelope || typeof envelope !== 'object') {
-    throw new CloudflareApiError(`Cloudflare returned a non-JSON response (HTTP ${res.status})`, res.status);
-  }
-  if (envelope.success === false) {
-    const errors = (Array.isArray(envelope.errors) ? envelope.errors : []).slice(0, 5).map((e: any) => ({
-      code: typeof e?.code === 'number' ? e.code : 0,
-      message: sanitizeUpstreamMessage(typeof e?.message === 'string' ? e.message : 'Unknown error', [ctx.auth.secret]),
-    }));
-    throw new CloudflareApiError(describe(errors, res.status), res.status, errors);
-  }
-  return {
-    success: true,
-    errors: [],
-    messages: Array.isArray(envelope.messages) ? envelope.messages : [],
-    result: envelope.result,
-    result_info: envelope.result_info,
-  };
+  return readEnvelope<T>(res, ctx.auth);
 }
 
 /** Wraps a body stream so it errors once more than `limit` bytes have passed. */
