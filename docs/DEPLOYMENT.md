@@ -20,6 +20,8 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
 
 若提供 `FLAREHUB_MASTER_KEY`，应用优先使用环境中由 64 个十六进制字符组成的密钥。Cloudflare 凭证选择和创建步骤见 [接入 Cloudflare 账号](../README.zh-CN.md#接入-cloudflare-账号)。
 
+环境变量在启动时统一校验。取值无法使用时（端口不是数字、`FLAREHUB_ORIGIN` 带路径、保留期不是整数等），服务会列出全部问题并以非零状态退出，而不是悄悄退回默认值；`docker compose logs flarehub` 可以看到具体是哪一项。`FLAREHUB_ORIGIN` 为 `http://` 且不是本机地址时，启动日志会给出警告。
+
 ## 发布和更新镜像
 
 发布前把 `compose.yml` 的 `image:` 标签以及 `README.md`、`README.zh-CN.md` 下载地址中的版本改成即将发布的版本。推送 `v*` Git 标签时，发布流程会为同一镜像推送版本标签和 `latest`，均提供 `linux/amd64` 与 `linux/arm64`。

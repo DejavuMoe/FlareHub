@@ -60,7 +60,7 @@
 - ✅ 安全响应头与 CSP（内联脚本按哈希放行）；`/api` 的非 GET 请求校验 Origin（#50）。
 - ✅ 登录限速改为邮箱加 IP 双维度并持久化；通行密钥登录与 setup token 同样限速（#51）。
 - ✅ 新增 `FLAREHUB_TRUST_PROXY`，默认不信任 `X-Forwarded-For`（#50）。
-- 环境变量用 zod 校验，启动时快速失败；Origin 为 `http` 且非 localhost 时给出警告。
+- ✅ 环境变量用 zod 校验，启动时快速失败；Origin 为 `http` 且非 localhost 时给出警告（#53）。
 - ✅ 通知 webhook 拒绝内网、环回与元数据地址；投递失败进入带重试的 outbox；飞书回调校验时间戳（#52）。
 - ✅ 会话过期返回稳定的错误码（#50）。
 
