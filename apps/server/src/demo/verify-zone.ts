@@ -80,6 +80,11 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(typeof leaked?.enabled === 'boolean' && leaked.customAvailable === (leaked.zone?.plan === 'enterprise') && leaked.fields?.length === 5
       && (leaked.customAvailable ? Array.isArray(leaked.detections) : leaked.detections === null),
       `${zone.name}: leaked credentials detection`, JSON.stringify(leaked).slice(0, 160));
+    const snippets = await read('snippets');
+    const snippetLimit = ({ free: 0, pro: 25, business: 50, enterprise: 300 } as Record<string, number>)[snippets?.plan];
+    if (!flaky) ctx.check(snippets?.limit === snippetLimit && Array.isArray(snippets.snippets) && Array.isArray(snippets.rules)
+      && snippets.snippets.length <= snippets.limit && snippets.rules.every((rule: any) => snippets.snippets.some((item: any) => item.name === rule.snippet_name)),
+      `${zone.name}: snippets`, JSON.stringify(snippets).slice(0, 160));
     const clientSide = await read('client-security');
     const listOk = (list: any) => list?.available === true ? Array.isArray(list.items) && list.total >= list.items.length
       : ['plan', 'not_entitled'].includes(list?.reason);
@@ -752,6 +757,40 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   const customAfter: any[] = (await ctx.get(customPath))?.detections ?? [];
   ctx.check(customAfter.length === customBefore.length && !customAfter.some((item) => item.id === detectionId), 'leaked credentials detection delete',
     `${customBefore.length} -> ${customAfter.length}`);
+
+  // Snippets: refused on the Free scratch zone; on a Pro zone one is created with its rule, its code changed, its
+  // rule turned off and the snippet deleted with it.
+  const module = (header: string) => ({ name: 'snippet.js', content: `export default { async fetch(request) { const r = await fetch(request); const h = new Headers(r.headers); h.set('X-Verify', '${header}'); return new Response(r.body, { status: r.status, headers: h }); } };` });
+  await ctx.send('POST', `${base}/snippets`, { name: 'verify_snippet', modules: [module('a')], mainModule: 'snippet.js' }, { expect: 422 });
+  const snippetZone = `/api/zones/${ctx.zone('northwind-cdn.example').cfZoneId}`;
+  const snippetsBefore = await ctx.get(`${snippetZone}/snippets`);
+  await ctx.send('POST', `${snippetZone}/snippets`, { name: 'Verify-Snippet', modules: [module('a')], mainModule: 'snippet.js' }, { expect: 400 });
+  const createdSnippet = await ctx.send('POST', `${snippetZone}/snippets`, {
+    name: 'verify_snippet', modules: [module('a')], mainModule: 'snippet.js',
+    rule: { expression: 'http.request.uri.path eq "/verify"', description: 'verify', enabled: true },
+  }, { expect: 201 });
+  ctx.check(createdSnippet?.snippet?.name === 'verify_snippet', 'snippet create', JSON.stringify(createdSnippet).slice(0, 200));
+  const withSnippet = await ctx.get(`${snippetZone}/snippets`);
+  const verifyRule = withSnippet?.rules?.find((rule: any) => rule.snippet_name === 'verify_snippet');
+  ctx.check(withSnippet?.snippets?.length === (snippetsBefore?.snippets?.length ?? 0) + 1 && verifyRule?.enabled === true
+    && withSnippet.rules.length === (snippetsBefore?.rules?.length ?? 0) + 1, 'snippet create appends its rule', JSON.stringify(withSnippet?.rules ?? null).slice(0, 200));
+  await ctx.send('POST', `${snippetZone}/snippets`, { name: 'verify_snippet', modules: [module('a')], mainModule: 'snippet.js' }, { expect: 400 });
+  await ctx.send('PUT', `${snippetZone}/snippets/verify_snippet`, { modules: [module('b')], mainModule: 'snippet.js' });
+  const snippetCode = await ctx.get(`${snippetZone}/snippets/verify_snippet`);
+  ctx.check(snippetCode?.code?.mainModule === 'snippet.js' && snippetCode.code.modules?.[0]?.content?.includes(`'X-Verify', 'b'`), 'snippet code update', JSON.stringify(snippetCode).slice(0, 200));
+  if (withSnippet?.rules) {
+    const rules = withSnippet.rules.map(({ snippet_name, expression, description, enabled }: any) =>
+      ({ snippet_name, expression, description, enabled: snippet_name === 'verify_snippet' ? false : enabled }));
+    const turnedOff = await ctx.send('PUT', `${snippetZone}/snippet-rules`, { rules });
+    ctx.check(turnedOff?.rules?.find((rule: any) => rule.snippet_name === 'verify_snippet')?.enabled === false, 'snippet rule off', JSON.stringify(turnedOff).slice(0, 200));
+    await ctx.send('PUT', `${snippetZone}/snippet-rules`, { rules: [...rules, { snippet_name: 'missing_snippet', expression: 'true' }] }, { expect: 400 });
+  }
+  await ctx.send('DELETE', `${snippetZone}/snippets/verify_snippet`);
+  const snippetsAfter = await ctx.get(`${snippetZone}/snippets`);
+  ctx.check(snippetsAfter?.snippets?.length === snippetsBefore?.snippets?.length && snippetsAfter.rules.length === snippetsBefore.rules.length
+    && !snippetsAfter.rules.some((rule: any) => rule.snippet_name === 'verify_snippet'), 'snippet delete removes its rule',
+    `${snippetsBefore?.snippets?.length} -> ${snippetsAfter?.snippets?.length}`);
+  await ctx.get(`${snippetZone}/snippets/verify_snippet`, { expect: 404 });
 
   // Client-side security: switched on on the Free scratch zone (off in the demo), then rolled back from its snapshot.
   const clientPath = `${base}/client-security`;

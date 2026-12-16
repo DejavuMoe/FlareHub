@@ -66,6 +66,8 @@ export const enForm = {
   fv_wrongPassword: "The current password is not correct",
   fv_taken: "This name is already taken",
   fv_duplicate: "This value appears more than once",
+  fv_tooBig: "This is over the size limit",
+  fv_quota: "The plan limit is reached",
   fv_duplicateLine: "Same value as line {{line}}",
   fv_noSuchList: "There is no list with this name",
   fv_notRedirectList: "Choose a redirect list",

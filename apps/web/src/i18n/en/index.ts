@@ -12,6 +12,7 @@ import { enRules } from './rules';
 import { enSecurity } from './security';
 import { enForm } from './form';
 import { enShield } from './shield';
+import { enSnippets } from './snippets';
 import { enStorage } from './storage';
 import { enUx } from './ux';
 import { enV1 } from './v1';
@@ -21,5 +22,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enForm, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
 };

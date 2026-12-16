@@ -5,6 +5,7 @@ import { registerCertificateRoutes } from './fake-certificates';
 import { onZoneDeleted, registerCoreRoutes } from './fake-core';
 import { registerDnsRoutes } from './fake-dns';
 import { registerRulesetRoutes } from './fake-rulesets';
+import { registerSnippetRoutes } from './fake-snippets';
 import { fail, notFound, ok, page, route, upstreamFailure } from './router';
 import { clone, daysAgo, hex, hoursAgo, minutesAgo, newId, nowIso, randInt } from './util';
 
@@ -576,6 +577,7 @@ function registerFirewallRoutes(): void {
 
   registerListRoutes();
   registerBulkRedirectRoutes();
+  registerSnippetRoutes();
 }
 
 // ---------------------------------------------------------------------------------------
