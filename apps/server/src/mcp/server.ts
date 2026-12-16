@@ -19,8 +19,9 @@ import { serializeDnsSettings, type CfDnsSettings } from '../routes/dns-settings
 import { buildBotOverview } from '../services/bot-management';
 import { DDOS_PHASE, buildDdosOverview, ddosRulesetOf } from '../services/http-ddos';
 import { MANAGED_PHASE, buildOverview, managedRulesetsOf } from '../services/managed-waf';
+import { EVENT_FILTERS, EVENT_RANGES, EventFiltersSchema, eventsPlanNote, readSecurityEvents, type EventRange } from '../services/security-events';
 import { normalizePlan } from '../services/zone-context';
-import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
+import { findDnsRecords, guardOperation, guardRead, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
 
@@ -344,6 +345,25 @@ export function createMcpServer(identity: McpIdentity) {
     const res = await guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool: 'get_bot_management', method: 'GET', path: `/zones/${zone_id}/bot_management` }));
     const plan = normalizePlan(zone.planId);
     return { zone: zone.name, plan, ...buildBotOverview(plan, res.result) };
+  }));
+  server.registerTool('get_security_events', {
+    description: 'Read a zone\'s security events: what WAF rules, rate limiting, bot and DDoS protection did to requests over the last 1h, 24h, 7d or 30d. Returns the total, a series per action class (block, challenge, other), the top actions, services (source), rules, countries, hosts, paths, IPs, ASNs and user agents, and the most recent sampled events. Each filter matches one field exactly (country = two-letter code, asn = number, ray = Ray ID). Where the plan lacks exact counts (Free), counts are estimated from sampled events (basis = sample).',
+    inputSchema: {
+      ...zoneId,
+      range: z.enum(Object.keys(EVENT_RANGES) as [EventRange, ...EventRange[]]).default('24h'),
+      filters: z.object(Object.fromEntries(Object.keys(EVENT_FILTERS).map((key) => [key, z.string().max(2048).optional()]))).strict().optional(),
+      events: z.number().int().min(0).max(50).default(10).describe('How many recent single events to return'),
+    },
+  }, ({ zone_id, range, filters, events }) => reply(async () => {
+    const parsed = EventFiltersSchema.safeParse(filters ?? {});
+    if (!parsed.success) throw new McpError(400, parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '));
+    const zone = resolveZone(zone_id);
+    const plan = normalizePlan(zone.planId);
+    const overview = await guardRead(identity,
+      operationForZone(zone, { kind: 'zone_read', tool: 'get_security_events', method: 'POST', path: '/graphql' }),
+      (auth) => readSecurityEvents({ zone, auth, plan, priority: 'interactive' }, { range, filters: parsed.data }));
+    const note = eventsPlanNote(plan, overview);
+    return { zone: zone.name, plan, ...overview, events: overview.events.slice(0, events), ...(note ? { note } : {}) };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

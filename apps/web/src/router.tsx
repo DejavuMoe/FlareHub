@@ -103,10 +103,14 @@ const str = (value: unknown) => (typeof value === 'string' && value ? value : un
 const zoneWorkbench = createRoute({
   getParentRoute: () => authLayout,
   path: '/zones/$zoneId',
-  /** `q` filters the DNS table; `add` carries a record typed into the command palette (see lib/intents); `status` filters lists by state. */
-  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string; sort?: string; status?: string } => ({
+  /**
+   * `q` filters the DNS table and security events; `add` carries a record typed into the command palette (see
+   * lib/intents); `status` filters lists by state; `range` is the time range of security events.
+   */
+  validateSearch: (search: Record<string, unknown>): { tab?: WorkbenchTab; view?: string; item?: string; q?: string; add?: string; sort?: string; status?: string; range?: string } => ({
     sort: formatSort(parseSort(search.sort)),
     tab: parseWorkbenchTab(search.tab), view: str(search.view), item: str(search.item), q: str(search.q), add: str(search.add), status: str(search.status),
+    range: str(search.range),
   }),
   // Fetch the tab's code alongside the page's instead of after it renders (also on hover, see defaultPreload).
   loaderDeps: ({ search }) => ({ tab: search.tab ?? 'dns' }),

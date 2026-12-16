@@ -10,7 +10,7 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { ClampedCode, EmptyState, SkeletonBlock, SkeletonRows } from '../../components/layout';
 import { ErrorNotice } from '../../components/ui';
-import { Panel, PlanBadge } from '../../components/workbench-ui';
+import { Panel, PlanBadge, Segmented } from '../../components/workbench-ui';
 import { hasCapability, queryClient } from '../../lib/api';
 import {
   botsKey, ddosKey, wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
@@ -25,6 +25,7 @@ import { BotsPanel } from './security/bots-panel';
 import { notifyChange, zoneSnapshotsKey as snapshotsKey } from './security/change-toast';
 import { DdosPanel } from './security/ddos-panel';
 import { DeploymentEditor } from './security/deployment-editor';
+import { SecurityEventsView } from './security/events-view';
 import { ExceptionEditor } from './security/exception-editor';
 import { emptyOverrides, orderedRulesets, overridesSummary, skipSummary } from './security/managed-model';
 
@@ -33,12 +34,34 @@ const EXCEPTION = 'exception-';
 const NEW_EXCEPTION = EXCEPTION + 'new';
 const RULESET_ID = /^[0-9a-f]{32}$/;
 
+const SECURITY_VIEWS = ['settings', 'events'] as const;
+type SecurityView = (typeof SECURITY_VIEWS)[number];
+
+/** Zone "Security" tab. `view` = section: the protection settings (default) or the security events. */
+export function SecurityTab({ zoneId }: { zoneId: string }) {
+  const { t } = useTranslation();
+  const search = route.useSearch();
+  const navigate = useNavigate();
+  const view: SecurityView = search.view === 'events' ? 'events' : 'settings';
+  // Each section keeps its own place: the other section's open item, range and filter do not carry over.
+  const setView = (next: SecurityView) => void navigate({
+    to: '/zones/$zoneId', params: { zoneId },
+    search: (prev) => ({ ...prev, tab: 'security' as const, view: next === 'settings' ? undefined : next, item: undefined, q: undefined, range: undefined }),
+    replace: true,
+  });
+  return <div className="grid gap-4">
+    <Segmented label={t('sec_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
+      options={SECURITY_VIEWS.map((value) => ({ value, label: t('sec_view_' + value) }))} />
+    {view === 'settings' ? <SecuritySettingsView zoneId={zoneId} /> : <SecurityEventsView zoneId={zoneId} />}
+  </div>;
+}
+
 /**
- * Zone "Security" tab. WAF managed rules: the managed rulesets the zone's plan includes, deployed or not, and the
- * exceptions that skip them, in the order Cloudflare runs them; then bot protection and the HTTP DDoS overrides. `item` = a ruleset id
+ * WAF managed rules: the managed rulesets the zone's plan includes, deployed or not, and the exceptions that skip
+ * them, in the order Cloudflare runs them; then bot protection and the HTTP DDoS overrides. `item` = a ruleset id
  * (its settings), `exception-<rule id>` / `exception-new`, or `ddos-<rule id>` / `ddos-new`.
  */
-export function SecurityTab({ zoneId }: { zoneId: string }) {
+function SecuritySettingsView({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const user = usePrincipal();
   const canWrite = hasCapability(user, 'rulesets:write');

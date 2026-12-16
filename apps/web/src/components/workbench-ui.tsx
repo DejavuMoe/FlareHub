@@ -307,6 +307,13 @@ export function MethodBadge({ method }: { method: string }) {
   return <Badge variant={variant} className="font-mono">{m}</Badge>;
 }
 
+/** Rounds an axis maximum up to 1, 2, 2.5 or 5 × 10ⁿ, so the half-way tick is a round number too. */
+export function niceCeil(value: number) {
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate * magnitude >= value) ?? 10;
+  return step * magnitude;
+}
+
 export function compactNumber(value: number, locale?: string) {
   return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 }

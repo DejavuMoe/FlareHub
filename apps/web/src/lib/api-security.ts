@@ -1,7 +1,8 @@
 /**
  * Security API client (zone Security tab). WAF managed rules: the managed rulesets a zone may deploy, the deployed
  * ones with their overrides, and the exceptions that skip them. HTTP DDoS: the overrides that tune Cloudflare's
- * always-on HTTP DDoS protection. Bots: the zone's bot product and its settings.
+ * always-on HTTP DDoS protection. Bots: the zone's bot product and its settings. Events: what all of these did to
+ * requests (counts, top lists, single events).
  */
 import { api, endpoint, type PlanId, type ZoneRef } from './api';
 
@@ -273,4 +274,78 @@ export const botsApi = {
   overview: (zoneId: string, signal?: AbortSignal) => api<BotOverview>(endpoint('/zones', zoneId) + '/bots', { signal }),
   update: (zoneId: string, patch: BotSettings) =>
     api<BotWriteResult>(endpoint('/zones', zoneId) + '/bots', { method: 'PATCH', body: patch }),
+};
+
+// ---- Security events ----------------------------------------------------------------------------------------
+
+export type EventRange = '1h' | '24h' | '7d' | '30d';
+export type EventFilterKey = 'action' | 'source' | 'ruleId' | 'country' | 'ip' | 'asn' | 'host' | 'path' | 'method' | 'userAgent' | 'ray';
+export type EventFilters = Partial<Record<EventFilterKey, string>>;
+export type TopList = 'actions' | 'sources' | 'rules' | 'countries' | 'hosts' | 'paths' | 'ips' | 'asns' | 'userAgents';
+
+export interface TopEntry {
+  value: string;
+  count: number;
+  /** Rule description, ASN name. */
+  label?: string;
+  /** For rules: the service that ran the rule. */
+  source?: string;
+}
+
+export interface SecurityEvent {
+  ray: string;
+  at: string;
+  action: string;
+  source: string;
+  ruleId: string;
+  rulesetId: string;
+  description: string;
+  sampleInterval: number;
+  ip: string;
+  asn: string;
+  asnName: string;
+  country: string;
+  method: string;
+  protocol: string;
+  host: string;
+  path: string;
+  query: string;
+  referer: string;
+  userAgent: string;
+  colo: string;
+  edgeStatus: number | null;
+  originStatus: number | null;
+}
+
+export interface SecurityEventsOverview {
+  zone: ZoneRef;
+  available: boolean;
+  /** `groups`: exact counts. `sample`: estimated from `sampleSize` single events. */
+  basis: 'groups' | 'sample';
+  range: EventRange;
+  since: string;
+  until: string;
+  /** The zone cannot query the whole range: `since` was moved forward. */
+  clamped: boolean;
+  maxRangeMs: number;
+  bucket: 'minute' | 'hour' | 'day';
+  filters: EventFilters;
+  total: number;
+  series: Array<{ ts: number; block: number; challenge: number; other: number }>;
+  top: Partial<Record<TopList, TopEntry[]>>;
+  events: SecurityEvent[];
+  eventsSince: string;
+  sampleSize?: number;
+  sampleComplete?: boolean;
+}
+
+export const securityEventsKey = (zoneId: string, range?: EventRange, filters?: EventFilters) =>
+  ['zone', zoneId, 'security-events', ...(range ? [range, filters ?? {}] : [])] as const;
+
+export const securityEventsApi = {
+  overview: (zoneId: string, range: EventRange, filters: EventFilters, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ range });
+    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+    return api<SecurityEventsOverview>(`${endpoint('/zones', zoneId)}/security-events?${query}`, { signal });
+  },
 };
