@@ -18,8 +18,8 @@ import {
 } from '../../lib/api';
 import { notify } from '../../lib/toast';
 import { usePrincipal } from '../auth';
+import { CustomNameserversDialog, TransfersPanel, settingsKey } from './dns-servers';
 
-const settingsKey = (zoneId: string) => ['zone', zoneId, 'dns-settings'] as const;
 const dnssecKey = (zoneId: string) => ['zone', zoneId, 'dnssec'] as const;
 
 function errorText(error: unknown) {
@@ -91,6 +91,7 @@ function NameserversPanel({ zoneId, data, canWrite }: { zoneId: string; data: Dn
   const plan = data.zone.plan;
   const enterprise = plan === 'enterprise';
   const [ttlDraft, setTtlDraft] = useState<string | null>(null);
+  const [managing, setManaging] = useState(false);
 
   const sets = new Map<number, string[]>();
   for (const ns of data.customNameservers ?? []) sets.set(ns.set, [...(sets.get(ns.set) ?? []), ns.name]);
@@ -136,6 +137,10 @@ function NameserversPanel({ zoneId, data, canWrite }: { zoneId: string; data: Dn
       {!enterprise && <p className="m-0 text-xs text-kumo-subtle">{t('dset_nsPlanHint')}</p>}
       {data.customNameservers === null && <p className="m-0 text-xs text-kumo-subtle">{t('dset_nsAccountUnreadable')}</p>}
     </div>
+    {data.customNameservers !== null && <SettingRow label={t('dcns_title')} description={t('dcns_rowHelp')}>
+      <span className="text-sm tabular-nums text-kumo-subtle">{t('dcns_count', { count: data.customNameservers.length })}</span>
+      <Button size="sm" onClick={() => setManaging(true)}>{t(data.canManageNameservers ? 'dcns_manage' : 'dcns_view')}</Button>
+    </SettingRow>}
     <form onSubmit={(event: FormEvent) => {
       event.preventDefault();
       if (ttlDirty && !ttlInvalid) ttl.mutate({ patch: { nsTtl: ttlNumber } }, { onSuccess: () => setTtlDraft(null) });
@@ -152,6 +157,7 @@ function NameserversPanel({ zoneId, data, canWrite }: { zoneId: string; data: Dn
       </SettingRow>
     </form>
     <UnsavedChangesGuard dirty={ttlDirty} busy={ttl.isPending} />
+    {managing && <CustomNameserversDialog zoneId={zoneId} data={data} onClose={() => setManaging(false)} />}
     {target && <Confirm variant="destructive" title={t('dset_switchTitle')}
       description={t('dset_switchPrompt', { target: target.names.length ? `${target.label} (${target.names.join(', ')})` : target.label })}
       action={t('dset_switch')} busy={save.isPending} error={save.error} onClose={() => setTarget(null)}
@@ -362,6 +368,7 @@ export function DnsSettingsView({ zoneId }: { zoneId: string }) {
     <div className="grid gap-4">
       <ResolutionPanel zoneId={zoneId} data={data} canWrite={canWrite} />
       <NameserversPanel zoneId={zoneId} data={data} canWrite={canWrite} />
+      <TransfersPanel zoneId={zoneId} secondary={data.zone.type === 'secondary'} />
     </div>
     <div className="grid gap-4">
       <DnssecPanel zoneId={zoneId} secondary={data.zone.type === 'secondary'} />

@@ -63,11 +63,14 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       const method = init?.method ?? 'GET';
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       cfCalls.push({ method, path, body });
+      if (path.endsWith('/secondary_dns/incoming')) return Response.json({ success: false, errors: [{ code: 1003, message: 'Not a secondary zone' }] }, { status: 404 });
       if (path.endsWith('/failure')) return Response.json({ success: false, errors: [{ code: 1000, message: 'Rejected' }] }, { status: 400 });
       const result = path.endsWith('/dns_records') && method === 'GET' ? []
         : path.endsWith('/settings/http3') ? { id: 'http3', value: 'off', editable: true }
         : path.endsWith('/client_certificates') ? [{ id: 'mtls-1', common_name: 'device-1', status: 'active', certificate: 'CLIENT-PEM', expires_on: '2027-02-01T00:00:00Z' }]
         : path.endsWith('/certificate_authorities/hostname_associations') ? { hostnames: ['api.a.example.test'] }
+        : path.endsWith('/secondary_dns/outgoing/status') ? 'Enabled'
+        : path.endsWith('/secondary_dns/outgoing') ? { id: 'out-1', peers: ['peer-1'], soa_serial: 2026121602, last_transferred_time: '2026-12-16T10:00:00Z' }
         : path.endsWith('/dns_records/scan/review') ? [{ id: 'scan-1', type: 'MX', name: 'a.example.test', content: 'mx1.mail.test', ttl: 3600, priority: 10, meta: { auto_added: true } }]
         : path.endsWith('/dns_settings') ? { flatten_all_cnames: true, multi_provider: false, ns_ttl: 3600, nameservers: { type: 'cloudflare.standard' }, soa: { rname: 'dns.cloudflare.com', ttl: 3600 } }
         : path.endsWith('/dnssec') ? { status: 'active', ds: 'a.example.test. 3600 IN DS 1 13 2 AB', dnssec_use_nsec3: true }
@@ -177,7 +180,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(17);
+      expect((await discovered.json() as any).result.tools).toHaveLength(18);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -217,6 +220,12 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         records: [{ id: 'scan-1', type: 'MX', name: 'a.example.test', content: 'mx1.mail.test', ttl: 3600, priority: 10 }],
       });
       expect((await call(row.token, 'list_scanned_dns_records', { zone_id: 'zone-b' })).isError).toBe(true);
+      expect((await call(row.token, 'get_zone_transfers', { zone_id: 'zone-a' })).structuredContent).toEqual({
+        zone: 'a.example.test',
+        incoming: null,
+        outgoing: { peers: ['peer-1'], status: 'Enabled', soaSerial: 2026121602, lastTransferredAt: '2026-12-16T10:00:00Z' },
+      });
+      expect((await call(row.token, 'get_zone_transfers', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

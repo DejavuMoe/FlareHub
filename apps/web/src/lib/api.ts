@@ -909,13 +909,53 @@ export interface DnsSettings {
   soa: SoaRecord;
 }
 
+export interface CustomNameserver {
+  name: string;
+  set: number;
+  status: string | null;
+  /** A / AAAA addresses to register as glue records at the registrar. */
+  addresses: string[];
+}
+
 export interface DnsSettingsView {
-  zone: { name: string; plan: PlanId; type: string };
+  zone: { name: string; plan: PlanId; type: string; accountId: string };
+  /** DNS write access on the zone's account: custom nameservers belong to the account. */
+  canManageNameservers: boolean;
   settings: DnsSettings;
   nameServers: string[];
   vanityNameServers: string[];
   /** Account custom nameservers; null when the token cannot read them. */
-  customNameservers: Array<{ name: string; set: number; status: string | null }> | null;
+  customNameservers: CustomNameserver[] | null;
+}
+
+export interface TransferPeer {
+  id: string;
+  name: string | null;
+  ip: string | null;
+  port: number | null;
+  ixfr: boolean;
+  /** The TSIG key by name and algorithm; its secret is never sent. */
+  tsig: { name: string | null; algorithm: string | null } | null;
+}
+
+/** Secondary DNS zone transfers; a direction that is not set up is null. */
+export interface ZoneTransfers {
+  incoming: {
+    peers: TransferPeer[];
+    autoRefreshSeconds: number | null;
+    soaSerial: number | null;
+    checkedAt: string | null;
+    modifiedAt: string | null;
+  } | null;
+  outgoing: {
+    peers: TransferPeer[];
+    status: string | null;
+    soaSerial: number | null;
+    checkedAt: string | null;
+    lastTransferredAt: string | null;
+  } | null;
+  /** Part of it could not be read with this API token. */
+  denied: boolean;
 }
 
 export interface DnsSettingsPatch {
@@ -931,6 +971,16 @@ export const dnsSettingsApi = {
   get: (zoneId: string, signal?: AbortSignal) => api<DnsSettingsView>(zonePath(zoneId, '/dns-settings'), { signal }),
   update: (zoneId: string, patch: DnsSettingsPatch, confirmed = false) =>
     api<{ settings: DnsSettings; changed: boolean }>(zonePath(zoneId, '/dns-settings' + (confirmed ? '?confirm=true' : '')), { method: 'PATCH', body: patch }),
+  transfers: (zoneId: string, signal?: AbortSignal) => api<ZoneTransfers>(zonePath(zoneId, '/dns-settings/transfers'), { signal }),
+};
+
+const customNsPath = (accountId: string) => endpoint('/accounts', accountId) + '/dns/custom-nameservers';
+
+export const customNameserversApi = {
+  create: (accountId: string, input: { name: string; set: number }) =>
+    api<{ nameserver: CustomNameserver }>(customNsPath(accountId), { method: 'POST', body: input }),
+  remove: (accountId: string, name: string) =>
+    api<{ deleted: string }>(endpoint(customNsPath(accountId), name), { method: 'DELETE' }),
 };
 
 export const ACCESS_RULE_MODES = ['block', 'challenge', 'managed_challenge', 'js_challenge', 'whitelist'] as const;
