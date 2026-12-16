@@ -24,7 +24,7 @@ import { sortRows, useUrlSort } from '../../lib/table-sort';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import {
-  ActionBadge, actionTarget, isCatchAllRule, isSimpleRule, isWranglerManaged, ruleAddress, useCatchAll, useEmailAddresses,
+  ActionBadge, actionTarget, addressesUnavailable, isCatchAllRule, isSimpleRule, isWranglerManaged, ruleAddress, useCatchAll, useEmailAddresses,
   useEmailRouting, verifiedAddresses, type EmailView,
 } from './email-shared';
 import { DataTable, tableColumns } from '../../components/data-table';
@@ -63,11 +63,12 @@ function DestinationField({ zone, value, onChange, error, onView }: {
   const verified = verifiedAddresses(addresses.data?.addresses);
   const pending = (addresses.data?.addresses ?? []).filter((address) => !address.verified).map((address) => address.email);
   const known = verified.includes(value) || pending.includes(value);
+  const unavailable = addressesUnavailable(addresses);
   // Typed address when the account list is unavailable or the rule uses an address that is not listed.
-  if (addresses.isError || (addresses.isSuccess && !verified.length) || (value && addresses.isSuccess && !known)) {
+  if (unavailable || (addresses.isSuccess && !verified.length) || (value && addresses.isSuccess && !known)) {
     return <div className="grid gap-2">
       <Input label={t('net_destination')} type="email" value={value} placeholder="me@example.net" autoComplete="off" spellCheck={false}
-        error={error} description={addresses.isError ? t('net_addressesUnavailable') : t('net_destinationTypedHint')}
+        error={error} description={unavailable ? t('net_addressesUnavailable') : t('net_destinationTypedHint')}
         onChange={(event) => onChange(event.target.value)} />
       {addresses.isSuccess && !verified.length && <Banner variant="alert" size="sm" description={<span>
         {t('net_noVerifiedAddresses')}{' '}

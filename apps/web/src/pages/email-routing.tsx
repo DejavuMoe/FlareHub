@@ -6,7 +6,10 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { hotkey } from '../lib/hotkeys';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, SkeletonBlock } from '../components/layout';
-import { NetDetailHeader, useNetworkWrite } from '../components/network-ui';
+import { NoAccess, PermissionScope, ReadOnlyHint, useCan } from '../components/access';
+import { NetDetailHeader } from '../components/network-ui';
+import { can } from '../lib/permissions';
+import { usePrincipal } from './auth';
 import { ZonePicker } from '../components/platform-ui';
 import { ErrorNotice } from '../components/ui';
 import { queryClient, zonesQuery, type Zone } from '../lib/api';
@@ -40,14 +43,24 @@ export function EmailRoutingPage() {
   </>;
 }
 
-function EmailRoutingConsole({ zone, view, onView }: { zone: Zone; view: EmailView; onView: (view: EmailView) => void }) {
+function EmailRoutingConsole(props: { zone: Zone; view: EmailView; onView: (view: EmailView) => void }) {
+  return <PermissionScope accountId={props.zone.cfAccountId} zoneId={props.zone.cfZoneId}>
+    <EmailRoutingBody {...props} />
+  </PermissionScope>;
+}
+
+function EmailRoutingBody({ zone, view, onView }: { zone: Zone; view: EmailView; onView: (view: EmailView) => void }) {
   const { t } = useTranslation();
-  const canWrite = useNetworkWrite();
+  const canWrite = useCan('dns:write');
+  // Destination addresses belong to the account: a binding on this zone alone does not reach them.
+  const user = usePrincipal();
+  const canReadAddresses = can(user, 'asset:read', { accountId: zone.cfAccountId });
+  const canWriteAddresses = can(user, 'dns:write', { accountId: zone.cfAccountId });
   const routing = useEmailRouting(zone);
   const refreshing = routing.isFetching;
   return <div className="grid min-w-0 gap-4">
     <NetDetailHeader back={null} title={zone.name}
-      meta={<EmailStatusBadge settings={routing.data?.settings} />}
+      meta={<><EmailStatusBadge settings={routing.data?.settings} /><ReadOnlyHint needs={['dns:write']} /></>}
       description={zone.accountName ?? undefined}
       actions={<Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} loading={refreshing} {...hotkey('r')} onClick={() => {
         void queryClient.invalidateQueries({ queryKey: netKeys.email(zone.cfZoneId) });
@@ -60,6 +73,7 @@ function EmailRoutingConsole({ zone, view, onView }: { zone: Zone; view: EmailVi
     ]} />
     {view === 'overview' && <EmailOverviewTab zone={zone} canWrite={canWrite} onView={onView} />}
     {view === 'rules' && <EmailRulesTab zone={zone} canWrite={canWrite} onView={onView} />}
-    {view === 'addresses' && <EmailAddressesTab zone={zone} canWrite={canWrite} />}
+    {view === 'addresses' && (canReadAddresses ? <EmailAddressesTab zone={zone} canWrite={canWriteAddresses} />
+      : <PermissionScope accountId={zone.cfAccountId}><NoAccess needs="asset:read" note={t('acc_accountScopeNote')} /></PermissionScope>)}
   </div>;
 }

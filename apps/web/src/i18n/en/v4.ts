@@ -120,7 +120,6 @@ export const enV4 = {
   zs_saved: "{{name}} updated",
   zs_failed: "Could not update {{name}}",
   zs_unavailable: "Not available for this zone",
-  zs_needsPlan: "Requires {{plan}}",
   zs_reset: "Reset",
   dr_emptyHint: "A drift monitor periodically compares a zone against a blueprint and alerts or reconciles when someone changes a setting outside FlareHub.",
   typeToConfirm: "Type {{name}} to confirm",

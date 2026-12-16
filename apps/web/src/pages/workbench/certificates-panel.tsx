@@ -12,12 +12,9 @@ import { EmptyState, PanelError, RowActions } from '../../components/layout';
 import { CodeArea } from '../../components/rules-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { CopyButton, Panel, Segmented } from '../../components/workbench-ui';
-import {
-  certificatesApi, hasCapability, queryClient,
-  type CertificateAuthority, type CertificateOrder, type CertificatePack, type CertificateValidationMethod,
-} from '../../lib/api';
+import { certificatesApi, queryClient, type CertificateAuthority, type CertificateOrder, type CertificatePack, type CertificateValidationMethod } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
+import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const certificatesKey = (zoneId: string) => ['zone', zoneId, 'certificates'] as const;
@@ -166,8 +163,7 @@ function OrderDialog({ zoneId, zoneName, quota, onClose, onOrdered }: {
  */
 export function CertificatesPanel({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'ssl:write');
+  const canWrite = useCan('ssl:write');
   const { item } = route.useSearch();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState<CertificatePack | null>(null);

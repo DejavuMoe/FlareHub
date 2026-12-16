@@ -661,6 +661,8 @@ describe('DNS workbench', () => {
     expect(list.status).toBe(200);
     const snap = list.body.snapshots.find((s: any) => s.resourceType === 'dns_records');
     expect(snap.summary).toContain('Bulk replace');
+    // The list says what a rollback needs, so the UI offers it only to someone allowed to do it.
+    expect(snap.rollbackCapability).toBe('dns:write');
 
     const diff = await owner.get(`/api/snapshots/${snap.id}/diff`);
     expect(diff.status).toBe(200);

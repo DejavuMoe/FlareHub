@@ -14,7 +14,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { Principal } from '../lib/api';
-import { hasCapability } from '../lib/api';
+import { can } from '../lib/permissions';
 import { GO_KEYS } from '../lib/hotkeys';
 import { NAV_GROUPS, NAV_ICONS, type NavItem } from '../lib/navigation';
 import { Modal } from './ui';
@@ -99,7 +99,7 @@ function switchTab(layer: HTMLElement, pick: (tabs: HTMLElement[], current: numb
 }
 
 function visibleItems(user: Principal): NavItem[] {
-  return NAV_GROUPS.flatMap((group) => group.items).filter((item) => !item.capability || hasCapability(user, item.capability));
+  return NAV_GROUPS.flatMap((group) => group.items).filter((item) => !item.capability || can(user, item.capability));
 }
 
 export function useGlobalKeys({ user, pathname, openPalette, openHelp, enabled }: {

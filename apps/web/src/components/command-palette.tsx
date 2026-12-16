@@ -19,7 +19,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { loadEnglish } from '../i18n';
 import {
-  api, blueprintsApi, hasCapability, openapiApi, zonesQuery, type AssetMatch, type Principal, type Zone,
+  api, blueprintsApi, openapiApi, zonesQuery, type AssetMatch, type Principal, type Zone,
 } from '../lib/api';
 import { usePageCommands, useRecentZones } from '../lib/commands';
 import { goKeyFor } from '../lib/hotkeys';
@@ -27,6 +27,7 @@ import { encodeQuickRecord, parseIntents, type Intent, type ZoneVerb } from '../
 import { NAV_GROUPS, NAV_ICONS, WORKBENCH_TABS, WORKBENCH_TAB_ICONS, type WorkbenchTab } from '../lib/navigation';
 import { useDensity, useTheme } from '../lib/preferences';
 import { ErrorNotice } from './ui';
+import { can } from '../lib/permissions';
 
 type PaletteItem = {
   id: string;
@@ -74,7 +75,7 @@ export function CommandCenter({ open, onClose, user, contextZone, onShortcuts, o
   const [query, setQuery] = useState('');
   const current = input.trim();
   const needle = current.toLowerCase();
-  const canOpenapi = hasCapability(user, 'openapi:read');
+  const canOpenapi = can(user, 'openapi:read');
 
   useEffect(() => {
     if (!open || !current) return;
@@ -192,7 +193,7 @@ export function CommandCenter({ open, onClose, user, contextZone, onShortcuts, o
 
   /* ---- Destinations ---- */
   const navItems: PaletteItem[] = NAV_GROUPS.flatMap((group) => group.items
-    .filter((item) => !item.capability || hasCapability(user, item.capability))
+    .filter((item) => !item.capability || can(user, item.capability))
     .filter((item) => !current || matches(needle, t(item.label), t(item.label, { lng: 'en' }), item.key, t(group.label ?? 'navg_overview')))
     .map((item): PaletteItem => {
       const key = goKeyFor(item.key);

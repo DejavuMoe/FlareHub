@@ -8,16 +8,13 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
 import { Panel, Segmented, SettingRow, SuccessNote, ttlLabel } from '../../components/workbench-ui';
-import {
-  ApiError, cacheApi, hasCapability, queryClient, sslApi,
-  type CacheSettingsPatch, type CertificateAuthority, type FieldResult, type Hsts, type OnOff, type PurgeInput, type SslMode, type SslPatch, type TlsVersion,
-} from '../../lib/api';
-import { usePrincipal } from '../auth';
+import { ApiError, cacheApi, queryClient, sslApi, type CacheSettingsPatch, type CertificateAuthority, type FieldResult, type Hsts, type OnOff, type PurgeInput, type SslMode, type SslPatch, type TlsVersion } from '../../lib/api';
 import { CertificatesPanel } from './certificates-panel';
 import { CLIENT_CERTIFICATE_ITEMS, ClientCertificatesPanel } from './client-certificates-panel';
 import { CustomCertificatesPanel } from './custom-certificates-panel';
 import { OriginCaPanel } from './origin-ca-panel';
 import { ORIGIN_PULL_ITEMS, OriginPullsPanel } from './origin-pulls-panel';
+import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
@@ -42,8 +39,7 @@ function useResultMessage() {
 
 function SslPanel({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'ssl:write');
+  const canWrite = useCan('ssl:write');
   const message = useResultMessage();
   const [notice, setNotice] = useState('');
   const [risky, setRisky] = useState<SslPatch | null>(null);
@@ -162,8 +158,7 @@ function formatCountdown(seconds: number) {
 
 function CachePanel({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canPurge = hasCapability(user, 'cache:purge');
+  const canPurge = useCan('cache:purge');
   const message = useResultMessage();
   const [notice, setNotice] = useState('');
   const [mode, setMode] = useState<'files' | 'hosts' | 'tags' | 'prefixes'>('files');

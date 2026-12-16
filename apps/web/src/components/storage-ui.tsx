@@ -7,14 +7,14 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { CaretRightIcon, DatabaseIcon } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hasCapability } from '../lib/api';
-import { usePrincipal } from '../pages/auth';
+
 import { Select } from './ui';
 import { formatBytes, formatValue } from './workbench-ui';
+import { useCan } from './access';
 
-/** Every KV / D1 / R2 write needs `platform:write`. */
+/** Every KV / D1 / R2 write needs `platform:write` on the page's account. */
 export function useCanWriteStorage() {
-  return hasCapability(usePrincipal(), 'platform:write');
+  return useCan('platform:write');
 }
 
 /** Value that follows `value` after `delay` ms without changes (search fields). */

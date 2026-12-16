@@ -11,6 +11,7 @@ import { DiffList, JsonView, Panel } from '../../components/workbench-ui';
 import { queryClient, snapshotsApi, type Snapshot } from '../../lib/api';
 import { notify } from '../../lib/toast';
 import { DataTable, tableColumns } from '../../components/data-table';
+import { useCanCheck } from '../../components/access';
 
 const snapshotsKey = (zoneId: string) => ['zone', zoneId, 'snapshots'] as const;
 
@@ -18,7 +19,8 @@ function DiffDialog({ snapshot, others, onClose, onRollback }: {
   snapshot: Snapshot;
   others: Snapshot[];
   onClose: () => void;
-  onRollback: () => void;
+  /** Left out when the user may not roll this snapshot back. */
+  onRollback?: () => void;
 }) {
   const { t } = useTranslation();
   const [against, setAgainst] = useState('current');
@@ -64,7 +66,7 @@ function DiffDialog({ snapshot, others, onClose, onRollback }: {
         : <JsonView value={detail.data.snapshot.state} />)}
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>{t('close')}</Button>
-        <Button variant="destructive" icon={ArrowCounterClockwiseIcon} onClick={onRollback}>{t('rollback')}</Button>
+        {onRollback && <Button variant="destructive" icon={ArrowCounterClockwiseIcon} onClick={onRollback}>{t('rollback')}</Button>}
       </div>
     </div>
   </Modal>;
@@ -75,6 +77,9 @@ export function SnapshotsTab({ zoneId }: { zoneId: string }) {
   const [viewing, setViewing] = useState<Snapshot | null>(null);
   const [rollingBack, setRollingBack] = useState<Snapshot | null>(null);
   const [resource, setResource] = useState('');
+  // Rolling back needs the permission that changes that kind of resource (DNS, SSL, a ruleset …).
+  const check = useCanCheck();
+  const canRollback = (snapshot: Snapshot) => check(snapshot.rollbackCapability);
   const list = useQuery({ queryKey: snapshotsKey(zoneId), queryFn: ({ signal }) => snapshotsApi.list(zoneId, 200, signal) });
   const rollback = useMutation({
     mutationFn: (snapshot: Snapshot) => snapshotsApi.rollback(snapshot.id),
@@ -117,14 +122,14 @@ export function SnapshotsTab({ zoneId }: { zoneId: string }) {
           <Table.Cell>
             <div className="flex items-center justify-end gap-1">
               <Button size="sm" icon={GitDiffIcon} onClick={() => setViewing(snapshot)}>{t('diff')}</Button>
-              <RowActions actions={[{ label: t('rollback'), icon: ArrowCounterClockwiseIcon, danger: true,
+              <RowActions actions={[canRollback(snapshot) && { label: t('rollback'), icon: ArrowCounterClockwiseIcon, danger: true,
                 onSelect: () => { rollback.reset(); setRollingBack(snapshot); } }]} />
             </div>
           </Table.Cell>
         </Table.Row>)}
       </DataTable>}
     {viewing && !rollingBack && <DiffDialog snapshot={viewing} others={snapshots} onClose={() => setViewing(null)}
-      onRollback={() => { rollback.reset(); setRollingBack(viewing); }} />}
+      onRollback={canRollback(viewing) ? () => { rollback.reset(); setRollingBack(viewing); } : undefined} />}
     {rollingBack && <Confirm
       title={t('rollbackTitle')}
       description={t('rollbackPrompt', { summary: rollingBack.summary, time: new Date(rollingBack.createdAt).toLocaleString() })}

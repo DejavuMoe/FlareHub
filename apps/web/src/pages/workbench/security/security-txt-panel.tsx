@@ -14,18 +14,18 @@ import { DetailList, EmptyState, PanelError, SkeletonRows } from '../../../compo
 import { DialogActions } from '../../../components/network-ui';
 import { ErrorNotice, Modal } from '../../../components/ui';
 import { CopyButton, Panel } from '../../../components/workbench-ui';
-import { hasCapability, queryClient } from '../../../lib/api';
+import { queryClient } from '../../../lib/api';
 import { securityTxtApi, securityTxtKey, type SecurityTxt, type SecurityTxtView } from '../../../lib/api-security';
 import { useCommands } from '../../../lib/commands';
 import { hotkey } from '../../../lib/hotkeys';
 import { optimistic } from '../../../lib/optimistic';
 import { notify } from '../../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../../lib/undo';
-import { usePrincipal } from '../../auth';
 import {
   FIELD_SCHEMES, URI_FIELDS, expiresState, fromDateInput, invalidUri, languagesValid, monthsAhead, readUriLines, renderSecurityTxt, toDateInput,
   type UriField,
 } from './protection-model';
+import { useCan, ReadOnlyNote } from '../../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const EDIT_ITEM = 'securitytxt-edit';
@@ -38,7 +38,7 @@ const OPTIONAL_FIELDS: UriField[] = ['encryption', 'acknowledgments', 'hiring', 
  */
 export function SecurityTxtPanel({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
-  const canWrite = hasCapability(usePrincipal(), 'tweaks:write');
+  const canWrite = useCan('tweaks:write');
   const { item } = route.useSearch();
   const navigate = useNavigate();
   const key = securityTxtKey(zoneId);
@@ -157,7 +157,7 @@ export function SecurityTxtPanel({ zoneId }: { zoneId: string }) {
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-kumo-hairline px-4 py-2.5">
               {canWrite ? <Button size="sm" variant="ghost" icon={TrashIcon} className="text-kumo-danger" onClick={remove}>{t('stx_delete')}</Button>
-                : <span className="text-xs text-kumo-subtle">{t('stx_readOnly', { cap: t('capTweaks') })}</span>}
+                : <ReadOnlyNote needs="tweaks:write" />}
             </div>
           </>}
     {item === EDIT_ITEM && canWrite && data && <SecurityTxtDialog key={file ? 'edit' : 'new'} zone={zoneName} url={data.url} file={file}

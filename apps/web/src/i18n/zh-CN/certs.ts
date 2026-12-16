@@ -118,7 +118,7 @@ export const zhCNCerts: typeof enCerts = {
   cc_quotaNone: "此站点没有自定义证书额度，Cloudflare 会拒绝上传。请联系 Cloudflare 为站点套餐加入自定义证书。",
   cc_quotaFull: "此站点的 {{quota}} 张自定义证书额度已用完。请先删除或替换一张，否则 Cloudflare 会拒绝上传。",
   cc_plan: "自定义证书需要商业版或企业版",
-  cc_planDescription: "此站点使用{{plan}}套餐。访客使用通用证书，以及上方订购的高级证书。",
+  cc_planDescription: "访客使用通用证书，以及上方订购的高级证书。",
   cc_empty: "没有自定义证书",
   cc_emptyDescription: "访客使用 Cloudflare 管理的证书。需要特定机构签发的证书（例如 EV、OV 证书）时，在这里上传。",
   cc_keylessVia: "私钥由 {{name}} 保管",

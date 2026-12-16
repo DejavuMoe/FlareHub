@@ -116,7 +116,7 @@ export const enCerts = {
   cc_quotaNone: "This zone has no custom certificate allowance, so Cloudflare will refuse an upload. Ask Cloudflare to add custom certificates to the zone's plan.",
   cc_quotaFull: "All {{quota}} custom certificates of this zone are in use. Delete or replace one, or Cloudflare will refuse the upload.",
   cc_plan: "Custom certificates need a Business or Enterprise plan",
-  cc_planDescription: "This zone is on the {{plan}} plan. Its visitors get the Universal certificate and any advanced certificates ordered above.",
+  cc_planDescription: "Visitors get the Universal certificate and any advanced certificates ordered above.",
   cc_empty: "No custom certificates",
   cc_emptyDescription: "Visitors get the certificates Cloudflare manages. Upload one when you need a certificate from a specific authority, such as an EV or OV certificate.",
   cc_keylessVia: "Key held by {{name}}",

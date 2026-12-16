@@ -20,8 +20,13 @@ const DiffQuery = z.object({ against: z.string().trim().min(1).default('current'
 export const zoneSnapshotRoutes = new Hono<AppEnv>().use(requireAuth).get('/', queryParams(ListQuery), async (c) => {
   const ctx = await zoneFromRequest(c);
   const rows = listSnapshots(ctx.zone.cfZoneId, c.req.valid('query').limit);
-  return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name }, snapshots: rows.map((r) => serializeSnapshot(r)) });
+  return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name }, snapshots: rows.map((r) => withRollback(serializeSnapshot(r))) });
 });
+
+/** Adds the capability a rollback needs, so the UI offers it only to someone the server will let do it. */
+function withRollback<T extends { resourceType: string; resourceKey: string | null }>(snapshot: T) {
+  return { ...snapshot, rollbackCapability: capabilityForResource(snapshot.resourceType as ResourceType, snapshot.resourceKey) };
+}
 
 async function loadSnapshot(c: { req: { param(name: string): string | undefined } }) {
   const id = c.req.param('id');
@@ -37,7 +42,7 @@ export const snapshotRoutes = new Hono<AppEnv>()
   .get('/:id', async (c) => {
     const row = await loadSnapshot(c);
     await resolveZoneFor(c.get('principal'), row.cfZoneId, 'asset:read');
-    return c.json({ snapshot: serializeSnapshot(row, true) });
+    return c.json({ snapshot: withRollback(serializeSnapshot(row, true)) });
   })
 
   .get('/:id/diff', queryParams(DiffQuery), async (c) => {

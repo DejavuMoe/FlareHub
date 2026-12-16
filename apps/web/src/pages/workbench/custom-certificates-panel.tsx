@@ -3,7 +3,7 @@ import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Table } from '@cloudflare/kumo/components/table';
 import {
-  ArrowDownIcon, ArrowUpIcon, ArrowsDownUpIcon, ArrowsClockwiseIcon, FileArrowUpIcon, KeyIcon, LockKeyIcon, PlusIcon, SealCheckIcon, TrashIcon,
+  ArrowDownIcon, ArrowUpIcon, ArrowsDownUpIcon, ArrowsClockwiseIcon, FileArrowUpIcon, KeyIcon, PlusIcon, SealCheckIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
@@ -14,13 +14,10 @@ import { EmptyState, PanelError, RowActions } from '../../components/layout';
 import { FieldMessage } from '../../components/rules-ui';
 import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { Panel, Segmented } from '../../components/workbench-ui';
-import {
-  ApiError, customCertificatesApi, hasCapability, queryClient,
-  type BundleMethod, type CustomCertificate, type CustomCertificateList, type CustomCertificateUpload, type GeoRestriction,
-} from '../../lib/api';
+import { ApiError, customCertificatesApi, queryClient, type BundleMethod, type CustomCertificate, type CustomCertificateList, type CustomCertificateUpload, type GeoRestriction } from '../../lib/api';
 import { notify } from '../../lib/toast';
-import { usePrincipal } from '../auth';
 import { Expiry, Hosts } from './certificates-panel';
+import { useCan, PlanLocked } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const customKey = (zoneId: string) => ['zone', zoneId, 'custom-certificates'] as const;
@@ -286,7 +283,7 @@ function KeylessPanel({ list }: { list: UseQueryResult<CustomCertificateList> })
   return <Panel title={<span className="inline-flex items-center gap-2"><KeyIcon size={16} aria-hidden />{t('cc_keylessTitle')}</span>}
     description={t('cc_keylessDescription')}>
     {list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
-      : data && !enterprise ? <EmptyState compact icon={LockKeyIcon} title={t('cc_keylessPlan')} description={t('cc_keylessPlanDescription')} />
+      : data && !enterprise ? <PlanLocked need="enterprise" current={data.zone.plan} title={t('cc_keylessPlan')} description={t('cc_keylessPlanDescription')} />
       : <DataTable label={t('cc_keylessTitle')} columns={columns} loading={list.isPending} minWidth="36rem"
         empty={!list.isPending && servers.length === 0 && <EmptyState compact icon={KeyIcon} title={t('cc_keylessEmpty')} description={t('cc_keylessEmptyDescription')} />}>
         {servers.map((server) => <Table.Row key={server.id}>
@@ -309,8 +306,7 @@ function KeylessPanel({ list }: { list: UseQueryResult<CustomCertificateList> })
  */
 export function CustomCertificatesPanel({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'ssl:write');
+  const canWrite = useCan('ssl:write');
   const { item } = route.useSearch();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState<CustomCertificate | null>(null);
@@ -350,7 +346,7 @@ export function CustomCertificatesPanel({ zoneId }: { zoneId: string }) {
         {certificates.length > 0 ? uploadButton : null}
       </> : null}>
       {list.isError ? <PanelError error={list.error} retry={() => void list.refetch()} />
-        : data && !data.available ? <EmptyState compact icon={LockKeyIcon} title={t('cc_plan')} description={t('cc_planDescription', { plan: t(data.zone.plan) })} />
+        : data && !data.available ? <PlanLocked need="business" current={data.zone.plan} title={t('cc_plan')} description={t('cc_planDescription')} />
         : <>
           {data?.quota === 0 && <div className="px-4 pt-4"><Banner size="sm" variant="alert" description={t('cc_quotaNone')} /></div>}
           <DataTable label={t('cc_title')} columns={columns} loading={list.isPending} minWidth="52rem"

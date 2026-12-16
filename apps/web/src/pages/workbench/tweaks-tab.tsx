@@ -7,11 +7,11 @@ import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading } from '../../components/ui';
 import { Stat } from '../../components/layout';
 import { AvailabilityBadge, Panel, PlanBadge, formatValue } from '../../components/workbench-ui';
-import { ApiError, cacheApi, hasCapability, tweaksApi, type TweakAudit, type TweakValue } from '../../lib/api';
+import { ApiError, cacheApi, tweaksApi, type TweakAudit, type TweakValue } from '../../lib/api';
 import { optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { notifyWithUndo } from '../../lib/undo';
-import { usePrincipal } from '../auth';
+import { useCan } from '../../components/access';
 
 const tweaksKey = (zoneId: string) => ['zone', zoneId, 'tweaks'] as const;
 type TweakList = Awaited<ReturnType<typeof tweaksApi.list>>;
@@ -80,9 +80,8 @@ function TweakRow({ tweak, canWrite, busy, onApply }: {
 
 export function TweaksTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'tweaks:write');
-  const canPurge = hasCapability(user, 'cache:purge');
+  const canWrite = useCan('tweaks:write');
+  const canPurge = useCan('cache:purge');
   const [purgeSuggested, setPurgeSuggested] = useState(false);
   const [forcing, setForcing] = useState<{ tweak: TweakAudit; value: TweakValue } | null>(null);
   const [confirmPurge, setConfirmPurge] = useState(false);

@@ -232,10 +232,6 @@ export const credentialsQuery = queryOptions({
   queryFn: ({ signal }) => api<{ credentials: Credential[] }>('/credentials', { signal }),
 });
 
-export function hasCapability(user: Principal, capability: Capability) {
-  return user.isOwner || user.bindings.some((binding) => binding.capabilities.includes(capability));
-}
-
 export function endpoint(path: string, id: string) {
   return path + '/' + encodeURIComponent(id);
 }
@@ -1204,6 +1200,8 @@ export interface Snapshot {
   createdBy: string | null;
   createdAt: number;
   state?: unknown;
+  /** What a rollback needs: the permission that changes this kind of resource. */
+  rollbackCapability: Capability;
 }
 export interface DiffEntry {
   path: string;

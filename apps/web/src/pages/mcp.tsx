@@ -15,7 +15,7 @@ import { EmptyState, PageHeader, PanelError, RowActions, SkeletonBlock, Skeleton
 import { Confirm, DateValue, ErrorNotice, Modal, Select } from '../components/ui';
 import { CopyButton, DryRunView, JobStatusBadge, JsonView, Panel, RiskBadge, Segmented } from '../components/workbench-ui';
 import {
-  ApiError, accountsQuery, approvalsQuery, hasCapability, mcpApi, queryClient, zonesQuery,
+  ApiError, accountsQuery, approvalsQuery, mcpApi, queryClient, zonesQuery,
   type Approval, type CreateMcpTokenInput, type McpToken, type RiskLevel,
 } from '../lib/api';
 import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
@@ -24,6 +24,8 @@ import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
 import { useSearchState } from '../lib/search-state';
 import { sortRows, useUrlSort } from '../lib/table-sort';
+import { can } from '../lib/permissions';
+import { ReadOnlyHint } from '../components/access';
 
 const route = getRouteApi('/_app/integrations/mcp');
 const tokensKey = ['mcp', 'tokens'] as const;
@@ -181,7 +183,7 @@ function TokensPanel() {
   const { t, i18n } = useTranslation();
   const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
-  const canCreate = hasCapability(user, 'mcp:token_manage');
+  const canCreate = can(user, 'mcp:token_manage');
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<(McpToken & { token: string }) | null>(null);
   const [revoking, setRevoking] = useState<McpToken | null>(null);
@@ -271,7 +273,7 @@ type ApprovalFilter = typeof APPROVAL_FILTERS[number];
 function ApprovalCard({ approval, zoneName, accountName, highlight }: { approval: Approval; zoneName?: string; accountName?: string; highlight: boolean }) {
   const { t } = useTranslation();
   const user = usePrincipal();
-  const canDecide = hasCapability(user, 'approval:decide');
+  const canDecide = can(user, 'approval:decide');
   const [open, setOpen] = useState(highlight || approval.status === 'pending');
   const decide = useMutation({
     mutationFn: (decision: 'approve' | 'reject') => decision === 'approve' ? mcpApi.approve(approval.id) : mcpApi.reject(approval.id),
@@ -367,7 +369,7 @@ export function McpPage() {
   const approvals = useQuery(approvalsQuery);
   const pending = approvals.data?.approvals.filter((item) => item.status === 'pending').length ?? 0;
   return <>
-    <PageHeader title={t('mcpGateway')} description={t('mcpGatewayDescription')} />
+    <PageHeader title={t('mcpGateway')} description={t('mcpGatewayDescription')} meta={<ReadOnlyHint needs={['mcp:token_manage', 'approval:decide']} />} />
     <Tabs variant="underline" value={tab}
       onValueChange={(value) => void navigate({ to: '/integrations/mcp', search: { tab: value === 'approvals' ? 'approvals' : 'tokens' }, replace: true })}
       tabs={[

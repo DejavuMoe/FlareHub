@@ -191,15 +191,14 @@ export function WorkersPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const search = route.useSearch();
-  const canWrite = useCanWriteCompute();
   const [creating, setCreating] = useState(false);
   const go = (next: { account?: string; item?: string; view?: string; q?: string; sort?: string }, replace = false) =>
     void navigate({ to: '/workers', search: next, replace });
   const view: WorkerView = VIEWS.includes(search.view as WorkerView) ? (search.view as WorkerView) : 'overview';
 
-  return <AccountPage title={t('nav_workers')} description={t('workersPageDescription')} account={search.account}
+  return <AccountPage title={t('nav_workers')} description={t('workersPageDescription')} account={search.account} needs={['platform:write']}
     onAccount={(account) => go({ account }, true)}
-    actions={() => canWrite && !search.item
+    actions={(_, canWrite) => canWrite && !search.item
       ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('cmp_createWorker')}</Button> : null}>
     {(accountId) => search.item
       ? <WorkerDetail key={accountId + ':' + search.item} accountId={accountId} name={search.item} view={view}

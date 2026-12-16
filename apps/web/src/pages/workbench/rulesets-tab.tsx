@@ -11,14 +11,13 @@ import { EmptyState, ListItem, Panel, SearchField, SkeletonBlock, SkeletonRows, 
 import { QuotaBar, QuotaCount } from '../../components/rules-ui';
 import { ErrorNotice } from '../../components/ui';
 import { PlanBadge } from '../../components/workbench-ui';
-import { ApiError, hasCapability, queryClient } from '../../lib/api';
+import { ApiError, queryClient } from '../../lib/api';
 import {
   rulesApi, rulesKey, type PhaseState, type RuleOperationResult, type RulesOverview, type RulesetRule, type RulesetSnapshotState,
 } from '../../lib/api-rules';
 import { optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { commitPending, deleteWithUndo } from '../../lib/undo';
-import { usePrincipal } from '../auth';
 import { ruleFromTemplate, templateRuleFrom } from './rule-templates';
 import { RuleTester } from './rules-tools';
 import { PhaseJsonEditor } from './rules/phase-json-editor';
@@ -28,6 +27,7 @@ import { usesRegex } from './rules/rule-model';
 import { RulesTable, type RuleRowAction } from './rules/rules-table';
 import { TemplateFormModal, type TemplateFormTarget } from './rules/template-form';
 import { TemplatePicker, templateCategories, useTemplates } from './rules/template-picker';
+import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
@@ -45,8 +45,7 @@ const ruleName = (rule: RulesetRule, fallback: string) =>
  */
 export function RulesetsTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
-  const user = usePrincipal();
-  const canWrite = hasCapability(user, 'rulesets:write');
+  const canWrite = useCan('rulesets:write');
   const { view, item } = route.useSearch();
   const navigate = useNavigate();
   const overview = useQuery({ queryKey: rulesKey(zoneId), queryFn: ({ signal }) => rulesApi.overview(zoneId, signal) });

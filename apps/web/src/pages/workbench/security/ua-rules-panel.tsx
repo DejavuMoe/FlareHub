@@ -16,7 +16,7 @@ import { DetailList, EmptyState, PanelError, RowActions, SearchField } from '../
 import { DialogActions } from '../../../components/network-ui';
 import { ErrorNotice, Modal, Select } from '../../../components/ui';
 import { CopyButton, Panel } from '../../../components/workbench-ui';
-import { hasCapability, queryClient } from '../../../lib/api';
+import { queryClient } from '../../../lib/api';
 import {
   UA_RULE_MODES, uaRuleInput, uaRulesApi, uaRulesKey, type UaRule, type UaRuleInput, type UaRuleList, type UaRuleMode,
 } from '../../../lib/api-security';
@@ -26,9 +26,9 @@ import { optimistic } from '../../../lib/optimistic';
 import { sortRows, useUrlSort } from '../../../lib/table-sort';
 import { notify } from '../../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../../lib/undo';
-import { usePrincipal } from '../../auth';
 import { looksLikeWildcard, sortUaRules, uaMatches } from './firewall-tools-model';
 import { CustomRulesTip, shorten, ToolQuota } from './tools-ui';
+import { useCan } from '../../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 export const UA_ITEM = 'ua-';
@@ -46,7 +46,7 @@ function modeVariant(mode: string): BadgeVariant {
  */
 export function UaRulesPanel({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
-  const canWrite = hasCapability(usePrincipal(), 'rulesets:write');
+  const canWrite = useCan('rulesets:write');
   const { item, q = '' } = route.useSearch();
   const navigate = useNavigate();
   const [sort, toggleSort] = useUrlSort();

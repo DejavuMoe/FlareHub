@@ -25,6 +25,15 @@ export type Capability = (typeof CAPABILITIES)[number];
 
 export const CapabilitySchema = z.enum(CAPABILITIES);
 
+/**
+ * System-wide capabilities that only make sense globally: a binding scoped to an account or zone never
+ * grants them (otherwise a zone-scoped Admin could manage users or credentials).
+ */
+export const GLOBAL_ONLY_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
+  'system:admin',
+  'credential:manage',
+]);
+
 export const SCOPE_TYPES = ['global', 'account', 'zone'] as const;
 export type ScopeType = (typeof SCOPE_TYPES)[number];
 export const ScopeTypeSchema = z.enum(SCOPE_TYPES);
