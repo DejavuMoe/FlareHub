@@ -248,7 +248,7 @@ export function zoneApiObject(zone: DemoZone): Record<string, unknown> {
     modified_on: zone.modifiedOn,
     activated_on: zone.activatedOn,
     verification_key: `${hex(`verify:${zone.id}`, 9)}-${hex(`verify2:${zone.id}`, 9)}`,
-    meta: { step: 4, custom_certificate_quota: zone.plan === 'free' ? 0 : 1, page_rule_quota: 3, phishing_detected: false },
+    meta: { step: 4, custom_certificate_quota: { free: 0, pro: 0, business: 5, enterprise: 10 }[zone.plan], page_rule_quota: 3, phishing_detected: false },
     owner: { id: null, type: 'organization', name: account?.name ?? null },
     account: { id: zone.accountId, name: account?.name ?? zone.accountId },
     permissions: ['#zone:read', '#zone:edit', '#dns_records:read', '#dns_records:edit', '#zone_settings:read', '#zone_settings:edit'],

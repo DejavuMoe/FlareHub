@@ -117,7 +117,7 @@
 - ✅ Origin CA 证书的签发（服务端生成密钥与 CSR，私钥仅展示一次、不落盘）、列表、吊销（MCP：`list_origin_certificates`）。
 - 客户端证书（mTLS）与按主机名启用。
 - Authenticated Origin Pulls 自带证书（域名级与按主机名）。
-- 自定义证书上传与优先级（Business 及以上）；Keyless SSL 只读。
+- ✅ 自定义证书上传、替换、优先级与删除（Business 及以上，上传前校验证书与私钥）；Keyless SSL 只读；SSL 页拆为设置 / 边缘证书 / 源站三个子视图。
 
 #### 5B DNS
 - DNS 设置：CNAME 展平、多提供商、SOA、NS TTL 等。

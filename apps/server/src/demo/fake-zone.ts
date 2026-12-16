@@ -1,6 +1,7 @@
 import { ZONE_SETTINGS, findZoneSetting, planAllows, zoneSettingValueError, type ZoneSettingDef } from '@flarehub/shared';
 import { accountById, allZones, zoneById, zoneByName, type DemoAccount, type DemoPlan, type DemoZone } from './data';
 import { registerAnalyticsRoutes } from './fake-analytics';
+import { registerCertificateRoutes } from './fake-certificates';
 import { onZoneDeleted, registerCoreRoutes } from './fake-core';
 import { registerDnsRoutes } from './fake-dns';
 import { registerRulesetRoutes } from './fake-rulesets';
@@ -768,7 +769,7 @@ function registerExplorerRoutes(): void {
     { hostname: req.zone.name, certificate_status: req.zone.status === 'active' ? 'active' : 'pending_validation', validation_method: 'txt', signature: 'ECDSAWithSHA256', brand_check: false },
   ]);
   // Products the demo zones do not use: valid, empty collections.
-  for (const path of ['custom_hostnames', 'pagerules', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'origin_tls_client_auth', 'custom_certificates', 'logpush/jobs', 'snippets']) {
+  for (const path of ['custom_hostnames', 'pagerules', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'origin_tls_client_auth', 'logpush/jobs', 'snippets']) {
     route('GET', `/zones/:zoneId/${path}`, (req) => page([], req.query));
   }
   route('GET', '/zones/:zoneId/subscription', (req) => ({
@@ -827,6 +828,7 @@ export function registerZoneRoutes(): void {
   registerAnalyticsRoutes();
   registerExplorerRoutes();
   registerOriginCaRoutes();
+  registerCertificateRoutes();
   onZoneDeleted((zone) => {
     settingsStore.delete(zone.id);
     extrasStore.delete(zone.id);
