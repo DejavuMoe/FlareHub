@@ -59,6 +59,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(Array.isArray(scan?.records), `${zone.name}: scanned DNS records`, JSON.stringify(scan).slice(0, 160));
     const dnsSettings = await read('dns-settings');
     ctx.check(typeof dnsSettings?.settings?.flattenAllCnames === 'boolean' && Array.isArray(dnsSettings?.nameServers), `${zone.name}: DNS settings`, JSON.stringify(dnsSettings).slice(0, 160));
+    const transfers = await read('dns-settings/transfers');
+    ctx.check(transfers && 'incoming' in transfers && 'outgoing' in transfers && !JSON.stringify(transfers).includes('secret'), `${zone.name}: zone transfers without TSIG secrets`, JSON.stringify(transfers).slice(0, 160));
     await read('firewall/access-rules');
     const rulesets = await read('rulesets');
     const tweaks = await read('tweaks');
@@ -252,6 +254,34 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(custom?.settings?.nameservers?.type === 'custom.account', 'the zone switches to the account nameservers');
     await ctx.send('PATCH', `${base}?confirm=true`, { nameservers: { type: 'cloudflare.standard' } });
     ctx.check((await ctx.get(base))?.settings?.nameservers?.type === 'cloudflare.standard', 'and back to Cloudflare\'s');
+  });
+
+  // ---- Account custom nameservers and zone transfers ---------------------------------------------------------------
+  await ctx.section('zone:dns-nameservers', async () => {
+    const zone = ctx.zone('northwind.example');
+    const settingsBase = `/api/zones/${zone.cfZoneId}/dns-settings`;
+    const accountBase = `/api/accounts/${zone.cfAccountId}/dns/custom-nameservers`;
+    const before: any[] = (await ctx.get(accountBase))?.nameservers ?? [];
+    ctx.check(before.length === 2, 'Northwind has two custom nameservers', JSON.stringify(before).slice(0, 160));
+    // Cloudflare decides which names are allowed; its refusals arrive as upstream errors.
+    await ctx.send('POST', accountBase, { name: 'ns.elsewhere.example', set: 2 }, { expect: 502 });
+    const added = await ctx.send('POST', accountBase, { name: 'ns3.northwind.example', set: 2 }, { expect: 201 });
+    ctx.check(added?.nameserver?.set === 2 && added?.nameserver?.addresses?.length === 2, 'a new custom nameserver comes with its glue addresses', JSON.stringify(added).slice(0, 160));
+    await ctx.send('POST', accountBase, { name: 'ns3.northwind.example', set: 2 }, { expect: 502 });
+    const settings = await ctx.get(settingsBase);
+    ctx.check(settings?.canManageNameservers === true && settings?.customNameservers?.some((ns: any) => ns.name === 'ns3.northwind.example' && ns.set === 2), 'the zone can now pick set 2');
+    // A set the zone uses cannot be removed until the zone moves away from it.
+    await ctx.send('PATCH', `${settingsBase}?confirm=true`, { nameservers: { type: 'custom.account', nsSet: 2 } });
+    await ctx.send('DELETE', `${accountBase}/ns3.northwind.example`, undefined, { expect: 502 });
+    await ctx.send('PATCH', `${settingsBase}?confirm=true`, { nameservers: { type: 'cloudflare.standard' } });
+    await ctx.send('DELETE', `${accountBase}/ns3.northwind.example`);
+    ctx.check(((await ctx.get(accountBase))?.nameservers ?? []).length === 2, 'and it can be removed again');
+
+    const transfers = await ctx.get(`${settingsBase}/transfers`);
+    ctx.check(transfers?.incoming === null && transfers?.outgoing?.status === 'Enabled' && transfers?.outgoing?.peers?.length === 2
+      && transfers.outgoing.peers.every((peer: any) => peer.name && peer.ip), 'northwind.example sends its zone to two named peers', JSON.stringify(transfers).slice(0, 200));
+    const quiet = await ctx.get(`/api/zones/${ctx.zone('northwind-labs.example').cfZoneId}/dns-settings/transfers`);
+    ctx.check(quiet?.incoming === null && quiet?.outgoing === null && quiet?.denied === false, 'a zone without transfers reports none');
   });
 
   // ---- DNS record scan: review, rollback, conflicts, a new scan ----------------------------------------------------

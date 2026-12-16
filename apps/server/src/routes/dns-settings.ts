@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { hasCapability } from '../auth/rbac';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
@@ -40,10 +41,132 @@ interface CfZoneDetail {
   vanity_name_servers?: string[];
 }
 
-interface CfCustomNameserver {
+export interface CfCustomNameserver {
   ns_name?: string;
   ns_set?: number;
   status?: string;
+  zone_tag?: string;
+  dns_records?: Array<{ type?: string; value?: string }>;
+}
+
+/** An account custom nameserver, with the addresses to register as glue records at the registrar. */
+export function serializeCustomNameserver(ns: CfCustomNameserver & { ns_name: string }) {
+  return {
+    name: ns.ns_name,
+    set: ns.ns_set ?? 1,
+    status: ns.status ?? null,
+    addresses: (ns.dns_records ?? []).map((r) => r.value).filter((v): v is string => typeof v === 'string'),
+  };
+}
+
+export type CustomNameserver = ReturnType<typeof serializeCustomNameserver>;
+
+export async function listCustomNameservers(auth: ZoneContext['auth'], cfAccountId: string, priority: ZoneContext['priority']): Promise<CustomNameserver[]> {
+  const { result } = await cfFetch<CfCustomNameserver[]>(auth, `/accounts/${seg('accountId', cfAccountId)}/custom_ns`, { priority });
+  return (Array.isArray(result) ? result : [])
+    .filter((ns): ns is CfCustomNameserver & { ns_name: string } => typeof ns.ns_name === 'string')
+    .map(serializeCustomNameserver)
+    .sort((a, b) => a.set - b.set || a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------------------------------
+// Zone transfers (Secondary DNS), read only
+// ---------------------------------------------------------------------------------------
+
+interface CfTransferConfig {
+  id?: string;
+  name?: string;
+  peers?: string[];
+  soa_serial?: number;
+  auto_refresh_seconds?: number;
+  checked_time?: string;
+  created_time?: string;
+  modified_time?: string;
+  last_transferred_time?: string;
+}
+
+interface CfPeer {
+  id: string;
+  name?: string;
+  ip?: string;
+  port?: number;
+  ixfr_enable?: boolean;
+  tsig_id?: string | null;
+}
+
+interface CfTsig {
+  id: string;
+  name?: string;
+  algo?: string;
+  secret?: string;
+}
+
+/** A peer as the overview shows it: its TSIG key by name and algorithm only, never the secret. */
+interface TransferPeer {
+  id: string;
+  name: string | null;
+  ip: string | null;
+  port: number | null;
+  ixfr: boolean;
+  tsig: { name: string | null; algorithm: string | null } | null;
+}
+
+type Read<T> = { value: T | null; denied: boolean };
+
+/** A transfer read: not configured (any other 4xx) is null, a token without access is `denied`. */
+async function readOptional<T>(run: () => Promise<T>): Promise<Read<T>> {
+  try {
+    return { value: await run(), denied: false };
+  } catch (err) {
+    if (!(err instanceof CloudflareApiError) || err.status >= 500 || err.status === 429) throw err;
+    return { value: null, denied: err.status === 401 || err.status === 403 };
+  }
+}
+
+async function readTransfers(ctx: ZoneContext) {
+  const get = <T>(path: string) => readOptional(async () => (await cfFetch<T>(ctx.auth, path, { priority: ctx.priority })).result);
+  const [incoming, outgoing, status] = await Promise.all([
+    get<CfTransferConfig>(zonePath(ctx, '/secondary_dns/incoming')),
+    get<CfTransferConfig>(zonePath(ctx, '/secondary_dns/outgoing')),
+    get<string>(zonePath(ctx, '/secondary_dns/outgoing/status')),
+  ]);
+  const peerIds = [...new Set([...(incoming.value?.peers ?? []), ...(outgoing.value?.peers ?? [])])];
+  const account = `/accounts/${seg('accountId', ctx.zone.cfAccountId)}/secondary_dns`;
+  const peers = peerIds.length ? await get<CfPeer[]>(`${account}/peers`) : { value: [], denied: false };
+  const tsigIds = new Set((peers.value ?? []).filter((p) => peerIds.includes(p.id) && p.tsig_id).map((p) => p.tsig_id!));
+  const tsigs = tsigIds.size ? await get<CfTsig[]>(`${account}/tsigs`) : { value: [], denied: false };
+  const tsigById = new Map((tsigs.value ?? []).map((k) => [k.id, k]));
+  const peerById = new Map((peers.value ?? []).map((p) => [p.id, p]));
+  const resolve = (ids: string[] = []): TransferPeer[] => ids.map((id) => {
+    const peer = peerById.get(id);
+    const key = peer?.tsig_id ? tsigById.get(peer.tsig_id) : undefined;
+    return {
+      id,
+      name: peer?.name ?? null,
+      ip: peer?.ip ?? null,
+      port: peer?.port ?? null,
+      ixfr: peer?.ixfr_enable ?? false,
+      tsig: peer?.tsig_id ? { name: key?.name ?? null, algorithm: key?.algo ?? null } : null,
+    };
+  });
+  return {
+    incoming: incoming.value && {
+      peers: resolve(incoming.value.peers),
+      autoRefreshSeconds: incoming.value.auto_refresh_seconds ?? null,
+      soaSerial: incoming.value.soa_serial ?? null,
+      checkedAt: incoming.value.checked_time ?? null,
+      modifiedAt: incoming.value.modified_time ?? null,
+    },
+    outgoing: outgoing.value && {
+      peers: resolve(outgoing.value.peers),
+      status: typeof status.value === 'string' ? status.value : null,
+      soaSerial: outgoing.value.soa_serial ?? null,
+      checkedAt: outgoing.value.checked_time ?? null,
+      lastTransferredAt: outgoing.value.last_transferred_time ?? null,
+    },
+    /** Some of it could not be read with this token. */
+    denied: incoming.denied || outgoing.denied || peers.denied || tsigs.denied,
+  };
 }
 
 export function serializeDnsSettings(settings: CfDnsSettings) {
@@ -165,22 +288,26 @@ export const dnsSettingsRoutes = new Hono<AppEnv>()
       if (!(err instanceof CloudflareApiError)) throw err;
     }
     // Account custom nameserver sets the zone could switch to. Needs account access the token may not have.
-    let customNameservers: Array<{ name: string; set: number; status: string | null }> | null = null;
+    let customNameservers: CustomNameserver[] | null = null;
     try {
-      const { result } = await cfFetch<CfCustomNameserver[]>(ctx.auth, `/accounts/${seg('accountId', ctx.zone.cfAccountId)}/custom_ns`, { priority: ctx.priority });
-      customNameservers = (Array.isArray(result) ? result : [])
-        .filter((ns) => typeof ns.ns_name === 'string')
-        .map((ns) => ({ name: ns.ns_name!, set: ns.ns_set ?? 1, status: ns.status ?? null }));
+      customNameservers = await listCustomNameservers(ctx.auth, ctx.zone.cfAccountId, ctx.priority);
     } catch (err) {
       if (!(err instanceof CloudflareApiError)) throw err;
     }
     return c.json({
-      zone: { name: ctx.zone.name, plan: ctx.plan, type: zone.type ?? 'full' },
+      zone: { name: ctx.zone.name, plan: ctx.plan, type: zone.type ?? 'full', accountId: ctx.zone.cfAccountId },
+      // Custom nameservers belong to the account: changing them needs DNS write access on the account, not the zone.
+      canManageNameservers: hasCapability(c.get('principal'), 'dns:write', { cfAccountId: ctx.zone.cfAccountId }),
       settings,
       nameServers: zone.name_servers ?? [],
       vanityNameServers: zone.vanity_name_servers ?? [],
       customNameservers,
     });
+  })
+
+  .get('/transfers', async (c) => {
+    const ctx = await zoneFromRequest(c);
+    return c.json(await readTransfers(ctx));
   })
 
   .patch('/', jsonBody(PatchSchema), async (c) => {

@@ -17,6 +17,7 @@ import { originCaRoutes } from './routes/origin-ca';
 import { customCertificateRoutes } from './routes/custom-certificates';
 import { originPullRoutes } from './routes/origin-pulls';
 import { clientCertificateRoutes } from './routes/client-certificates';
+import { dnsAccountRoutes } from './routes/dns-account';
 import { dnsSettingsRoutes } from './routes/dns-settings';
 import { rulesetRoutes } from './routes/rulesets';
 import { zoneExtrasRoutes } from './routes/zone-extras';
@@ -170,6 +171,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId', computeAccountRoutes)
     .route('/api/accounts/:accountId', storageAccountRoutes)
     .route('/api/accounts/:accountId', networkAccountRoutes)
+    .route('/api/accounts/:accountId/dns', dnsAccountRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)
