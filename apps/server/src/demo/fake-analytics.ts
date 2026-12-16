@@ -1,4 +1,5 @@
 import type { DemoPlan, DemoZone } from './data';
+import { answerSecurityEvents } from './fake-security-events';
 import { route } from './router';
 import { rand } from './util';
 
@@ -8,6 +9,7 @@ import { rand } from './util';
  * model: every hour of every zone has a fixed value derived from the zone and the timestamp,
  * so charts are stable across reloads, daily totals equal the sum of their hours, and the
  * series show a day/night rhythm, quieter weekends, slow growth and one small incident.
+ * Security events queries go to `fake-security-events.ts`.
  */
 
 const HOUR = 3_600_000;
@@ -191,6 +193,8 @@ export function registerAnalyticsRoutes(): void {
     const graphql = (payload: unknown) =>
       new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' } });
     if (!zone) return graphql({ data: { viewer: { zones: [] } }, errors: null });
+    const securityEvents = answerSecurityEvents(zone, query, variables);
+    if (securityEvents) return graphql(securityEvents);
 
     const now = Date.now();
     const since = parseTime(variables.since, now - DAY);

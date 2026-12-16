@@ -134,7 +134,7 @@
 - ✅ 托管 WAF 规则集（区域新增“安全”标签页）：按套餐列出可部署的规则集（Cloudflare 托管、OWASP 核心、Free 托管），一键部署、开关、移除（有撤销窗口）；配置作用范围、整个规则集 / 标签 / 单条规则的状态与动作覆盖，OWASP 设偏执级别、分数阈值与动作，并预览生效结果；例外可跳过全部、指定规则集或单条规则，新例外放在最前，排在被跳过规则集之后的例外标为未生效并可一键移到最前。每次写入前拍快照并写审计（MCP：`get_managed_waf`）。
 - ✅ HTTP DDoS 覆盖规则（安全标签页新增“HTTP DDoS 攻击防护”）：防护本身不可关闭，覆盖规则调整整个规则集 / 标签 / 单条规则的敏感度（高、中、低、基本关闭）与动作，并预览每条规则的生效结果；非 Enterprise 区域只能有一条适用于所有请求的覆盖规则，Enterprise（高级 DDoS 防护）可按表达式设置最多 10 条并使用“记录”动作，在发往 Cloudflare 前即按套餐拒绝。排在“所有请求”覆盖之后的规则标为未生效并可一键移到最前；开关、删除带撤销窗口，每次写入前拍快照并写审计（MCP：`get_http_ddos`）。真实账户下的规则集列表与套餐报错尚待验证。
 - ✅ Bot 防护（安全标签页新增“Bot 防护”面板）：按区域实际的产品（Bot Fight Mode、Super Bot Fight Mode Pro / Business、Enterprise Bot Management）只显示 Cloudflare 接受的设置，分为自动化流量、AI 爬虫与代理（含 AI 迷宫、内容抓取程序和逐个 AI 代理的策略）、robots.txt 三组；其他产品的字段在发往 Cloudflare 前即拒绝，旧套餐遗留的设置以提示列出。每项更改即时生效并可在提示中撤销，写入前拍快照并写审计（MCP：`get_bot_management`）。顺带修复“隐藏开关”里关闭 JavaScript 检测时向 SBFM / Bot Management 区域发送 `fight_mode` 被拒的问题。各产品的真实返回结构尚待用真实账户验证。
-- 安全事件分析：按动作、规则、国家、路径、IP 聚合，可下钻到单条事件。
+- ✅ 安全事件分析（安全标签页分为“设置 / 事件”两部分）：1 小时到 30 天内按动作分类的趋势图，动作、服务、规则、国家/地区、路径、主机名、IP、ASN、User-Agent 的排行，以及最新的抽样事件；点击任意值即加为筛选，也可在搜索框写 `action:block country:CN path:/login` 或直接粘贴 IP、Ray ID；单条事件显示规则、客户端与请求详情，链接中的 Ray ID 超出当前范围时按 Cloudflare 保留期查找。筛选、范围与打开的事件都在链接里。查询范围按区域实际可查的时长收窄并提示；没有精确计数的套餐（如 Free）由抽样事件估算并标明（MCP：`get_security_events`）。GraphQL 字段名与真实返回尚待用真实账户验证。
 - IP 访问规则补编辑，并支持账户级；User-Agent 封禁；Zone Lockdown。
 - 泄露凭据检测的自定义检测项。
 - Page Shield（客户端安全）与 API Shield 的只读概览。

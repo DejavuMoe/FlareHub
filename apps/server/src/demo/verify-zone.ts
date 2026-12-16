@@ -3,7 +3,7 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
-const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http']);
+const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -69,6 +69,9 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       `${zone.name}: bot protection`, JSON.stringify(bots).slice(0, 160));
     const ddos = await read('ddos/http');
     if (!flaky) ctx.check(Array.isArray(ddos?.overrides) && typeof ddos?.managed?.id === 'string', `${zone.name}: HTTP DDoS overrides`, JSON.stringify(ddos).slice(0, 160));
+    const events = await read('security-events?range=24h');
+    if (!flaky) ctx.check(events?.available === true && Array.isArray(events.series) && Array.isArray(events.events) && typeof events.total === 'number',
+      `${zone.name}: security events`, JSON.stringify(events).slice(0, 160));
     const rulesets = await read('rulesets');
     const tweaks = await read('tweaks');
     for (const range of ['24h', '7d', '30d']) {
@@ -500,6 +503,36 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check((await ctx.get(labs))?.settings?.fight_mode === false, 'and back off');
     const refused = await ctx.request('PATCH', labs, { sbfm_definitely_automated: 'allow' });
     ctx.check(refused.status === 422, 'a Free zone cannot change its stale Super Bot Fight Mode setting');
+  });
+
+  // ---- Security events: exact counts, filters, sampled estimates, limits, empty zones ------------------------
+  await ctx.section('zone:security-events', async () => {
+    const at = (name: string, query = '') => `/api/zones/${ctx.zone(name).cfZoneId}/security-events${query}`;
+    const sum = (series: any[]) => series.reduce((total, point) => total + point.block + point.challenge + point.other, 0);
+    for (const range of ['1h', '24h', '7d', '30d']) {
+      const data = await ctx.get(at('northwind.example', `?range=${range}`));
+      ctx.check(data?.basis === 'groups' && data.clamped === false && sum(data.series) === data.total,
+        `northwind.example ${range}: exact counts and a series that adds up`, JSON.stringify({ total: data?.total, basis: data?.basis }).slice(0, 160));
+    }
+    const day = await ctx.get(at('northwind.example', '?range=24h'));
+    const rule = day?.top?.rules?.[0];
+    ctx.check(rule?.label && rule.source, 'top rules carry their description and service', JSON.stringify(rule));
+    const ddos = await ctx.get(at('northwind.example', '?range=7d&source=l7ddos'));
+    ctx.check(ddos?.total > 0 && ddos.events.every((event: any) => event.source === 'l7ddos'), 'the HTTP DDoS burst three days ago shows up when filtered by service');
+    const filtered = await ctx.get(at('northwind.example', `?range=24h&ruleId=${rule?.value}&country=${day?.top?.countries?.[0]?.value?.toLowerCase()}`));
+    ctx.check(filtered?.total > 0 && filtered.total <= rule.count && filtered.events.every((event: any) => event.ruleId === rule.value),
+      'filtering by rule and country narrows the counts and the events', JSON.stringify(filtered?.filters));
+    const event = day?.events?.[0];
+    const single = await ctx.get(at('northwind.example', `?range=24h&ray=${event?.ray}-SJC`));
+    ctx.check(single?.events?.length === 1 && single.events[0].ray === event.ray, 'a Ray ID finds its event', JSON.stringify(single?.filters));
+
+    const free = await ctx.get(at('northwind-labs.example', '?range=7d'));
+    ctx.check(free?.basis === 'sample' && free.sampleSize > 0 && free.sampleSize <= 100 && sum(free.series) === free.total,
+      'a Free zone gets counts estimated from sampled events', JSON.stringify({ basis: free?.basis, sampleSize: free?.sampleSize, complete: free?.sampleComplete }));
+    const empty = await ctx.get(at('kite-sandbox.example'));
+    ctx.check(empty?.available === true && empty.total === 0 && empty.events.length === 0, 'a zone without events is empty, not an error');
+    await ctx.get(at('northwind.example', '?range=90d'), { expect: 400 });
+    await ctx.get(at('northwind.example', '?country=Atlantis'), { expect: 400 });
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------

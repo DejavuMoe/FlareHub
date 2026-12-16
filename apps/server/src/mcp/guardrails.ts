@@ -2,7 +2,7 @@ import { and, desc, eq, gt, lte } from 'drizzle-orm';
 import type { Capability } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from '../auth/rbac';
-import { cfFetch, CloudflareApiError, type CfFetchOptions } from '../cloudflare/client';
+import { cfFetch, CloudflareApiError, type CfAuth, type CfFetchOptions } from '../cloudflare/client';
 import { credentialToAuth } from '../cloudflare/credential-store';
 import { RateLimitExceededError } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
@@ -146,7 +146,23 @@ function actionType(operation: Operation): string {
   return { dns: 'upsert_dns_record', cache: 'purge_zone_cache', tweak: 'apply_power_tweak', zone_read: operation.tool ?? 'get_zone_plan_limits' }[operation.kind];
 }
 
-async function runOperation(identity: McpIdentity, operation: Operation, approvalId?: string) {
+/**
+ * A read that is not one REST call (a GraphQL analytics query): authorized like any `zone_read` (asset:read in
+ * scope, never queued for approval), run with the operation's credential and audited under the tool's name.
+ */
+export async function guardRead<T>(identity: McpIdentity, operation: Operation, read: (auth: CfAuth) => Promise<T>): Promise<T> {
+  const live = await refreshMcpIdentity(identity.token.id);
+  if (!live) throw new McpError(403, 'Token is no longer authorized');
+  authorize(live, { ...operation, kind: 'zone_read', method: 'GET' });
+  return await runOperation(live, operation, undefined, read) as T;
+}
+
+async function runOperation(
+  identity: McpIdentity,
+  operation: Operation,
+  approvalId?: string,
+  execute: (auth: CfAuth) => Promise<unknown> = async (auth) => (await cfFetch(auth, operation.path, operation)).result,
+) {
   const start = Date.now();
   const audit = {
     actorUserId: identity.token.userId, actorMcpTokenId: identity.token.id,
@@ -155,8 +171,7 @@ async function runOperation(identity: McpIdentity, operation: Operation, approva
   };
   let result: unknown;
   try {
-    const auth = operationAuth(operation);
-    result = (await cfFetch(auth, operation.path, operation)).result;
+    result = await execute(operationAuth(operation));
   } catch (err) {
     await recordAudit({ ...audit, status: 'error', durationMs: Date.now() - start,
       cfStatusCode: err instanceof CloudflareApiError ? err.status : null });
