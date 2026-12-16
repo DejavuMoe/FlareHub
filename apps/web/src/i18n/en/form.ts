@@ -49,6 +49,11 @@ export const enForm = {
   fv_fmt_languageTags: "Separate language tags with commas, such as en, zh-CN",
   fv_fmt_countryCode: "Enter a two-letter country code, or T1 for Tor",
   fv_fmt_cidr: "Enter a network such as 10.0.0.0/8 or 2001:db8::/32",
+  fv_fmt_ipOrCidr: "Enter an IP address or range such as 203.0.113.10 or 2001:db8::/32",
+  fv_fmt_listName: "Use lowercase letters, digits and “_”",
+  fv_fmt_listHostname: "Enter a hostname such as example.com or *.example.com",
+  fv_fmt_redirectSource: "Enter a URL such as example.com/path; http:// or https:// may be left out",
+  fv_fmt_redirectTarget: "Enter a full URL such as https://example.com/path",
 
   fv_ipv4: "An A record points to an IPv4 address, such as 203.0.113.10",
   fv_ipv6: "An AAAA record points to an IPv6 address, such as 2001:db8::1",
@@ -59,4 +64,7 @@ export const enForm = {
   fv_scopeRequired: "Choose the account or zone this role applies to",
   fv_samePassword: "Use a password different from the current one",
   fv_wrongPassword: "The current password is not correct",
+  fv_taken: "This name is already taken",
+  fv_duplicate: "This value appears more than once",
+  fv_duplicateLine: "Same value as line {{line}}",
 };

@@ -1,11 +1,11 @@
-import { ZONE_SETTINGS, findZoneSetting, planAllows, zoneSettingValueError, type ZoneSettingDef } from '@flarehub/shared';
+import { LIST_ITEM_SCHEMAS, ZONE_SETTINGS, findZoneSetting, planAllows, zoneSettingValueError, type ZoneSettingDef } from '@flarehub/shared';
 import { accountById, allZones, zoneById, zoneByName, type DemoAccount, type DemoPlan, type DemoZone } from './data';
 import { registerAnalyticsRoutes } from './fake-analytics';
 import { registerCertificateRoutes } from './fake-certificates';
 import { onZoneDeleted, registerCoreRoutes } from './fake-core';
 import { registerDnsRoutes } from './fake-dns';
 import { registerRulesetRoutes } from './fake-rulesets';
-import { fail, notFound, page, route, upstreamFailure } from './router';
+import { fail, notFound, ok, page, route, upstreamFailure } from './router';
 import { clone, daysAgo, hex, hoursAgo, minutesAgo, newId, nowIso, randInt } from './util';
 
 /**
@@ -574,17 +574,140 @@ function registerFirewallRoutes(): void {
   route('PATCH', `${accountBase}/:ruleId`, (req) => update(accountRulesOf(req.account), req.params.ruleId, req.body));
   route('DELETE', `${accountBase}/:ruleId`, (req) => remove(accountRulesOf(req.account), req.params.ruleId));
 
-  route('GET', '/accounts/:accountId/rules/lists', (req) => listsOf(req.account).map(({ items: _items, ...list }) => clone(list)));
-  route('GET', '/accounts/:accountId/rules/lists/:listId', (req) => {
-    const list = listsOf(req.account).find((l) => l.id === req.params.listId);
-    if (!list) notFound('List');
-    const { items: _items, ...rest } = list;
-    return clone(rest);
+  registerListRoutes();
+}
+
+// ---------------------------------------------------------------------------------------
+// Custom lists. Item writes answer with an operation id; the operation is `pending` until it is first read, so a
+// client that waits for it takes the same path as with Cloudflare.
+// ---------------------------------------------------------------------------------------
+
+const listOperations = new Map<string, { id: string; status: 'pending' | 'completed' | 'failed'; error?: string }>();
+const PLAN_ORDER: DemoPlan[] = ['free', 'pro', 'business', 'enterprise'];
+
+function bestPlan(account: DemoAccount): DemoPlan {
+  return account.zones.reduce<DemoPlan>((best, zone) => (PLAN_ORDER.indexOf(zone.plan) > PLAN_ORDER.indexOf(best) ? zone.plan : best), 'free');
+}
+
+function listById(account: DemoAccount, listId: string): RuleList {
+  const list = listsOf(account).find((l) => l.id === listId);
+  if (!list) notFound('List');
+  return list;
+}
+
+const withoutItems = ({ items: _items, ...list }: RuleList) => clone(list);
+
+function itemKey(item: Record<string, any>): string {
+  return String(item.ip ?? item.hostname?.url_hostname ?? item.asn ?? item.redirect?.source_url ?? '');
+}
+
+/** Checks items the way Cloudflare does for the list's kind; the first bad one fails the request. */
+function checkedItems(list: RuleList, body: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(body)) fail(400, 10026, 'filters.api.invalid_json');
+  return body.map((raw, index) => {
+    const parsed = LIST_ITEM_SCHEMAS[list.kind].safeParse(raw);
+    if (!parsed.success) fail(400, 10021, `item ${index}: not a valid ${list.kind} list item`);
+    return parsed.data as Record<string, unknown>;
   });
-  route('GET', '/accounts/:accountId/rules/lists/:listId/items', (req) => {
-    const list = listsOf(req.account).find((l) => l.id === req.params.listId);
-    if (!list) notFound('List');
-    return clone(list.items);
+}
+
+function startOperation(): { operation_id: string } {
+  const id = newId('list-operation');
+  listOperations.set(id, { id, status: 'pending' });
+  return { operation_id: id };
+}
+
+function touch(list: RuleList): void {
+  list.num_items = list.items.length;
+  list.modified_on = nowIso();
+}
+
+function upsertItems(list: RuleList, items: Array<Record<string, unknown>>): void {
+  const now = nowIso();
+  for (const item of items) {
+    const existing = list.items.findIndex((current) => itemKey(current) === itemKey(item));
+    const fresh = { id: newId('list-item'), created_on: now, modified_on: now, ...item };
+    if (existing >= 0) list.items[existing] = { ...fresh, id: list.items[existing]!.id, created_on: list.items[existing]!.created_on };
+    else list.items.push(fresh);
+  }
+  list.items.sort((a, b) => itemKey(a).localeCompare(itemKey(b), 'en', { numeric: true }));
+  touch(list);
+}
+
+function registerListRoutes(): void {
+  const base = '/accounts/:accountId/rules/lists';
+  route('GET', base, (req) => listsOf(req.account).map(withoutItems));
+  route('POST', base, (req) => {
+    const { name, kind, description = '' } = req.body ?? {};
+    if (typeof name !== 'string' || !/^[a-zA-Z0-9_]{1,50}$/.test(name)) fail(400, 10003, 'filters.api.invalid_list_name');
+    if (!['ip', 'hostname', 'asn', 'redirect'].includes(kind)) fail(400, 10004, 'filters.api.invalid_list_kind');
+    const lists = listsOf(req.account);
+    if (lists.some((list) => list.name === name)) fail(400, 10021, 'filters.api.duplicate_name');
+    const plan = bestPlan(req.account);
+    if ((kind === 'hostname' || kind === 'asn') && plan !== 'enterprise') fail(403, 10019, 'filters.api.not_entitled');
+    const family = (k: string) => (k === 'redirect' ? 'redirect' : 'custom');
+    const limit = family(kind) === 'redirect' ? (plan === 'enterprise' ? 25 : 5) : plan === 'enterprise' ? 1000 : plan === 'free' ? 1 : 10;
+    if (lists.filter((list) => family(list.kind) === family(kind)).length >= limit) fail(400, 10022, 'filters.api.quota_exceeded');
+    const list = ruleList(req.account, name, kind, String(description), [], 0, 0);
+    list.id = newId('list');
+    lists.push(list);
+    return withoutItems(list);
+  });
+  route('GET', `${base}/bulk_operations/:operationId`, (req) => {
+    const operation = listOperations.get(req.params.operationId!);
+    if (!operation) notFound('Operation');
+    const view = clone(operation);
+    if (operation.status === 'pending') operation.status = 'completed';
+    return view.status === 'pending' ? { ...view, status: 'running' } : view;
+  });
+  route('GET', `${base}/:listId`, (req) => withoutItems(listById(req.account, req.params.listId!)));
+  route('PUT', `${base}/:listId`, (req) => {
+    const list = listById(req.account, req.params.listId!);
+    const { description } = req.body ?? {};
+    if (typeof description !== 'string' || description.length > 500) fail(400, 10005, 'filters.api.invalid_description');
+    list.description = description;
+    list.modified_on = nowIso();
+    return withoutItems(list);
+  });
+  route('DELETE', `${base}/:listId`, (req) => {
+    const list = listById(req.account, req.params.listId!);
+    if (list.num_referencing_filters > 0) fail(400, 10017, 'filters.api.referenced_by_filters');
+    const lists = listsOf(req.account);
+    lists.splice(lists.indexOf(list), 1);
+    return { id: list.id };
+  });
+  route('GET', `${base}/:listId/items`, (req) => {
+    const list = listById(req.account, req.params.listId!);
+    const search = (req.query.get('search') ?? '').toLowerCase();
+    const matches = !search ? list.items : list.items.filter((item) => {
+      const key = itemKey(item).toLowerCase();
+      return list.kind === 'ip' ? key.startsWith(search) : list.kind === 'asn' ? key === search : key.includes(search);
+    });
+    const perPage = Math.min(500, Math.max(1, Number(req.query.get('per_page')) || 25));
+    const start = Number(req.query.get('cursor') || 0) || 0;
+    const slice = matches.slice(start, start + perPage);
+    const after = start + perPage < matches.length ? String(start + perPage) : undefined;
+    return ok(clone(slice), { result_info: { cursors: after ? { after } : {} } });
+  });
+  route('POST', `${base}/:listId/items`, (req) => {
+    const list = listById(req.account, req.params.listId!);
+    upsertItems(list, checkedItems(list, req.body));
+    return startOperation();
+  });
+  route('PUT', `${base}/:listId/items`, (req) => {
+    const list = listById(req.account, req.params.listId!);
+    const items = checkedItems(list, req.body);
+    list.items = [];
+    upsertItems(list, items);
+    return startOperation();
+  });
+  route('DELETE', `${base}/:listId/items`, (req) => {
+    const list = listById(req.account, req.params.listId!);
+    const ids = new Set((Array.isArray(req.body?.items) ? req.body.items : []).map((item: { id?: string }) => item?.id));
+    if (!ids.size) fail(400, 10026, 'filters.api.invalid_json');
+    list.items = list.items.filter((item) => !ids.has(item.id));
+    touch(list);
+    return startOperation();
   });
 }
 

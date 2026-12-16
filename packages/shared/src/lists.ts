@@ -1,0 +1,144 @@
+import { z } from 'zod';
+import { checked, isIpOrCidr, pattern } from './validation';
+import type { PlanTier } from './zone-settings';
+
+/**
+ * Custom lists (`/accounts/{account_id}/rules/lists`): named sets of IPs, hostnames, ASNs or URL redirects that rule
+ * expressions reference as `$name`. Redirect lists feed Bulk Redirects. Item writes are asynchronous on Cloudflare's
+ * side: they return an operation that finishes later, and an account runs one at a time.
+ */
+
+export const LIST_KINDS = ['ip', 'hostname', 'asn', 'redirect'] as const;
+export type ListKind = (typeof LIST_KINDS)[number];
+
+export const REDIRECT_STATUS_CODES = [301, 302, 307, 308] as const;
+export type RedirectStatusCode = (typeof REDIRECT_STATUS_CODES)[number];
+
+/** Items one request may add or replace. */
+export const LIST_ITEMS_PER_REQUEST = 10_000;
+/** Item ids one delete request may name. */
+export const LIST_DELETE_PER_REQUEST = 1_000;
+const URL_MAX = 32_768;
+
+export interface ListQuota {
+  /** Lists of this family the account may hold. */
+  lists: number;
+  /** Items across all lists of the family. */
+  items: number;
+}
+
+/**
+ * Limits by the account's best plan: IP, hostname and ASN lists share one quota; redirect lists (Bulk Redirects)
+ * have their own. Hostname and ASN lists need Enterprise.
+ */
+export const LIST_QUOTAS: Record<PlanTier, { custom: ListQuota; redirect: ListQuota; kinds: readonly ListKind[] }> = {
+  free: { custom: { lists: 1, items: 10_000 }, redirect: { lists: 5, items: 10_000 }, kinds: ['ip', 'redirect'] },
+  pro: { custom: { lists: 10, items: 10_000 }, redirect: { lists: 5, items: 25_000 }, kinds: ['ip', 'redirect'] },
+  business: { custom: { lists: 10, items: 10_000 }, redirect: { lists: 5, items: 50_000 }, kinds: ['ip', 'redirect'] },
+  enterprise: { custom: { lists: 1_000, items: 500_000 }, redirect: { lists: 25, items: 1_000_000 }, kinds: LIST_KINDS },
+};
+
+export const CreateListSchema = z.object({
+  name: z.string().trim().min(1).max(50).regex(...pattern('listName')),
+  kind: z.enum(LIST_KINDS),
+  description: z.string().trim().max(500).default(''),
+}).strict();
+export type CreateListInput = z.input<typeof CreateListSchema>;
+
+export const UpdateListSchema = z.object({ description: z.string().trim().max(500) }).strict();
+
+/** A redirect source: a URL whose scheme is optional (without one it matches http and https). */
+export function isRedirectSource(value: string): boolean {
+  const text = value.trim();
+  if (!text || /\s/.test(text) || text.startsWith('/')) return false;
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : 'http://' + text;
+  try {
+    const url = new URL(withScheme);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname.includes('.');
+  } catch {
+    return false;
+  }
+}
+
+/** A redirect target: an absolute http(s) URL. */
+export function isRedirectTarget(value: string): boolean {
+  const text = value.trim();
+  if (!text || /\s/.test(text)) return false;
+  try {
+    const url = new URL(text);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** Empty comments are left out rather than sent as `""`. */
+const comment = z.string().trim().max(500).transform((value) => value || undefined).optional();
+
+export const IpItemSchema = z.object({
+  ip: z.string().trim().max(64).pipe(checked('ipOrCidr', isIpOrCidr)),
+  comment,
+}).strict();
+
+export const HostnameItemSchema = z.object({
+  hostname: z.object({
+    url_hostname: z.string().trim().toLowerCase().max(253).regex(...pattern('listHostname')),
+    /** Wildcards only: `true` matches subdomains alone, `false` the domain itself as well. */
+    exclude_exact_hostname: z.boolean().optional(),
+  }).strict(),
+  comment,
+}).strict();
+
+export const AsnItemSchema = z.object({
+  asn: z.number().int().min(0).max(4_294_967_295),
+  comment,
+}).strict();
+
+export const RedirectSchema = z.object({
+  source_url: z.string().trim().max(URL_MAX).pipe(checked('redirectSource', isRedirectSource)),
+  target_url: z.string().trim().max(URL_MAX).pipe(checked('redirectTarget', isRedirectTarget)),
+  status_code: z.union(REDIRECT_STATUS_CODES.map((code) => z.literal(code)) as [z.ZodLiteral<301>, z.ZodLiteral<302>, z.ZodLiteral<307>, z.ZodLiteral<308>]).optional(),
+  include_subdomains: z.boolean().optional(),
+  subpath_matching: z.boolean().optional(),
+  preserve_query_string: z.boolean().optional(),
+  preserve_path_suffix: z.boolean().optional(),
+}).strict();
+
+export const RedirectItemSchema = z.object({ redirect: RedirectSchema, comment }).strict();
+
+export const LIST_ITEM_SCHEMAS = {
+  ip: IpItemSchema,
+  hostname: HostnameItemSchema,
+  asn: AsnItemSchema,
+  redirect: RedirectItemSchema,
+} as const;
+
+export type IpItemInput = z.input<typeof IpItemSchema>;
+export type HostnameItemInput = z.input<typeof HostnameItemSchema>;
+export type AsnItemInput = z.input<typeof AsnItemSchema>;
+export type RedirectItemInput = z.input<typeof RedirectItemSchema>;
+export type ListItemInput = IpItemInput | HostnameItemInput | AsnItemInput | RedirectItemInput;
+
+/** One item of a `kind` list, typed alike for every kind (a form whose kind is chosen at run time). */
+export function listItemSchema(kind: ListKind): z.ZodType<ListItemInput, unknown> {
+  return LIST_ITEM_SCHEMAS[kind] as unknown as z.ZodType<ListItemInput, unknown>;
+}
+
+/** Items to add or to replace a list with; each is checked against the list's kind. */
+export function listItemsSchema(kind: ListKind) {
+  return z.object({ items: z.array(listItemSchema(kind)).max(LIST_ITEMS_PER_REQUEST) }).strict();
+}
+
+export const ListItemsBodySchema = z.object({ items: z.array(z.unknown()).max(LIST_ITEMS_PER_REQUEST) }).strict();
+export const DeleteListItemsSchema = z.object({
+  ids: z.array(z.string().regex(/^[0-9a-f]{32}$/i)).min(1).max(LIST_DELETE_PER_REQUEST),
+}).strict();
+
+/** The value that identifies an item within its list: adding an item with the same key replaces it. */
+export function listItemKey(item: Partial<{ ip: string; hostname: { url_hostname: string }; asn: number; redirect: { source_url: string } }>): string {
+  if (item.ip !== undefined) return item.ip;
+  if (item.hostname) return item.hostname.url_hostname;
+  if (item.asn !== undefined) return String(item.asn);
+  if (item.redirect) return item.redirect.source_url;
+  return '';
+}

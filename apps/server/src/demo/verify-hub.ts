@@ -272,8 +272,21 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
   }
   ctx.check(templateId, 'rule template create returns an id', JSON.stringify(template).slice(0, 160));
   for (const account of ctx.accounts) {
-    const lists = (await ctx.get(`/api/accounts/${account.cfAccountId}/rules/lists`))?.lists ?? [];
-    if (account.name === 'Northwind Trading') ctx.check(lists.length > 0, 'Northwind has account lists', `got ${lists.length}`);
+    const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
+    const overview = await ctx.get(base);
+    const lists = overview?.lists ?? [];
+    if (account.name !== 'Northwind Trading') continue;
+    ctx.check(lists.length > 0 && overview?.plan === 'enterprise', 'Northwind has account lists on an Enterprise plan', `got ${lists.length}, ${overview?.plan}`);
+    const created = await ctx.send('POST', base, { name: 'verify_list', kind: 'ip', description: 'throwaway' }, { expect: [201] });
+    const listId = created?.list?.id;
+    ctx.check(listId, 'list create returns an id', JSON.stringify(created).slice(0, 160));
+    if (!listId) continue;
+    const added = await ctx.send('POST', `${base}/${listId}/items`, { items: [{ ip: '192.0.2.10', comment: 'verify' }] });
+    ctx.check(added?.operation?.status === 'completed', 'list item add completes', JSON.stringify(added).slice(0, 160));
+    const items = (await ctx.get(`${base}/${listId}/items`))?.items ?? [];
+    ctx.check(items.length === 1 && items[0]?.ip === '192.0.2.10', 'an added list item is listed', JSON.stringify(items).slice(0, 160));
+    if (items[0]) await ctx.send('DELETE', `${base}/${listId}/items`, { ids: [items[0].id] });
+    await ctx.send('DELETE', `${base}/${listId}`);
   }
 
   // ---- OpenAPI explorer (offline schema) --------------------------------------------------------------------------------------------------

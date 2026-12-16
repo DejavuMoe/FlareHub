@@ -51,6 +51,11 @@ export const zhCNForm = {
   fv_fmt_languageTags: "请用英文逗号分隔语言标签，例如 en, zh-CN",
   fv_fmt_countryCode: "请输入两位国家或地区代码，Tor 出口节点为 T1",
   fv_fmt_cidr: "请输入 CIDR 网段，例如 10.0.0.0/8 或 2001:db8::/32",
+  fv_fmt_ipOrCidr: "请输入 IP 地址或网段，例如 203.0.113.10 或 2001:db8::/32",
+  fv_fmt_listName: "只能包含小写字母、数字和“_”",
+  fv_fmt_listHostname: "请输入主机名，例如 example.com 或 *.example.com",
+  fv_fmt_redirectSource: "请输入网址，例如 example.com/path，可省略 http:// 或 https://",
+  fv_fmt_redirectTarget: "请输入完整网址，例如 https://example.com/path",
 
   fv_ipv4: "A 记录应指向 IPv4 地址，例如 203.0.113.10",
   fv_ipv6: "AAAA 记录应指向 IPv6 地址，例如 2001:db8::1",
@@ -61,4 +66,7 @@ export const zhCNForm = {
   fv_scopeRequired: "请选择此角色适用的账户或域名",
   fv_samePassword: "新密码不能与当前密码相同",
   fv_wrongPassword: "当前密码不正确",
+  fv_taken: "此名称已被占用",
+  fv_duplicate: "此值重复出现",
+  fv_duplicateLine: "与第 {{line}} 行的值相同",
 } satisfies Record<keyof typeof enForm, string>;
