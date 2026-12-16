@@ -1,4 +1,5 @@
 import { Button } from '@cloudflare/kumo/components/button';
+import { Table } from '@cloudflare/kumo/components/table';
 import {
   ArrowsClockwiseIcon, BuildingsIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CloudArrowDownIcon, GlobeSimpleIcon, HourglassIcon,
   ListMagnifyingGlassIcon, MagnifyingGlassIcon, PlusIcon,
@@ -7,6 +8,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DataTable, VirtualRows } from '../components/data-table';
 import { EmptyState, PageHeader, PanelError, SearchField, SkeletonRows, Stat, Toolbar } from '../components/layout';
 import { DateValue, ErrorNotice, Select, StatusBadge } from '../components/ui';
 import { PlanBadge, Segmented } from '../components/workbench-ui';
@@ -18,6 +20,7 @@ import { useCommands, useRecentZones } from '../lib/commands';
 import { hotkey } from '../lib/hotkeys';
 import { isHostname, isIp } from '../lib/intents';
 import { zoneTransitionName } from '../lib/navigation';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 import { notify } from '../lib/toast';
 import { usePrincipal } from './auth';
 
@@ -31,9 +34,10 @@ export function ZonesPage() {
 }
 
 function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: string; selectedAccount?: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const user = usePrincipal();
   const navigate = useNavigate();
+  const [sort, toggleSort] = useUrlSort();
   const [search, setSearch] = useState('');
   const [account, setAccount] = useState(selectedAccount ?? '');
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -77,6 +81,13 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
     && (status === 'all' || stateOf(asset) === status)
     && asset.name.toLowerCase().includes(needle)
   ));
+  const sorted = sortRows(filtered, sort, {
+    name: (asset) => asset.name,
+    account: (asset) => accountNames.get(asset.cfAccountId),
+    plan: (asset) => asset.planName,
+    status: (asset) => stateOf(asset),
+    synced: (asset) => asset.syncedAt,
+  }, i18n.resolvedLanguage);
   const counts = {
     active: assets.filter((asset) => stateOf(asset) === 'active').length,
     pending: assets.filter((asset) => stateOf(asset) === 'pending').length,
@@ -141,31 +152,29 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
                 onClick={() => void navigate({ to: '/dns/reverse-search', search: { q: lookup } })}>{t('ux_searchAllAccounts', { value: lookup })}</Button> : undefined} />
             : <EmptyState icon={GlobeSimpleIcon} title={t('zn_emptyTitle')} description={t(canSync ? 'zonesEmpty' : 'zonesEmptyViewer')}
               action={canManage ? <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setAdding(true)}>{t('zn_add')}</Button> : undefined} />)
-            : <div className="overflow-x-auto">
-              <table className="data-table w-full min-w-[46rem] table-fixed">
-                <colgroup><col /><col className="w-[22%]" /><col className="w-28" /><col className="w-28" /><col className="w-40" /><col className="w-14" /></colgroup>
-                <thead><tr>
-                  <th>{t('zone')}</th><th>{t('account')}</th><th>{t('plan')}</th><th>{t('status')}</th><th>{t('lastSynced')}</th>
-                  <th><span className="sr-only">{t('moreActions')}</span></th>
-                </tr></thead>
-                <tbody>
-                  {filtered.map((asset) => <tr key={asset.id} data-clickable onClick={(event) => {
-                    if ((event.target as HTMLElement).closest('a,button,[role="menu"]')) return;
-                    open(asset.cfZoneId);
-                  }}>
-                    <td>
-                      <Link to="/zones/$zoneId" params={{ zoneId: asset.cfZoneId }} search={{ tab: 'dns' }}
-                        className="fh-zone-link" style={{ viewTransitionName: zoneTransitionName(asset.cfZoneId) }}>{asset.name}</Link>
-                    </td>
-                    <td><span className="block truncate text-kumo-strong">{accountNames.get(asset.cfAccountId)}</span></td>
-                    <td><PlanBadge id={asset.planId} name={asset.planName} /></td>
-                    <td><StatusBadge kind="zone" value={asset.paused ? 'paused' : asset.status} /></td>
-                    <td className="text-kumo-subtle"><DateValue value={asset.syncedAt} /></td>
-                    <td className="text-right">{menu(asset)}</td>
-                  </tr>)}
-                </tbody>
-              </table>
-            </div>}
+            : <DataTable label={t('nav_zones')} minWidth="46rem" sort={sort} onSort={toggleSort} columns={[
+              { header: t('zone'), sortKey: 'name' },
+              { header: t('account'), width: '22%', sortKey: 'account' },
+              { header: t('plan'), width: '7rem', sortKey: 'plan' },
+              { header: t('status'), width: '7rem', sortKey: 'status' },
+              { header: t('lastSynced'), width: '10rem', sortKey: 'synced' },
+              { header: <span className="sr-only">{t('moreActions')}</span>, width: '3.5rem' },
+            ]}>
+              <VirtualRows items={sorted} colSpan={6} row={(asset) => <Table.Row key={asset.id} data-clickable onClick={(event) => {
+                if ((event.target as HTMLElement).closest('a,button,[role="menu"]')) return;
+                open(asset.cfZoneId);
+              }}>
+                <Table.Cell>
+                  <Link to="/zones/$zoneId" params={{ zoneId: asset.cfZoneId }} search={{ tab: 'dns' }}
+                    className="fh-zone-link" style={{ viewTransitionName: zoneTransitionName(asset.cfZoneId) }}>{asset.name}</Link>
+                </Table.Cell>
+                <Table.Cell><span className="block truncate text-kumo-strong">{accountNames.get(asset.cfAccountId)}</span></Table.Cell>
+                <Table.Cell><PlanBadge id={asset.planId} name={asset.planName} /></Table.Cell>
+                <Table.Cell><StatusBadge kind="zone" value={asset.paused ? 'paused' : asset.status} /></Table.Cell>
+                <Table.Cell className="text-kumo-subtle"><DateValue value={asset.syncedAt} /></Table.Cell>
+                <Table.Cell className="text-right">{menu(asset)}</Table.Cell>
+              </Table.Row>} />
+            </DataTable>}
     </section>
     {adding && <AddZoneDialog defaultAccount={account || undefined} onClose={() => setAdding(false)} />}
     {dialogs}

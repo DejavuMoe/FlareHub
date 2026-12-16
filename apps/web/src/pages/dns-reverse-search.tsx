@@ -22,7 +22,8 @@ import { describeError } from '../lib/optimistic';
 import { notify } from '../lib/toast';
 import { notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
-import { DataTable, tableColumns } from '../components/data-table';
+import { DataTable, VirtualRows, tableColumns } from '../components/data-table';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 
 const route = getRouteApi('/_app/dns/reverse-search');
 const SEARCH_TYPES = ['A', 'AAAA', 'CNAME', 'TXT', 'MX', 'NS', 'SRV', 'CAA'];
@@ -35,7 +36,8 @@ type BulkInput = { find: string; replace: string; mode: MatchMode; types?: strin
 type PinnedPreview = { data: BulkReplacePreview; input: BulkInput; selection: string[]; signature: string };
 
 export function DnsReverseSearchPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
   const canExecute = hasCapability(user, 'bulk:execute') && hasCapability(user, 'dns:write');
   const navigate = useNavigate();
@@ -145,6 +147,14 @@ export function DnsReverseSearchPage() {
   }
 
   const rows = results.data?.results ?? [];
+  const sorted = sortRows(rows, sort, {
+    account: (row) => accountName(row.cfAccountId),
+    zone: (row) => row.zoneName,
+    type: (row) => row.record.type,
+    name: (row) => row.record.name,
+    content: (row) => row.record.content,
+    proxied: (row) => Number(Boolean(row.record.proxied)),
+  }, i18n.resolvedLanguage);
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(key(row.cfZoneId, row.record.id)));
   const previewKeys = new Set(preview?.selection ?? []);
   const previewSelected = (preview?.data.changes ?? []).filter((change) => previewKeys.has(key(change.cfZoneId, change.recordId)));
@@ -215,12 +225,17 @@ export function DnsReverseSearchPage() {
                 <SwapIcon size={15} aria-hidden />{t('ux_replaceHint')}
               </span>}
             </div>
-            <DataTable label={t('searchResults')} minWidth="60rem" columns={tableColumns([
-                <Checkbox key="all" aria-label={t('selectAll')} checked={allSelected} indeterminate={selected.size > 0 && !allSelected}
-                  onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => key(row.cfZoneId, row.record.id))) : new Set())} />,
-                t('account'), t('zone'), t('recordType'), t('recordName'), t('recordContent'), t('proxied'),
-              ], ['2.75rem', '14%', '16%', '6rem', '22%', '', '5rem'])}>
-              {rows.map((row) => {
+            <DataTable label={t('searchResults')} minWidth="60rem" sort={sort} onSort={toggleSort} columns={[
+              { width: '2.75rem', header: <Checkbox aria-label={t('selectAll')} checked={allSelected} indeterminate={selected.size > 0 && !allSelected}
+                onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => key(row.cfZoneId, row.record.id))) : new Set())} /> },
+              { header: t('account'), width: '14%', sortKey: 'account' },
+              { header: t('zone'), width: '16%', sortKey: 'zone' },
+              { header: t('recordType'), width: '6rem', sortKey: 'type' },
+              { header: t('recordName'), width: '22%', sortKey: 'name' },
+              { header: t('recordContent'), sortKey: 'content' },
+              { header: t('proxied'), width: '6rem', sortKey: 'proxied' },
+            ]}>
+              <VirtualRows items={sorted} colSpan={7} estimate={52} row={(row) => {
                 const id = key(row.cfZoneId, row.record.id);
                 return <Table.Row key={id} data-selected={selected.has(id) || undefined}>
                   <Table.Cell><Checkbox aria-label={t('selectRecord', { name: row.record.name })} checked={selected.has(id)}
@@ -237,7 +252,7 @@ export function DnsReverseSearchPage() {
                   <Table.Cell><ClampedCode text={row.record.content} lines={2} className="text-xs" /></Table.Cell>
                   <Table.Cell>{row.record.proxied ? t('yes') : t('no')}</Table.Cell>
                 </Table.Row>;
-              })}
+              }} />
             </DataTable>
           </Panel>
           {(dryRun.error || execute.error) && <ErrorNotice error={dryRun.error ?? execute.error} />}

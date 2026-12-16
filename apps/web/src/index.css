@@ -634,6 +634,30 @@
 
 [data-density="compact"] .data-table :is(th, td) { padding: 0.375rem 0.75rem; }
 
+/* Sortable column header: the whole label is the control, the caret appears on hover and stays while sorted. */
+.fh-sort {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.25rem;
+  margin: -0.25rem -0.375rem;
+  padding: 0.25rem 0.375rem;
+  border-radius: 0.375rem;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.fh-sort:hover, .fh-sort[data-active] { color: var(--text-color-kumo-default); }
+.fh-sort:focus-visible { outline: 2px solid var(--flarehub-focus-ring); outline-offset: 1px; }
+.fh-sort-icon { flex: none; opacity: 0; transition: opacity 100ms ease; }
+.fh-sort:hover .fh-sort-icon, .fh-sort:focus-visible .fh-sort-icon { opacity: 0.6; }
+.fh-sort[data-active] .fh-sort-icon { opacity: 1; }
+@media (hover: none) { .fh-sort-icon { opacity: 0.6; } }
+
+/* Stand-ins for the rows of a windowed list that are off screen: height only, no rule, no hover. */
+.data-table tbody tr.fh-virtual-spacer,
+.data-table tbody tr.fh-virtual-spacer > td { border: 0; padding: 0; background: none; }
+
 /* ---- Workbench helpers ------------------------------------------------------------ */
 
 @layer components {
