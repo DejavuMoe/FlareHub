@@ -13,7 +13,7 @@ import { ErrorNotice } from '../../components/ui';
 import { Panel, PlanBadge } from '../../components/workbench-ui';
 import { hasCapability, queryClient } from '../../lib/api';
 import {
-  ddosKey, wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
+  botsKey, ddosKey, wafApi, wafKey, type ManagedDeployment, type ManagedOverview, type ManagedRulesetInfo, type WafException, type WafWriteResult,
 } from '../../lib/api-security';
 import { useCommands } from '../../lib/commands';
 import { hotkey, rowAction } from '../../lib/hotkeys';
@@ -21,6 +21,7 @@ import { describeError } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
+import { BotsPanel } from './security/bots-panel';
 import { notifyChange, zoneSnapshotsKey as snapshotsKey } from './security/change-toast';
 import { DdosPanel } from './security/ddos-panel';
 import { DeploymentEditor } from './security/deployment-editor';
@@ -34,7 +35,7 @@ const RULESET_ID = /^[0-9a-f]{32}$/;
 
 /**
  * Zone "Security" tab. WAF managed rules: the managed rulesets the zone's plan includes, deployed or not, and the
- * exceptions that skip them, in the order Cloudflare runs them; then the HTTP DDoS overrides. `item` = a ruleset id
+ * exceptions that skip them, in the order Cloudflare runs them; then bot protection and the HTTP DDoS overrides. `item` = a ruleset id
  * (its settings), `exception-<rule id>` / `exception-new`, or `ddos-<rule id>` / `ddos-new`.
  */
 export function SecurityTab({ zoneId }: { zoneId: string }) {
@@ -59,6 +60,7 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
   /** One refresh for the whole tab. */
   const refresh = () => {
     void overview.refetch();
+    void queryClient.invalidateQueries({ queryKey: botsKey(zoneId) });
     void queryClient.invalidateQueries({ queryKey: ddosKey(zoneId) });
   };
 
@@ -121,18 +123,19 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
   useCommands([
     canWrite && data && { id: 'waf.exception', title: t('waf_addException'), icon: PlusIcon, shortcut: 'c',
       keywords: 'waf exception skip allow bypass 例外 跳过', run: () => setItem(NEW_EXCEPTION) },
-    { id: 'waf.refresh', title: t('waf_refresh'), icon: ArrowsClockwiseIcon, shortcut: 'r', keywords: 'refresh reload waf managed ddos 刷新',
+    { id: 'waf.refresh', title: t('waf_refresh'), icon: ArrowsClockwiseIcon, shortcut: 'r', keywords: 'refresh reload waf managed bots ddos 刷新',
       run: refresh },
   ]);
 
-  // HTTP DDoS loads on its own, below the WAF panels: a failing WAF read does not hide it, and it keeps its place
-  // (and an open editor) while they load.
+  // Bots and HTTP DDoS load on their own, below the WAF panels: a failing WAF read does not hide them, and they keep
+  // their place (and an open editor) while the WAF panels load.
   return <div className="grid gap-4">
     {overview.isPending ? <>
       <div className="panel"><SkeletonBlock className="h-12" /><SkeletonRows rows={4} columns={3} /></div>
       <div className="panel"><SkeletonRows rows={2} columns={3} /></div>
     </> : overview.isError ? <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
       : data ? wafPanels(data) : null}
+    <BotsPanel zoneId={zoneId} canWrite={hasCapability(user, 'tweaks:write')} />
     <DdosPanel zoneId={zoneId} item={item} setItem={setItem} canWrite={canWrite} />
   </div>;
 

@@ -96,6 +96,8 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
             { id: '77454fe2d30c4220b5701f6fdfb893ba', name: 'Cloudflare Free Managed Ruleset', kind: 'managed', phase: 'http_request_firewall_managed' },
             { id: 'efb7b8c949ac4650a09736fc376e9aee', name: 'Cloudflare Managed Ruleset', kind: 'managed', phase: 'http_request_firewall_managed' },
             { id: 'entrypoint', name: 'default', kind: 'zone', phase: 'http_request_firewall_managed' }]
+        : path.endsWith('/bot_management') ? { fight_mode: true, enable_js: true, ai_bots_protection: 'block', using_latest_model: true,
+            stale_zone_configuration: { sbfm_definitely_automated: 'block', optimize_wordpress: null } }
         : path.endsWith('/settings/max_upload') ? { id: 'max_upload', value: 100, editable: false }
         : { id: 'record', name: 'www.a.example.test', type: 'A', content: '192.0.2.1' };
       return Response.json({ success: true, result });
@@ -191,7 +193,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(20);
+      expect((await discovered.json() as any).result.tools).toHaveLength(21);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -258,6 +260,11 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         }],
       });
       expect((await call(row.token, 'get_http_ddos', { zone_id: 'zone-b' })).isError).toBe(true);
+      expect((await call(row.token, 'get_bot_management', { zone_id: 'zone-a' })).structuredContent).toEqual({
+        zone: 'a.example.test', plan: 'free', variant: 'fight_mode', usingLatestModel: true,
+        settings: { fight_mode: true, enable_js: true, ai_bots_protection: 'block' }, stale: { sbfm_definitely_automated: 'block' },
+      });
+      expect((await call(row.token, 'get_bot_management', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

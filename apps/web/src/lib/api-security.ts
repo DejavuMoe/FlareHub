@@ -1,7 +1,7 @@
 /**
  * Security API client (zone Security tab). WAF managed rules: the managed rulesets a zone may deploy, the deployed
  * ones with their overrides, and the exceptions that skip them. HTTP DDoS: the overrides that tune Cloudflare's
- * always-on HTTP DDoS protection.
+ * always-on HTTP DDoS protection. Bots: the zone's bot product and its settings.
  */
 import { api, endpoint, type PlanId, type ZoneRef } from './api';
 
@@ -220,4 +220,57 @@ export const ddosApi = {
     api<DdosWriteResult>(endpoint(ddosBase(zoneId) + '/overrides', ruleId), { method: 'PATCH', body: patch }),
   remove: (zoneId: string, ruleId: string) =>
     api<DdosWriteResult>(endpoint(ddosBase(zoneId) + '/overrides', ruleId), { method: 'DELETE' }),
+};
+
+// ---- Bot protection ---------------------------------------------------------------------------
+
+/** Bot Fight Mode (Free), Super Bot Fight Mode (Pro; Business and up), or Bot Management (Enterprise subscription). */
+export type BotVariant = 'fight_mode' | 'sbfm_pro' | 'sbfm_biz' | 'enterprise';
+
+export interface BotSettings {
+  fight_mode?: boolean;
+  enable_js?: boolean;
+  sbfm_definitely_automated?: string;
+  sbfm_likely_automated?: string;
+  sbfm_verified_bots?: string;
+  sbfm_static_resource_protection?: boolean;
+  optimize_wordpress?: boolean;
+  auto_update_model?: boolean;
+  bm_cookie_enabled?: boolean;
+  suppress_session_score?: boolean;
+  jsd_api_results_enabled?: boolean;
+  ai_bots_protection?: string;
+  crawler_protection?: string;
+  content_bots_protection?: string;
+  ai_agents?: Record<string, string>;
+  is_robots_txt_managed?: boolean;
+  ai_search?: string;
+  ai_training?: string;
+  ai_user?: string;
+  bot_preference_sync_enabled?: boolean;
+  cf_robots_variant?: string;
+}
+
+export interface BotOverview {
+  zone: ZoneRef;
+  variant: BotVariant;
+  /** Only the settings Cloudflare reports for the zone's product. */
+  settings: BotSettings;
+  usingLatestModel: boolean | null;
+  /** Settings of an earlier plan's product that are still active. */
+  stale: Record<string, unknown> | null;
+}
+
+export interface BotWriteResult {
+  snapshotId: string | null;
+  changed: boolean;
+  overview: Omit<BotOverview, 'zone'>;
+}
+
+export const botsKey = (zoneId: string) => ['zone', zoneId, 'bots'] as const;
+
+export const botsApi = {
+  overview: (zoneId: string, signal?: AbortSignal) => api<BotOverview>(endpoint('/zones', zoneId) + '/bots', { signal }),
+  update: (zoneId: string, patch: BotSettings) =>
+    api<BotWriteResult>(endpoint('/zones', zoneId) + '/bots', { method: 'PATCH', body: patch }),
 };

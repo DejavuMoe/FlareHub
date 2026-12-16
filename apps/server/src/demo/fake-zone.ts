@@ -298,6 +298,60 @@ interface ZoneExtras {
 
 const extrasStore = new Map<string, ZoneExtras>();
 
+/**
+ * Cloudflare's bot products and their settings: Bot Fight Mode (Free), Super Bot Fight Mode (Pro: definitely
+ * automated; Business and Enterprise: also likely automated) and Bot Management (Enterprise subscription; in the demo
+ * only northwind.example). The AI crawler and robots.txt settings exist everywhere.
+ */
+type BotProduct = 'fight_mode' | 'sbfm_pro' | 'sbfm_biz' | 'enterprise';
+const BOT_COMMON = ['enable_js', 'jsd_api_results_enabled', 'ai_bots_protection', 'crawler_protection', 'content_bots_protection', 'ai_agents',
+  'is_robots_txt_managed', 'ai_search', 'ai_training', 'ai_user', 'bot_preference_sync_enabled', 'cf_robots_variant'];
+const SBFM = ['sbfm_definitely_automated', 'sbfm_verified_bots', 'sbfm_static_resource_protection', 'optimize_wordpress'];
+const BOT_PRODUCT_FIELDS: Record<BotProduct, Set<string>> = {
+  fight_mode: new Set([...BOT_COMMON, 'fight_mode']),
+  sbfm_pro: new Set([...BOT_COMMON, ...SBFM]),
+  sbfm_biz: new Set([...BOT_COMMON, ...SBFM, 'sbfm_likely_automated']),
+  enterprise: new Set([...BOT_COMMON, 'auto_update_model', 'bm_cookie_enabled', 'suppress_session_score']),
+};
+const botProduct = (zone: DemoZone): BotProduct => zone.name === 'northwind.example' ? 'enterprise'
+  : zone.plan === 'free' ? 'fight_mode' : zone.plan === 'pro' ? 'sbfm_pro' : 'sbfm_biz';
+
+function botSettings(zone: DemoZone): Record<string, unknown> {
+  const product = botProduct(zone);
+  const sloppy = zone.name === 'northwind-labs.example' || zone.name === 'kite-sandbox.example';
+  const publisher = zone.name.startsWith('northwind-docs') || zone.name.startsWith('aurora-press');
+  const shop = zone.name === 'northwind-shop.example';
+  return {
+    enable_js: !sloppy,
+    ai_bots_protection: sloppy ? 'disabled' : publisher ? 'only_on_ad_pages' : 'block',
+    crawler_protection: product === 'fight_mode' ? 'disabled' : 'enabled',
+    content_bots_protection: shop ? 'block' : 'disabled',
+    is_robots_txt_managed: publisher,
+    ai_search: 'disabled',
+    ai_training: publisher ? 'disallow' : 'disabled',
+    ai_user: 'disabled',
+    bot_preference_sync_enabled: publisher,
+    cf_robots_variant: 'off',
+    using_latest_model: true,
+    ...(product === 'fight_mode' ? {
+      fight_mode: !sloppy,
+      // northwind-labs.example came down from Pro: its Super Bot Fight Mode setting is still active.
+      ...(zone.name === 'northwind-labs.example' ? { stale_zone_configuration: { sbfm_definitely_automated: 'managed_challenge' } } : {}),
+    } : {}),
+    ...(product === 'sbfm_pro' || product === 'sbfm_biz' ? {
+      sbfm_definitely_automated: shop ? 'block' : 'managed_challenge',
+      sbfm_verified_bots: 'allow',
+      sbfm_static_resource_protection: false,
+      optimize_wordpress: zone.name.startsWith('aurora-press'),
+      ...(product === 'sbfm_biz' ? { sbfm_likely_automated: shop ? 'managed_challenge' : 'allow' } : {}),
+    } : {}),
+    ...(product === 'enterprise' ? {
+      auto_update_model: true, bm_cookie_enabled: true, suppress_session_score: false, jsd_api_results_enabled: false,
+      ai_agents: { anthropic_agent: 'disabled', google_agent: 'disabled', openai_agent: 'only_on_ad_pages' },
+    } : {}),
+  };
+}
+
 function accessRule(zone: DemoZone, seed: string, mode: string, target: string, value: string, notes: string, ageDays: number): Record<string, unknown> {
   return {
     id: hex(`access-rule:${zone.id}:${seed}`),
@@ -338,27 +392,9 @@ function extrasOf(zone: DemoZone): ZoneExtras {
   let extras = extrasStore.get(zone.id);
   if (!extras) {
     const paid = zone.plan !== 'free';
-    const enterprise = zone.plan === 'enterprise';
     const sloppy = zone.name === 'northwind-labs.example' || zone.name === 'kite-sandbox.example';
     extras = {
-      bot: {
-        enable_js: !sloppy,
-        fight_mode: !paid && !sloppy,
-        ai_bots_protection: sloppy ? 'disabled' : 'block',
-        crawler_protection: paid ? 'enabled' : 'disabled',
-        is_robots_txt_managed: zone.name.startsWith('northwind-docs') || zone.name.startsWith('aurora-press'),
-        using_latest_model: true,
-        ...(paid
-          ? {
-              sbfm_definitely_automated: zone.name === 'northwind-shop.example' ? 'block' : 'managed_challenge',
-              sbfm_likely_automated: 'managed_challenge',
-              sbfm_verified_bots: 'allow',
-              sbfm_static_resource_protection: false,
-              optimize_wordpress: false,
-            }
-          : {}),
-        ...(enterprise ? { suppress_session_score: false, auto_update_model: true } : {}),
-      },
+      bot: botSettings(zone),
       universalSsl: { enabled: true, certificate_authority: 'lets_encrypt' },
       totalTls: { enabled: zone.name === 'northwind.example', certificate_authority: 'google', validity_period: 90 },
       tieredCache: { value: paid && !sloppy ? 'on' : 'off', modified_on: paid ? daysAgo(randInt(`tiered:${zone.id}`, 20, 300)) : null },
@@ -375,11 +411,12 @@ function registerToggleRoutes(): void {
   route('GET', '/zones/:zoneId/bot_management', (req) => clone(extrasOf(req.zone).bot));
   route(['PUT', 'PATCH'], '/zones/:zoneId/bot_management', (req) => {
     const bot = extrasOf(req.zone).bot;
-    for (const [key, value] of Object.entries((req.body ?? {}) as Record<string, unknown>)) {
-      // Super Bot Fight Mode knobs do not exist on Free zones.
-      if (key.startsWith('sbfm_') && req.zone.plan === 'free') fail(403, 10403, `'${key}' requires a paid plan`);
-      bot[key] = value;
-    }
+    const allowed = BOT_PRODUCT_FIELDS[botProduct(req.zone)];
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    // The body must match the zone's product: a setting of another product is refused as a whole.
+    const foreign = Object.keys(body).filter((key) => !allowed.has(key));
+    if (foreign.length) fail(400, 1004, `invalid bot management configuration for this zone: ${foreign.join(', ')}`);
+    Object.assign(bot, body);
     return clone(bot);
   });
 
