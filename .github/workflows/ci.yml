@@ -5,6 +5,8 @@ on:
     branches: [master]
   push:
     branches: [master]
+  # The release workflow runs these same checks before it publishes anything.
+  workflow_call:
 
 permissions:
   contents: read
@@ -25,3 +27,40 @@ jobs:
       - run: bun test
         working-directory: apps/server
       - run: pnpm --filter @flarehub/web build
+      # The whole app against the fake Cloudflare: every page's API, end to end, in one process.
+      - name: Demo self-check
+        working-directory: apps/server
+        env:
+          FLAREHUB_DEMO_LATENCY_MS: '0'
+        run: |
+          bun src/demo/index.ts > demo.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:3466/api/health > /dev/null 2>&1 && break
+            sleep 1
+          done
+          bun src/demo/verify.ts http://127.0.0.1:3466 || { tail -n 80 demo.log; exit 1; }
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      # Build only: proves the Dockerfile still works before a tag depends on it.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: flarehub:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the image and wait for it to report healthy
+        run: |
+          docker run -d --name flarehub -p 127.0.0.1:3456:3456 flarehub:ci
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3456/api/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3456/api/health > /dev/null || { docker logs flarehub; exit 1; }
+          test "$(docker exec flarehub stat -c %U /proc/1)" = "bun" || { echo "the server must not run as root"; docker exec flarehub ps; exit 1; }

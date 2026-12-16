@@ -72,6 +72,16 @@ describe('security headers', () => {
   });
 });
 
+describe('health', () => {
+  test('reports that the database answers, and which release is running', async () => {
+    const res = await app.request(`${URL_BASE}/api/health`);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { status: string; version: string; uptimeMs: number };
+    expect(body).toMatchObject({ status: 'ok', version: config.version });
+    expect(body.version).toBeTruthy();
+  });
+});
+
 describe('cross-origin writes', () => {
   test('a write from another site is refused before it reaches the handler', async () => {
     for (const origin of ['https://evil.example', 'https://hub.example.com.evil.example', 'https://hub.example.com:8443', 'null']) {

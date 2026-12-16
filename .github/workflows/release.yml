@@ -9,7 +9,14 @@ permissions:
   packages: write
 
 jobs:
+  # Nothing is published from a commit that does not pass the checks every pull request has to pass.
+  verify:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   image:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -27,6 +34,8 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            FLAREHUB_VERSION=${{ github.ref_name }}
           tags: |
             ghcr.io/dejavumoe/flarehub:${{ github.ref_name }}
             ghcr.io/dejavumoe/flarehub:latest
