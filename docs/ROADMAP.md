@@ -57,12 +57,12 @@
 - 限流封禁状态持久化；没有邮箱的 User Token 以 Cloudflare 用户 ID 作为身份键，让同一用户的多个 Token 共享额度。
 
 #### 4C 安全加固
-- 安全响应头与 CSP；`/api` 的非 GET 请求校验 Origin。
+- ✅ 安全响应头与 CSP（内联脚本按哈希放行）；`/api` 的非 GET 请求校验 Origin（#50）。
 - 登录限速改为邮箱加 IP 双维度并持久化；通行密钥登录与 setup token 同样限速。
-- 新增 `FLAREHUB_TRUST_PROXY`，默认不信任 `X-Forwarded-For`。
+- ✅ 新增 `FLAREHUB_TRUST_PROXY`，默认不信任 `X-Forwarded-For`（#50）。
 - 环境变量用 zod 校验，启动时快速失败；Origin 为 `http` 且非 localhost 时给出警告。
 - 通知 webhook 拒绝内网、环回与元数据地址；投递失败进入带重试的 outbox；飞书回调校验时间戳。
-- 会话过期返回稳定的错误码。
+- ✅ 会话过期返回稳定的错误码（#50）。
 
 #### 4D 前端基础组件
 - ✅ 统一 `DataTable`：一个组件替换原有 4 套表格封装（#44）；表头排序（写入 URL 的 `?sort=`）与长列表虚拟化先落在域名列表、DNS 记录、反向查询（#45）。

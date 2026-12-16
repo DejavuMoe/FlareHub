@@ -3,6 +3,7 @@ import { getConnInfo } from '@hono/bun';
 import { validator } from 'hono/validator';
 import type { z } from 'zod';
 import type { AppVariables } from '../auth/session';
+import { config } from '../config';
 
 export type AppEnv = { Variables: AppVariables };
 
@@ -32,10 +33,21 @@ export const queryParams = <T extends z.ZodTypeAny>(schema: T) =>
     return parsed.data as z.output<T>;
   });
 
-/** Best-effort client IP: X-Forwarded-For first hop, else the socket address. */
+/**
+ * The client address a chain of `hops` trusted proxies reports. Each proxy appends the address it saw, so the
+ * entry written by the outermost trusted proxy is `hops` from the right; anything further left came from the
+ * client and can be made up.
+ */
+export function forwardedClientIp(header: string | undefined, hops: number): string | null {
+  if (hops <= 0 || !header) return null;
+  const chain = header.split(',').map((entry) => entry.trim()).filter(Boolean);
+  return chain[Math.max(0, chain.length - hops)] ?? null;
+}
+
+/** Client IP: what the trusted proxies report when `FLAREHUB_TRUST_PROXY` is set, else the socket address. */
 export function clientIp(c: Context): string | null {
-  const fwd = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
-  if (fwd) return fwd;
+  const forwarded = forwardedClientIp(c.req.header('x-forwarded-for'), config.trustProxy);
+  if (forwarded) return forwarded;
   try {
     return getConnInfo(c).remote.address ?? null;
   } catch {

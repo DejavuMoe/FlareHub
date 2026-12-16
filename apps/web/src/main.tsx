@@ -10,6 +10,11 @@ import { DensityProvider, ThemeProvider } from './lib/preferences';
 import i18n from './i18n';
 import { trackScrollActivity } from './lib/scroll-activity';
 import './index.css';
+import { z } from 'zod';
+
+// The page's CSP forbids eval. Zod would probe for it with `new Function`, which fails harmlessly but is reported
+// as a policy violation; telling it up front keeps the console and any CSP report endpoint clean.
+z.config({ jitless: true });
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing app root');
