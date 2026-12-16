@@ -84,6 +84,8 @@ export const cfCredentials = sqliteTable('cf_credentials', {
   createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
+  /** `<expiresAt>:<days>` of the last expiry reminder sent, so each stage is announced once per expiry date. */
+  expiryReminded: text('expiry_reminded'),
 });
 
 export const cfAccounts = sqliteTable(

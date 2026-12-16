@@ -3,6 +3,7 @@ import { getMasterKey } from './crypto/vault';
 import { initDatabase } from './db';
 import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
+import { startCredentialWatch } from './services/credential-watch';
 import { startAnalyticsArchiver } from './services/analytics';
 import { startDnsIndexer } from './services/dns-index';
 import { startDriftScheduler } from './services/drift';
@@ -46,6 +47,9 @@ const stopDnsIndexer = startDnsIndexer();
 // Daily: delete history past its retention period and let SQLite refresh its statistics.
 const stopRetention = startRetention();
 
+// Every 6 hours: is each credential still accepted, what can it see now, and does it expire soon.
+const stopCredentialWatch = startCredentialWatch();
+
 let shuttingDown = false;
 function shutdown(signal: string) {
   if (shuttingDown) return;
@@ -54,6 +58,7 @@ function shutdown(signal: string) {
   stopDrift();
   stopDnsIndexer();
   stopRetention();
+  stopCredentialWatch();
   clearInterval(sweep);
   // Let in-flight requests finish, but never hang on long-lived streams (MCP, keep-alive).
   setTimeout(() => process.exit(0), 10_000).unref?.();

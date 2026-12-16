@@ -79,6 +79,13 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    name: 'credentials remember their last expiry reminder',
+    up(sqlite) {
+      sqlite.exec('ALTER TABLE cf_credentials ADD COLUMN expiry_reminded TEXT;');
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {
