@@ -11,7 +11,7 @@ import { queryClient } from '../../../lib/api';
 import { ddosApi, ddosKey, type DdosOverride, type DdosOverview, type DdosWriteResult } from '../../../lib/api-security';
 import { useCommands } from '../../../lib/commands';
 import { rowAction } from '../../../lib/hotkeys';
-import { describeError } from '../../../lib/optimistic';
+import { describeError, optimistic } from '../../../lib/optimistic';
 import { notify } from '../../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../../lib/undo';
 import { notifyChange, zoneSnapshotsKey } from './change-toast';
@@ -43,25 +43,17 @@ export function DdosPanel({ zoneId, item, setItem, canWrite }: {
   }
 
   /** Optimistic on/off switch; the toast's Undo flips it back. */
-  const toggle = useMutation({
-    mutationFn: ({ override, enabled }: { override: DdosOverride; enabled: boolean }) => ddosApi.update(zoneId, override.ruleId, { enabled }),
-    onMutate: ({ override, enabled }) => {
-      const previous = queryClient.getQueryData<DdosOverview>(ddosKey(zoneId));
-      queryClient.setQueryData<DdosOverview>(ddosKey(zoneId), (cached) => cached && {
-        ...cached, overrides: cached.overrides.map((entry) => entry.ruleId === override.ruleId ? { ...entry, enabled } : entry),
-      });
-      return { previous };
-    },
-    onError: (error, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(ddosKey(zoneId), context.previous);
-      notify.error(t('ddos_toggleFailed'), describeError(error));
-    },
+  const toggle = useMutation(optimistic(ddosKey(zoneId), (cached: DdosOverview, { override, enabled }: { override: DdosOverride; enabled: boolean }) => ({
+    ...cached, overrides: cached.overrides.map((entry) => entry.ruleId === override.ruleId ? { ...entry, enabled } : entry),
+  }), {
+    mutationFn: ({ override, enabled }) => ddosApi.update(zoneId, override.ruleId, { enabled }),
+    failed: t('ddos_toggleFailed'),
     onSuccess: (result, vars) => {
       apply(result);
       notifyWithUndo(t(vars.enabled ? 'ddos_turnedOn' : 'ddos_turnedOff', { name: nameOf(vars.override) }),
         () => toggle.mutate({ ...vars, enabled: !vars.enabled }));
     },
-  });
+  }));
 
   const moveFirst = useMutation({
     mutationFn: (override: DdosOverride) => ddosApi.update(zoneId, override.ruleId, { first: true }),

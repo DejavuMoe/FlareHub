@@ -26,6 +26,8 @@ jobs:
       - run: pnpm -r typecheck
       - run: bun test
         working-directory: apps/server
+      - run: bun test
+        working-directory: apps/web
       - run: pnpm --filter @flarehub/web build
       # The whole app against the fake Cloudflare: every page's API, end to end, in one process.
       - name: Demo self-check

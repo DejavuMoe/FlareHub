@@ -87,14 +87,15 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
   const [forcing, setForcing] = useState<{ tweak: TweakAudit; value: TweakValue } | null>(null);
   const [confirmPurge, setConfirmPurge] = useState(false);
   const tweaks = useQuery({ queryKey: tweaksKey(zoneId), queryFn: ({ signal }) => tweaksApi.list(zoneId, signal) });
-  const apply = useMutation({
-    mutationFn: ({ tweak, value, force }: { tweak: TweakAudit; value: TweakValue; force?: boolean; undo?: boolean }) =>
-      tweaksApi.apply(zoneId, tweak.id, { value, force }),
-    ...optimistic<TweakList, { tweak: TweakAudit; value: TweakValue; force?: boolean; undo?: boolean }>(tweaksKey(zoneId), (data, { tweak, value }) => ({
-      ...data,
-      tweaks: data.tweaks.map((item) => item.id === tweak.id
-        ? { ...item, current: value, compliant: item.recommended === null ? item.compliant : value === item.recommended } : item),
-    }), { invalidate: [['zone', zoneId, 'snapshots']], silent: (error) => error instanceof ApiError && error.status === 422 }),
+  type ApplyInput = { tweak: TweakAudit; value: TweakValue; force?: boolean; undo?: boolean };
+  const apply = useMutation(optimistic(tweaksKey(zoneId), (data: TweakList, { tweak, value }: ApplyInput) => ({
+    ...data,
+    tweaks: data.tweaks.map((item) => item.id === tweak.id
+      ? { ...item, current: value, compliant: item.recommended === null ? item.compliant : value === item.recommended } : item),
+  }), {
+    mutationFn: ({ tweak, value, force }) => tweaksApi.apply(zoneId, tweak.id, { value, force }),
+    invalidate: [['zone', zoneId, 'snapshots']],
+    silent: (error) => error instanceof ApiError && error.status === 422,
     onSuccess: (result, { tweak, undo, force }) => {
       setForcing(null);
       setPurgeSuggested(result.purgeRecommended);
@@ -105,7 +106,7 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
       else notifyWithUndo(message, () => apply.mutate({ tweak: { ...tweak, current: result.after as TweakValue }, value: tweak.current as TweakValue, force, undo: true }));
       if (result.purgeRecommended) notify.warning(t('purgeRecommendedTitle'), t('purgeRecommendedDescription'));
     },
-  });
+  }));
   const purge = useMutation({
     mutationFn: () => cacheApi.purge(zoneId, { purge_everything: true }),
     onSuccess: () => { setConfirmPurge(false); setPurgeSuggested(false); notify.success(t('purgedEverything')); },

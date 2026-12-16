@@ -10,8 +10,7 @@ import { Select } from '../../../components/ui';
 import { Panel } from '../../../components/workbench-ui';
 import { queryClient } from '../../../lib/api';
 import { botsApi, botsKey, type BotOverview, type BotSettings, type BotWriteResult } from '../../../lib/api-security';
-import { describeError } from '../../../lib/optimistic';
-import { notify } from '../../../lib/toast';
+import { optimistic } from '../../../lib/optimistic';
 import { notifyChange, zoneSnapshotsKey } from './change-toast';
 
 type Field = Exclude<keyof BotSettings, 'ai_agents'>;
@@ -77,23 +76,16 @@ export function BotsPanel({ zoneId, canWrite }: { zoneId: string; canWrite: bool
   }
 
   /** Optimistic: the control moves at once and moves back if Cloudflare refuses. */
-  const change = useMutation({
-    mutationFn: ({ patch }: { patch: BotSettings; message: string }) => botsApi.update(zoneId, patch),
-    onMutate: async ({ patch }) => {
-      await queryClient.cancelQueries({ queryKey: botsKey(zoneId) });
-      const previous = queryClient.getQueryData<BotOverview>(botsKey(zoneId));
-      queryClient.setQueryData<BotOverview>(botsKey(zoneId), (cached) => cached && { ...cached, settings: { ...cached.settings, ...patch } });
-      return { previous };
-    },
-    onError: (error, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(botsKey(zoneId), context.previous);
-      notify.error(t('bot_changeFailed'), describeError(error));
-    },
+  const change = useMutation(optimistic(botsKey(zoneId), (cached: BotOverview, { patch }: { patch: BotSettings; message: string }) => ({
+    ...cached, settings: { ...cached.settings, ...patch },
+  }), {
+    mutationFn: ({ patch }) => botsApi.update(zoneId, patch),
+    failed: t('bot_changeFailed'),
     onSuccess: (result, { message }) => {
       apply(result);
       notifyChange(t, message, result, [botsKey(zoneId), zoneSnapshotsKey(zoneId)]);
     },
-  });
+  }));
 
   const set = (field: keyof BotSettings, value: unknown, name: string, shown: unknown = value) =>
     change.mutate({ patch: { [field]: value }, message: t('bot_changed', { name, value: botValueLabel(t, field, shown) }) });

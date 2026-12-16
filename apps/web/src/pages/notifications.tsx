@@ -37,13 +37,12 @@ function Inbox() {
   const navigate = useNavigate();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const inbox = useQuery(inboxQuery);
-  const markRead = useMutation({
-    mutationFn: (ids: string[]) => Promise.all(ids.map((id) => notificationsApi.markRead(id))),
-    // Reading is instant: the dot clears now, the request follows.
-    ...optimistic<InboxData, string[]>(inboxQuery.queryKey, (data, ids) => ({
-      ...data, notifications: data.notifications.map((item) => ids.includes(item.id) && !item.readAt ? { ...item, readAt: Date.now() } : item),
-    })),
-  });
+  // Reading is instant: the dot clears now, the request follows.
+  const markRead = useMutation(optimistic(inboxQuery.queryKey, (data: InboxData, ids: string[]) => ({
+    ...data, notifications: data.notifications.map((item) => ids.includes(item.id) && !item.readAt ? { ...item, readAt: Date.now() } : item),
+  }), {
+    mutationFn: (ids) => Promise.all(ids.map((id) => notificationsApi.markRead(id))),
+  }));
   const items = inbox.data?.notifications ?? [];
   const unread = items.filter((item) => !item.readAt);
   const visible = unreadOnly ? unread : items;

@@ -13,12 +13,14 @@
  *     message: t('ux_deleted', { name: record.name }),
  *   });
  *
- * While a delete is pending, refetches of the same query keep the item hidden; leaving the page, signing out
- * or closing the tab sends pending requests immediately (`flushPendingUndo`). Ctrl/⌘+Z undoes the latest one.
+ * While a delete is pending it is a layer of the cache overlay (`cache-overlay.ts`), so refetches of the same
+ * query keep the item hidden; leaving the page, signing out or closing the tab sends pending requests
+ * immediately (`flushPendingUndo`). Ctrl/⌘+Z undoes the latest one.
  */
 import { hashKey, type QueryKey } from '@tanstack/react-query';
 import i18next from 'i18next';
-import { ApiError, queryClient, transport } from './api';
+import { ApiError, cacheOverlay, queryClient, transport } from './api';
+import type { Layer } from './cache-overlay';
 import { notify, toasts } from './toast';
 
 /** Grace period before a deferred action is sent. */
@@ -27,7 +29,7 @@ export const UNDO_WINDOW_MS = 6000;
 type Operation = {
   id: number;
   hash: string | null;
-  hide?: (data: never) => unknown;
+  layer?: Layer;
   timer: number;
   toastId: string;
   run: () => Promise<void>;
@@ -37,35 +39,12 @@ type Operation = {
 const operations: Operation[] = [];
 /** Actions that were sent at once and can be taken back by running their inverse, until the toast expires. */
 const inverses: Array<{ id: number; until: number; undo: () => void }> = [];
-/** Last server data per query, before pending hides are applied. */
-const raw = new Map<string, { key: QueryKey; data: unknown }>();
-let applying = false;
 let nextId = 1;
 let listening = false;
-
-function project(hash: string) {
-  const entry = raw.get(hash);
-  if (!entry || entry.data === undefined) return;
-  let data: unknown = entry.data;
-  for (const operation of operations) {
-    if (operation.hash === hash && operation.hide) data = (operation.hide as (value: unknown) => unknown)(data);
-  }
-  applying = true;
-  try { queryClient.setQueryData(entry.key, () => data as never); } finally { applying = false; }
-}
 
 function listen() {
   if (listening) return;
   listening = true;
-  // Keep pending items hidden when their query refetches (window focus, invalidation, polling).
-  queryClient.getQueryCache().subscribe((event) => {
-    if (applying || event.type !== 'updated' || event.action.type !== 'success') return;
-    const hash = event.query.queryHash;
-    const entry = raw.get(hash);
-    if (!entry) return;
-    entry.data = event.query.state.data;
-    project(hash);
-  });
   window.addEventListener('pagehide', () => flushPendingUndo());
   window.addEventListener('keydown', (event) => {
     if (event.key.toLowerCase() !== 'z' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
@@ -88,7 +67,6 @@ function settle(operation: Operation) {
   if (index >= 0) operations.splice(index, 1);
   window.clearTimeout(operation.timer);
   toasts.close(operation.toastId);
-  if (operation.hash && !operations.some((other) => other.hash === operation.hash)) raw.delete(operation.hash);
 }
 
 function errorDetail(error: unknown) {
@@ -118,10 +96,9 @@ type CacheOptions<TData> = DeferredOptions & {
   hide: (data: TData) => TData;
 };
 
-function start(options: DeferredOptions, cache?: { queryKey: QueryKey; hide: (data: never) => unknown }) {
+function start<TData>(options: DeferredOptions, cache?: { queryKey: QueryKey; hide: (data: TData) => TData }) {
   listen();
   const hash = cache ? hashKey(cache.queryKey) : null;
-  if (cache && hash && !raw.has(hash)) raw.set(hash, { key: cache.queryKey, data: queryClient.getQueryData(cache.queryKey) });
 
   const refresh = () => {
     for (const key of [...(cache ? [cache.queryKey] : []), ...(options.invalidate ?? [])]) void queryClient.invalidateQueries({ queryKey: key });
@@ -129,13 +106,11 @@ function start(options: DeferredOptions, cache?: { queryKey: QueryKey; hide: (da
   const operation: Operation = {
     id: nextId++,
     hash,
-    hide: cache?.hide,
     timer: 0,
     toastId: '',
     run: async () => {
       // Bake the removal into the server copy, so the item does not flash back before the refetch lands.
-      const entry = hash ? raw.get(hash) : undefined;
-      if (entry && entry.data !== undefined && cache) entry.data = (cache.hide as (value: unknown) => unknown)(entry.data);
+      operation.layer?.commit();
       settle(operation);
       try {
         await options.commit();
@@ -149,17 +124,14 @@ function start(options: DeferredOptions, cache?: { queryKey: QueryKey; hide: (da
     },
     undo: () => {
       settle(operation);
-      if (hash) {
-        if (raw.has(hash)) project(hash);
-        else if (cache) void queryClient.invalidateQueries({ queryKey: cache.queryKey });
-      }
+      operation.layer?.drop();
       options.onUndo?.();
       refresh();
       notify.info(i18next.t('ux_undone'));
     },
   };
   operations.push(operation);
-  if (hash) project(hash);
+  if (cache) operation.layer = cacheOverlay.layer(cache.queryKey, cache.hide);
   operation.toastId = toasts.add({
     title: options.message,
     timeout: 0,
@@ -175,7 +147,7 @@ export function deferWithUndo(options: DeferredOptions) {
 
 /** Hides the item from its cached list now, deletes it after the undo window unless the user takes it back. */
 export function deleteWithUndo<TData>(options: CacheOptions<TData>) {
-  start(options, { queryKey: options.queryKey, hide: options.hide as (data: never) => unknown });
+  start(options, { queryKey: options.queryKey, hide: options.hide });
 }
 
 /**
@@ -204,8 +176,7 @@ export function flushPendingUndo() {
  * screen, or saving another change during the undo window would delete the hidden item for good.
  */
 export function serverData<TData>(queryKey: QueryKey): TData | undefined {
-  const entry = raw.get(hashKey(queryKey));
-  return (entry ? entry.data : queryClient.getQueryData(queryKey)) as TData | undefined;
+  return cacheOverlay.server<TData>(queryKey);
 }
 
 /**

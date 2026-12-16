@@ -261,6 +261,9 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.3(@types/node@26.6.12)(jiti@2.7.0))
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4

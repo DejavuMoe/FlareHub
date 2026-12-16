@@ -15,6 +15,7 @@ import { ApiError, hasCapability, queryClient } from '../../lib/api';
 import {
   rulesApi, rulesKey, type PhaseState, type RuleOperationResult, type RulesOverview, type RulesetRule, type RulesetSnapshotState,
 } from '../../lib/api-rules';
+import { optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { commitPending, deleteWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
@@ -90,28 +91,19 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
 
   const failed = (title: string) => (error: unknown) => notify.error(title, errorDetail(error));
 
-  const toggle = useMutation({
-    mutationFn: ({ phase, rule, enabled }: { phase: string; rule: RulesetRule; enabled: boolean }) =>
-      rulesApi.updateRule(zoneId, phase, rule.id!, { rule: { enabled } }),
-    onMutate: ({ phase, rule, enabled }) => {
-      const previous = queryClient.getQueryData<RulesOverview>(rulesKey(zoneId));
-      queryClient.setQueryData<RulesOverview>(rulesKey(zoneId), (cached) => cached && {
-        ...cached,
-        phases: cached.phases.map((entry) => entry.phase !== phase ? entry : {
-          ...entry, rules: entry.rules.map((other) => other.id === rule.id ? { ...other, enabled } : other),
-        }),
-      });
-      return { previous };
-    },
-    onError: (error, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(rulesKey(zoneId), context.previous);
-      failed(t('rul_toggleFailed'))(error);
-    },
+  const toggle = useMutation(optimistic(rulesKey(zoneId), (cached: RulesOverview, { phase, rule, enabled }: { phase: string; rule: RulesetRule; enabled: boolean }) => ({
+    ...cached,
+    phases: cached.phases.map((entry) => entry.phase !== phase ? entry : {
+      ...entry, rules: entry.rules.map((other) => other.id === rule.id ? { ...other, enabled } : other),
+    }),
+  }), {
+    mutationFn: ({ phase, rule, enabled }) => rulesApi.updateRule(zoneId, phase, rule.id!, { rule: { enabled } }),
+    failed: t('rul_toggleFailed'),
     onSuccess: (result, { rule, enabled }) => {
       applyResult(result);
       notify.success(t(enabled ? 'rul_ruleEnabled' : 'rul_ruleDisabled'), ruleName(rule, t('rul_untitled')));
     },
-  });
+  }));
 
   const move = useMutation({
     mutationFn: ({ phase, rule, index }: { phase: string; rule: RulesetRule; index: number }) =>
