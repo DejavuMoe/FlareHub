@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { bulkJobItems, bulkJobs, type BlueprintItem } from '../db/workbench-tables';
 import { CloudflareApiError } from '../cloudflare/client';
@@ -458,19 +458,82 @@ export function updateBulkItem(
     .run();
 }
 
-export function finalizeBulkJob(jobId: string): BulkJobRow {
+const INTERRUPTED_BY_RESTART = 'Interrupted: the server restarted before this item ran';
+const INTERRUPTED_BY_SHUTDOWN = 'Interrupted: the server was shutting down before this item ran';
+
+/**
+ * Closes a job. Items nobody got to (the run stopped early) are closed as skipped with `interruption` as the
+ * reason, and the job ends as `interrupted`, so a job never stays `running` once its run is over.
+ */
+export function finalizeBulkJob(jobId: string, interruption = INTERRUPTED_BY_SHUTDOWN): BulkJobRow {
+  const now = Date.now();
+  const left = db
+    .update(bulkJobItems)
+    .set({ status: 'skipped', error: interruption, updatedAt: now })
+    .where(and(eq(bulkJobItems.jobId, jobId), eq(bulkJobItems.status, 'pending')))
+    .returning({ id: bulkJobItems.id })
+    .all().length;
   const items = db.select().from(bulkJobItems).where(eq(bulkJobItems.jobId, jobId)).all();
   const ok = items.filter((i) => i.status === 'ok' || i.status === 'unchanged').length;
   const failed = items.filter((i) => i.status === 'failed').length;
   const skipped = items.filter((i) => i.status === 'skipped').length;
   // Skipped items (plan-gated, rate-limit deferred, changed since preview) are reported
   // separately and do not make the job a failure.
-  const status = failed === 0 ? 'completed' : ok === 0 ? 'failed' : 'completed_with_errors';
+  const status = left > 0 ? 'interrupted' : failed === 0 ? 'completed' : ok === 0 ? 'failed' : 'completed_with_errors';
   db.update(bulkJobs)
-    .set({ status, okItems: ok, failedItems: failed, skippedItems: skipped, finishedAt: Date.now() })
+    .set({ status, okItems: ok, failedItems: failed, skippedItems: skipped, finishedAt: now })
     .where(eq(bulkJobs.id, jobId))
     .run();
   return db.select().from(bulkJobs).where(eq(bulkJobs.id, jobId)).get()!;
+}
+
+/**
+ * Jobs run inside the server process, so a job still `queued` or `running` when the process starts belonged to a
+ * process that is gone. They are closed as interrupted rather than resumed: the permissions, the rate-limit budget
+ * and the live state they were planned against may all have changed, and applying a blueprint again is safe
+ * (items already in place report `unchanged`). Returns how many jobs were closed.
+ */
+export function recoverInterruptedBulkJobs(): number {
+  const stale = db.select({ id: bulkJobs.id }).from(bulkJobs).where(inArray(bulkJobs.status, ['queued', 'running'])).all();
+  for (const { id } of stale) finalizeBulkJob(id, INTERRUPTED_BY_RESTART);
+  return stale.length;
+}
+
+const activeJobs = new Map<string, Promise<unknown>>();
+let draining = false;
+
+/** True once shutdown began: a running job finishes the item in hand and starts no other. */
+export function bulkJobsDraining(): boolean {
+  return draining;
+}
+
+/** Registers a running job so shutdown can wait for it. */
+export function trackBulkJob<T>(jobId: string, run: Promise<T>): Promise<T> {
+  activeJobs.set(jobId, run);
+  const done = () => { activeJobs.delete(jobId); };
+  run.then(done, done);
+  return run;
+}
+
+/**
+ * Asks running jobs to stop after their current item and waits for them, at most `timeoutMs`. Whatever is still
+ * open after that is closed on the next start by `recoverInterruptedBulkJobs`.
+ */
+export async function drainBulkJobs(timeoutMs: number): Promise<void> {
+  draining = true;
+  if (!activeJobs.size) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.allSettled([...activeJobs.values()]),
+    new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); }),
+  ]);
+  clearTimeout(timer);
+}
+
+/** Test hook: back to accepting work. */
+export function resetBulkJobDrain(): void {
+  draining = false;
+  activeJobs.clear();
 }
 
 export function getBulkJob(jobId: string): { job: BulkJobRow; items: BulkJobItemRow[] } | null {
@@ -503,7 +566,8 @@ export async function runBlueprintJob(
   const byZone = new Map<string, BulkJobItemRow[]>();
   for (const r of rows) byZone.set(r.cfZoneId, [...(byZone.get(r.cfZoneId) ?? []), r]);
 
-  for (const [zoneId, zoneItems] of byZone) {
+  run: for (const [zoneId, zoneItems] of byZone) {
+    if (draining) break;
     const ctx = contexts.get(zoneId);
     if (!ctx) {
       for (const r of zoneItems) updateBulkItem(r.id, { status: 'failed', error: 'Zone not accessible' });
@@ -512,6 +576,8 @@ export async function runBlueprintJob(
     const identity = ctx.zone.credentialId;
     let states: Awaited<ReturnType<typeof readResources>> | null = null;
     for (const r of zoneItems) {
+      // Shutting down: leave the rest pending, finalizeBulkJob closes them as interrupted.
+      if (draining) break run;
       if (exhaustedIdentities.has(identity)) {
         updateBulkItem(r.id, { status: 'skipped', error: 'Deferred: Cloudflare rate-limit budget for this identity is exhausted' });
         continue;

@@ -6,9 +6,14 @@ import { createApp } from './app';
 import { startAnalyticsArchiver } from './services/analytics';
 import { startDnsIndexer } from './services/dns-index';
 import { startDriftScheduler } from './services/drift';
+import { drainBulkJobs, recoverInterruptedBulkJobs } from './services/power-tweaks';
 
 initDatabase();
 getMasterKey(); // fail fast on a malformed key; generates data/master.key on first start
+
+// Bulk jobs live in this process: whatever an earlier process left open can no longer be running.
+const interrupted = recoverInterruptedBulkJobs();
+if (interrupted) console.warn(`[flarehub] closed ${interrupted} bulk job(s) interrupted by the last shutdown`);
 
 const app = createApp();
 
@@ -47,9 +52,11 @@ function shutdown(signal: string) {
   clearInterval(sweep);
   // Let in-flight requests finish, but never hang on long-lived streams (MCP, keep-alive).
   setTimeout(() => process.exit(0), 10_000).unref?.();
-  void Promise.resolve(server.stop())
-    .catch((err) => console.error('[flarehub] server stop failed:', err))
-    .finally(() => process.exit(0));
+  // Bulk jobs finish the item they are on and close themselves as interrupted, so none is left `running`.
+  void Promise.allSettled([
+    Promise.resolve(server.stop()).catch((err) => console.error('[flarehub] server stop failed:', err)),
+    drainBulkJobs(8_000),
+  ]).finally(() => process.exit(0));
 }
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);

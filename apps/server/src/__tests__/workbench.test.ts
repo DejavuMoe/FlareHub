@@ -1575,3 +1575,65 @@ describe('per-zone bulk:execute and partial DNS failures', () => {
     expect(limited.details).toMatchObject({ snapshotId: 'snap-1', retryAfterMs: 1500, notAttempted: 1, partiallyApplied: false });
   });
 });
+
+describe('bulk job lifecycle', () => {
+  const jobRow = (id: string) => sqlite().query<{ status: string; ok_items: number; skipped_items: number; finished_at: number | null }, [string]>(
+    'SELECT status, ok_items, skipped_items, finished_at FROM bulk_jobs WHERE id = ?'
+  ).get(id)!;
+  const itemRows = (id: string) => sqlite().query<{ status: string; error: string | null }, [string]>(
+    'SELECT status, error FROM bulk_job_items WHERE job_id = ? ORDER BY seq'
+  ).all(id);
+
+  test('jobs left open by an earlier process are closed as interrupted on start', async () => {
+    const { recoverInterruptedBulkJobs } = await import('../services/power-tweaks');
+    const db = sqlite();
+    const now = Date.now();
+    db.run(`INSERT INTO bulk_jobs (id, kind, status, total_items, created_at, started_at) VALUES ('job_dead', 'blueprint_apply', 'running', 2, ?, ?)`, [now, now]);
+    db.run(`INSERT INTO bulk_jobs (id, kind, status, total_items, created_at) VALUES ('job_never', 'blueprint_apply', 'queued', 1, ?)`, [now]);
+    db.run(`INSERT INTO bulk_jobs (id, kind, status, total_items, ok_items, created_at, finished_at) VALUES ('job_done', 'blueprint_apply', 'completed', 1, 1, ?, ?)`, [now, now]);
+    const item = `INSERT INTO bulk_job_items (id, job_id, seq, cf_zone_id, zone_name, target, status, updated_at) VALUES (?, ?, ?, 'zone-1', 'alpha.com', ?, ?, ?)`;
+    db.run(item, ['it_1', 'job_dead', 0, 'http3', 'ok', now]);
+    db.run(item, ['it_2', 'job_dead', 1, 'early_hints', 'pending', now]);
+    db.run(item, ['it_3', 'job_never', 0, 'http3', 'pending', now]);
+    db.run(item, ['it_4', 'job_done', 0, 'http3', 'ok', now]);
+
+    expect(recoverInterruptedBulkJobs()).toBe(2);
+    expect(jobRow('job_dead')).toMatchObject({ status: 'interrupted', ok_items: 1, skipped_items: 1 });
+    expect(jobRow('job_dead').finished_at).not.toBeNull();
+    expect(itemRows('job_dead').map((i) => i.status)).toEqual(['ok', 'skipped']);
+    expect(itemRows('job_dead')[1]!.error).toContain('restarted');
+    expect(jobRow('job_never')).toMatchObject({ status: 'interrupted', ok_items: 0, skipped_items: 1 });
+    expect(jobRow('job_done')).toMatchObject({ status: 'completed', ok_items: 1 });
+    // Nothing left to close the second time.
+    expect(recoverInterruptedBulkJobs()).toBe(0);
+
+    const seen = await owner.get('/api/bulk-jobs/job_dead');
+    expect(seen.status).toBe(200);
+    expect(seen.body.job.status).toBe('interrupted');
+    db.run(`DELETE FROM bulk_jobs WHERE id IN ('job_dead', 'job_never', 'job_done')`);
+  });
+
+  test('a job started while the server is shutting down writes nothing and ends as interrupted', async () => {
+    const { drainBulkJobs, resetBulkJobDrain } = await import('../services/power-tweaks');
+    const list = await owner.get('/api/blueprints');
+    const blueprintId = list.body.blueprints.find((b: any) => b.name === 'Free Plan Speed & De-bloat').id;
+    let writes = 0;
+    cfIntercept = (_path, method) => {
+      if (method !== 'GET') writes += 1;
+      return null;
+    };
+    await drainBulkJobs(0);
+    try {
+      const res = await owner.post(`/api/blueprints/${blueprintId}/apply?wait=true`, { zoneIds: ['zone-1', 'zone-3'] });
+      expect(res.status).toBe(200);
+      expect(res.body.job.status).toBe('interrupted');
+      expect(res.body.job.okItems).toBe(0);
+      expect(res.body.job.skippedItems).toBe(res.body.job.totalItems);
+      expect(res.body.items.every((i: any) => i.status === 'skipped' && i.error.includes('shutting down'))).toBe(true);
+      expect(writes).toBe(0);
+    } finally {
+      resetBulkJobDrain();
+      cfIntercept = null;
+    }
+  });
+});
