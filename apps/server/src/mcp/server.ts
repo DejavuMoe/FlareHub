@@ -28,6 +28,11 @@ import { EVENT_FILTERS, EVENT_RANGES, EventFiltersSchema, eventsPlanNote, readSe
 import { normalizePlan } from '../services/zone-context';
 import { HOLD_PATH, SECURITY_TXT_PATH, serializeHold, serializeSecurityTxt } from '../services/zone-protection';
 import { CHECKS_PATH, DETECTIONS_PATH, DETECTION_FIELDS, customDetectionsAvailable, serializeDetection, type Detection } from '../services/leaked-credentials';
+import {
+  CLIENT_LIST_PLANS, PAGE_SHIELD_PATH, notEntitled, serializeConnection, serializeCookie, serializePolicy, serializeScript,
+} from '../services/client-security';
+import { API_SHIELD_LIMITS, serializeDiscovered, serializeOperation, serializeSchema } from '../services/api-shield';
+import { pageShieldState } from '../services/zone-resources';
 import { findDnsRecords, guardOperation, guardRead, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -477,6 +482,82 @@ export function createMcpServer(identity: McpIdentity) {
       customAvailable: customDetectionsAvailable(plan),
       detections,
     };
+  }));
+  /** A list read through the guardrails: the newest items, or why the zone does not have the list. */
+  async function guardedList<T>(zone: ReturnType<typeof resolveZone>, tool: string, path: string, query: Operation['query'],
+    serialize: (value: unknown) => T | null) {
+    try {
+      const { result } = await guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool, method: 'GET', path: `/zones/${zone.cfZoneId}${path}`, query }));
+      return { available: true as const, items: (Array.isArray(result) ? result : []).map(serialize).filter((item): item is T => item !== null) };
+    } catch (err) {
+      if (notEntitled(err)) return { available: false as const, reason: 'not_entitled' as const };
+      throw err;
+    }
+  }
+  const MCP_LIST = 25;
+  server.registerTool('get_client_side_security', {
+    description: `Read client-side security (formerly Page Shield): whether it is on, and what Cloudflare has seen load in visitors' browsers: scripts (every plan), the connections they open and the cookies the site sets (Business and up), and content security policies (the Advanced add-on, which also reports malicious scripts with their categories and a 1-99 score where lower is more suspicious). Each list holds up to ${MCP_LIST} items, malicious first, then newest; a list the zone does not have says why (plan, with the plan it needs, or not_entitled). settings is null when the zone cannot use client-side security at all.`,
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const plan = normalizePlan(zone.planId);
+    const tool = 'get_client_side_security';
+    let settings: ReturnType<typeof pageShieldState> | null = null;
+    try {
+      const { result } = await guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool, method: 'GET', path: `/zones/${zone_id}${PAGE_SHIELD_PATH}` }));
+      settings = pageShieldState(result);
+    } catch (err) {
+      if (!notEntitled(err)) throw err;
+    }
+    const monitor = { per_page: MCP_LIST, order_by: 'last_seen_at', direction: 'desc', prioritize_malicious: true, status: 'active,infrequent' };
+    const byPlan = <T>(minPlan: 'free' | 'business', read: () => Promise<T>) =>
+      planAllows(plan, minPlan) ? read() : Promise.resolve({ available: false as const, reason: 'plan' as const, minPlan });
+    const unavailable = { available: false as const, reason: 'not_entitled' as const };
+    const [scripts, connections, cookies, policies] = settings ? await Promise.all([
+      byPlan(CLIENT_LIST_PLANS.scripts, () => guardedList(zone, tool, PAGE_SHIELD_PATH + '/scripts', monitor, serializeScript)),
+      byPlan(CLIENT_LIST_PLANS.connections, () => guardedList(zone, tool, PAGE_SHIELD_PATH + '/connections', monitor, serializeConnection)),
+      byPlan(CLIENT_LIST_PLANS.cookies, () => guardedList(zone, tool, PAGE_SHIELD_PATH + '/cookies',
+        { per_page: MCP_LIST, order_by: 'last_seen_at', direction: 'desc' }, serializeCookie)),
+      guardedList(zone, tool, PAGE_SHIELD_PATH + '/policies', undefined, serializePolicy),
+    ]) : [unavailable, unavailable, unavailable, unavailable];
+    return {
+      zone: zone.name,
+      plan,
+      settings: settings && { enabled: settings.enabled, useCloudflareReportingEndpoint: settings.use_cloudflare_reporting_endpoint, useConnectionUrlPath: settings.use_connection_url_path },
+      scripts, connections, cookies, policies,
+    };
+  }));
+  server.registerTool('get_api_shield', {
+    description: `Read API Shield: the API endpoints saved in Endpoint Management (method, host, path, and the schema that validates each with its action), the endpoints API Discovery found that wait for review (with their average traffic; needs the API Shield add-on), the uploaded OpenAPI schemas (names only), the default action for requests that fail schema validation, the session identifiers that tell API clients apart, and the plan's limits on saved endpoints and enabled schemas. Each list holds up to ${MCP_LIST} items; a part the zone does not have is marked not_entitled (lists) or null.`,
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const plan = normalizePlan(zone.planId);
+    const tool = 'get_api_shield';
+    const optional = async <T>(path: string, read: (result: unknown) => T): Promise<T | null> => {
+      try {
+        const { result } = await guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool, method: 'GET', path: `/zones/${zone_id}${path}` }));
+        return read(result);
+      } catch (err) {
+        if (notEntitled(err)) return null;
+        throw err;
+      }
+    };
+    const [operations, discovery, schemas, validation, sessionIdentifiers] = await Promise.all([
+      guardedList(zone, tool, '/api_gateway/operations', { per_page: MCP_LIST, order: 'host', direction: 'asc', feature: 'schema_info' }, serializeOperation),
+      guardedList(zone, tool, '/api_gateway/discovery/operations', { per_page: MCP_LIST, state: 'review', order: 'traffic_stats.requests', direction: 'desc' }, serializeDiscovered),
+      guardedList(zone, tool, '/schema_validation/schemas', { per_page: MCP_LIST, omit_source: true }, serializeSchema),
+      optional('/schema_validation/settings', (result) => {
+        const raw = (result ?? {}) as Record<string, unknown>;
+        return { defaultAction: raw.validation_default_mitigation_action ?? 'none', override: raw.validation_override_mitigation_action ?? null };
+      }),
+      optional('/api_gateway/configuration', (result) => {
+        const list = ((result ?? {}) as { auth_id_characteristics?: unknown }).auth_id_characteristics;
+        return (Array.isArray(list) ? list : []).filter((item): item is { type: string; name: string } =>
+          Boolean(item) && typeof item.type === 'string' && typeof item.name === 'string').map(({ type, name }) => ({ type, name }));
+      }),
+    ]);
+    return { zone: zone.name, plan, limits: API_SHIELD_LIMITS[plan], operations, discovery, schemas, validation, sessionIdentifiers };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

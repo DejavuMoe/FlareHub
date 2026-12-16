@@ -73,6 +73,12 @@ export function ZoneWorkbenchPage() {
       keywords: 'leaked credentials password breach login detection 凭据 泄露 密码 撞库 登录',
       // The panel scrolls itself into view once the tab has loaded; the router must not scroll back to the top.
       run: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'security', item: 'credentials' }, replace: true, resetScroll: false }) },
+    { id: 'zone.security.client', title: t('cs_open'), icon: WORKBENCH_TAB_ICONS.security,
+      keywords: 'page shield client side security scripts magecart skimming cookies csp 客户端 脚本 篡改 Cookie 内容安全策略',
+      run: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'security', view: 'client' }, replace: true }) },
+    { id: 'zone.security.api', title: t('as_open'), icon: WORKBENCH_TAB_ICONS.security,
+      keywords: 'api shield endpoints schema validation discovery openapi API 端点 接口 校验 发现',
+      run: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'security', view: 'api' }, replace: true }) },
     { id: 'zone.security.tools', title: t('fw_openTools'), icon: WORKBENCH_TAB_ICONS.security, keywords: 'ip access rules block allow asn country firewall IP 访问规则 封禁 放行 白名单',
       run: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'security', view: 'tools' }, replace: true }) },
     { id: 'zone.security.ua', title: t('ua_open'), icon: WORKBENCH_TAB_ICONS.security, keywords: 'user agent blocking ua bot crawler User-Agent 封禁 爬虫',

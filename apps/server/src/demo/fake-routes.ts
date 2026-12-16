@@ -1,3 +1,4 @@
+import { registerClientSecurityRoutes } from './fake-client-security';
 import { registerComputeRoutes } from './fake-compute';
 import { registerFirewallToolRoutes } from './fake-firewall-tools';
 import { registerZoneProtectionRoutes } from './fake-zone-protection';
@@ -17,6 +18,7 @@ export function registerFakeRoutes(): void {
   registerZoneRoutes();
   registerFirewallToolRoutes();
   registerZoneProtectionRoutes();
+  registerClientSecurityRoutes();
   registerComputeRoutes();
   registerStorageRoutes();
   registerNetworkRoutes();
