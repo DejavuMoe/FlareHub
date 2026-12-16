@@ -12,7 +12,7 @@ import { DateValue, ErrorNotice, Modal, Select } from '../../../components/ui';
 import { CopyButton, JsonView } from '../../../components/workbench-ui';
 import { ApiError, type PlanId } from '../../../lib/api';
 import {
-  rulesApi, type PhaseState, type RuleInput, type RuleOperationResult, type RulesetIssue, type RulesetRule,
+  rulesApi, type PhaseState, type RuleInput, type RuleOperationResult, type RulePosition, type RulesetIssue, type RulesetRule,
 } from '../../../lib/api-rules';
 import { templateRuleFrom } from '../rule-templates';
 import { RuleSummary } from '../rules-tools';
@@ -29,6 +29,12 @@ export type EditorTarget =
   | { kind: 'create'; seed?: RulesetRule }
   | { kind: 'edit'; rule: RulesetRule };
 
+/** Where a rule is saved: the zone's phase entry point unless an editor is given another (an account ruleset). */
+export interface RuleStore {
+  create: (input: { rule: RuleInput; position?: RulePosition }) => Promise<RuleOperationResult>;
+  update: (ruleId: string, input: { rule?: Partial<RuleInput> }) => Promise<RuleOperationResult>;
+}
+
 /** 422 plan issues, else nothing (the error banner shows the message). */
 function issuesOf(error: unknown): RulesetIssue[] {
   return error instanceof ApiError && Array.isArray(error.details.issues) ? (error.details.issues as RulesetIssue[]) : [];
@@ -36,10 +42,18 @@ function issuesOf(error: unknown): RulesetIssue[] {
 
 /**
  * Structured rule editor (create / edit) for one phase: name, expression (builder or Wirefilter),
- * action limited to the phase, and the action's parameters; live preview on the right.
+ * action limited to the phase, and the action's parameters; live preview on the right. Saves to the zone's phase
+ * (`zoneId`) or, with `store` and `accountId`, to a ruleset of the account.
  */
-export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose, onSaved }: {
-  zoneId: string;
+export function RuleEditor({ zoneId, accountId, store, title, createLabel, phase, plan, regexAllowed, target, onClose, onSaved }: {
+  zoneId?: string;
+  /** The account whose lists expressions may name, when there is no zone. */
+  accountId?: string;
+  store?: RuleStore;
+  /** The dialog title in place of "New rule · <phase>". */
+  title?: string;
+  /** The create button's label in place of "Deploy" (a rule saved to a ruleset is not deployed yet). */
+  createLabel?: string;
   phase: PhaseState;
   plan: PlanId;
   regexAllowed: boolean;
@@ -69,10 +83,14 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
     other.expression.trim() === draft.expression.trim() && draft.expression.trim() !== '');
   const atQuota = !editing && phase.used !== null && phase.used >= phase.limit;
 
+  const destination = store ?? {
+    create: (input) => rulesApi.createRule(zoneId!, phaseKey, input),
+    update: (ruleId, input) => rulesApi.updateRule(zoneId!, phaseKey, ruleId, input),
+  } satisfies RuleStore;
   const save = useMutation({
     mutationFn: () => editing?.id
-      ? rulesApi.updateRule(zoneId, phaseKey, editing.id, { rule })
-      : rulesApi.createRule(zoneId, phaseKey, { rule: displayRule(rule), ...(placeAt === 'first' && phase.rules.length ? { position: { index: 1 } } : {}) }),
+      ? destination.update(editing.id, { rule })
+      : destination.create({ rule: displayRule(rule), ...(placeAt === 'first' && phase.rules.length ? { position: { index: 1 } } : {}) }),
     onSuccess: (result) => onSaved(result, !editing),
   });
   const issues = issuesOf(save.error);
@@ -85,7 +103,7 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
   }
 
   return <Modal size="full" busy={save.isPending} onClose={onClose} dirty={JSON.stringify(rule) !== pristine}
-    title={t(editing ? 'rul_editRuleTitle' : 'rul_newRuleTitle', { phase: phaseLabel(t, phaseKey, phase.label) })}
+    title={title ?? t(editing ? 'rul_editRuleTitle' : 'rul_newRuleTitle', { phase: phaseLabel(t, phaseKey, phase.label) })}
     description={phaseDescription(t, phaseKey)}>
     <form className="grid gap-6" onSubmit={submit} noValidate>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
@@ -107,7 +125,7 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
           </Section>
 
           <Section title={t('rul_secWhen')} description={t('rul_secWhenHint')}>
-            <ExpressionField zoneId={zoneId} phase={phaseKey} value={draft.expression} regexAllowed={regexAllowed} error={error('expression')}
+            <ExpressionField zoneId={zoneId} accountId={accountId} phase={phaseKey} value={draft.expression} regexAllowed={regexAllowed} error={error('expression')}
               action={draft.action} parameters={rule.action_parameters}
               onChange={(expression) => setDraft((current) => ({ ...current, expression }))} />
           </Section>
@@ -169,8 +187,8 @@ export function RuleEditor({ zoneId, phase, plan, regexAllowed, target, onClose,
           onClick={() => setTemplateRule(displayRule(rule))}>{t('rul_saveAsTemplate')}</Button>
         <div className="flex gap-2">
           <Button type="button" onClick={onClose} disabled={save.isPending}>{t('cancel')}</Button>
-          <Button type="submit" variant="primary" icon={editing ? FloppyDiskIcon : RocketLaunchIcon} loading={save.isPending} disabled={atQuota}>
-            {t(editing ? 'rul_saveRule' : 'rul_deployRule')}
+          <Button type="submit" variant="primary" icon={editing || createLabel ? FloppyDiskIcon : RocketLaunchIcon} loading={save.isPending} disabled={atQuota}>
+            {editing ? t('rul_saveRule') : createLabel ?? t('rul_deployRule')}
           </Button>
         </div>
       </div>
