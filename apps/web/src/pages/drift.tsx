@@ -24,6 +24,7 @@ import {
 } from '../lib/api';
 import { hotkey } from '../lib/hotkeys';
 import { notify } from '../lib/toast';
+import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
 
@@ -173,7 +174,6 @@ export function DriftPage() {
   const zones = useQuery(zonesQuery);
   const blueprints = useQuery({ queryKey: ['blueprints', 'list'], queryFn: ({ signal }) => blueprintsApi.list(signal), retry: false });
   const [editing, setEditing] = useState<DriftMonitor | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<DriftMonitor | null>(null);
   const [reconciling, setReconciling] = useState<DriftMonitor | null>(null);
   const [reconciled, setReconciled] = useState<DriftReconcileResult | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -203,13 +203,11 @@ export function DriftPage() {
       await refresh(monitor.id);
     },
   });
-  const remove = useMutation({
-    mutationFn: (monitor: DriftMonitor) => driftApi.remove(monitor.id),
-    onSuccess: async () => {
-      setDeleting(null);
-      notify.success(t('driftMonitorDeleted'));
-      await refresh();
-    },
+  const remove = (monitor: DriftMonitor) => deleteWithUndo<{ monitors: DriftMonitor[] }>({
+    queryKey: monitorsKey,
+    hide: (data) => ({ ...data, monitors: data.monitors.filter((item) => item.id !== monitor.id) }),
+    commit: () => driftApi.remove(monitor.id),
+    message: t('ux_deleted', { name: monitor.name }),
   });
 
   const list = monitors.data?.monitors ?? [];
@@ -281,7 +279,7 @@ export function DriftPage() {
                       monitor.lastStatus === 'drifted' && { label: t('checkNow'), icon: MagnifyingGlassIcon, disabled: check.isPending, onSelect: () => check.mutate(monitor) },
                       canWrite && monitor.lastStatus !== 'drifted' && { label: t('reconcile'), icon: WrenchIcon, onSelect: () => { reconcile.reset(); setReconciling(monitor); } },
                       canWrite && { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(monitor) },
-                      canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(monitor); } },
+                      canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(monitor) },
                     ]} />
                   </div>
                 </Table.Cell>
@@ -300,8 +298,6 @@ export function DriftPage() {
     </Panel>
     {editing && <MonitorDialog monitor={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
       onSaved={() => { setEditing(null); notify.success(t('saved')); void refresh(); }} />}
-    {deleting && <Confirm title={t('deleteDriftMonitor')} description={t('deleteDriftMonitorPrompt', { name: deleting.name })}
-      action={t('delete')} busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
     {reconciling && <Confirm title={t('reconcileTitle', { name: reconciling.name })}
       description={t('reconcilePrompt', {
         zone: zoneName(reconciling.cfZoneId), blueprint: blueprintName(reconciling.blueprintId), count: reconciling.lastDriftCount,

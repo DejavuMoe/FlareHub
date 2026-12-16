@@ -8,13 +8,14 @@ import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DetailList, EmptyState, ListItem, PanelError, SearchField, Section, SkeletonRows } from '../../../components/layout';
 import { ActionBadge } from '../../../components/rules-ui';
-import { Confirm, DateValue, ErrorNotice, Modal, Select } from '../../../components/ui';
+import { DateValue, ErrorNotice, Modal, Select } from '../../../components/ui';
 import { JsonView, downloadText } from '../../../components/workbench-ui';
 import { queryClient } from '../../../lib/api';
 import {
   RULE_PHASES, ruleTemplatesApi, templatesKey, type ImportConflict, type RuleTemplate, type TemplateImportResult,
 } from '../../../lib/api-rules';
 import { notify } from '../../../lib/toast';
+import { deleteWithUndo } from '../../../lib/undo';
 import { RuleSummary } from '../rules-tools';
 import { actionLabel, phaseLabel } from './phases';
 import { TemplateFormModal, type TemplateFormTarget } from './template-form';
@@ -99,7 +100,6 @@ export function TemplatePicker({ currentPhase, availablePhases, canWrite, onUse,
   const [category, setCategory] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<TemplateFormTarget | null>(null);
-  const [deleting, setDeleting] = useState<RuleTemplate | null>(null);
   const [importing, setImporting] = useState<{ items: unknown[]; fileName: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const all = useMemo(() => templates.data ?? [], [templates.data]);
@@ -112,13 +112,11 @@ export function TemplatePicker({ currentPhase, availablePhases, canWrite, onUse,
   }, [all, phase, category, query]);
   const selected = visible.find((item) => item.id === selectedId) ?? visible[0] ?? null;
 
-  const remove = useMutation({
-    mutationFn: (template: RuleTemplate) => ruleTemplatesApi.remove(template.id),
-    onSuccess: (_data, template) => {
-      queryClient.setQueryData<RuleTemplate[]>(templatesKey, (list) => (list ?? []).filter((item) => item.id !== template.id));
-      notify.success(t('rul_tplDeleted'), template.name);
-      setDeleting(null);
-    },
+  const remove = (template: RuleTemplate) => deleteWithUndo<RuleTemplate[]>({
+    queryKey: templatesKey,
+    hide: (list) => list.filter((item) => item.id !== template.id),
+    commit: () => ruleTemplatesApi.remove(template.id),
+    message: t('ux_deleted', { name: template.name }),
   });
 
   const exportTemplates = useMutation({
@@ -175,16 +173,13 @@ export function TemplatePicker({ currentPhase, availablePhases, canWrite, onUse,
                 usable={availablePhases.includes(selected.phase)}
                 onUse={() => onUse(selected)}
                 onEdit={() => setForm({ kind: 'edit', template: selected })}
-                onDelete={() => { remove.reset(); setDeleting(selected); }}
+                onDelete={() => remove(selected)}
                 onExport={() => exportTemplates.mutate([selected.id])} />}
             </div>
           </div>}
     {form && <TemplateFormModal target={form} categories={categories} onClose={() => setForm(null)}
       onSaved={(template) => { setPhase(template.phase); setSelectedId(template.id); }} />}
     {importing && <ImportDialog items={importing.items} fileName={importing.fileName} onClose={() => setImporting(null)} />}
-    {deleting && <Confirm title={t('rul_tplDeleteTitle')} description={t('rul_tplDeletePrompt', { name: deleting.name })}
-      action={t('delete')} busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)}
-      onConfirm={() => remove.mutate(deleting)} />}
   </Modal>;
 }
 

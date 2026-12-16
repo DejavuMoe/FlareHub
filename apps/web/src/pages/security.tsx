@@ -10,9 +10,10 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
-import { Confirm, DateValue, ErrorNotice, FormActions, Modal, TotpInput, formText } from '../components/ui';
+import { DateValue, ErrorNotice, FormActions, Modal, TotpInput, formText } from '../components/ui';
 import { ApiError, api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
 import { notify } from '../lib/toast';
+import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
 
@@ -151,18 +152,15 @@ export function SecurityPage() {
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [totpOpen, setTotpOpen] = useState(false);
   const [passkeyOpen, setPasskeyOpen] = useState(false);
-  const [removing, setRemoving] = useState<Passkey>();
   const passkeys = useQuery({
     queryKey: passkeysKey,
     queryFn: ({ signal }) => api<{ passkeys: Passkey[] }>('/auth/passkeys', { signal }),
   });
-  const remove = useMutation({
-    mutationFn: (id: string) => api(endpoint('/auth/passkeys', id), { method: 'DELETE' }),
-    onSuccess: async () => {
-      notify.success(t('sec_passkeyRemoved'));
-      await queryClient.invalidateQueries({ queryKey: passkeysKey });
-      setRemoving(undefined);
-    },
+  const remove = (passkey: Passkey) => deleteWithUndo<{ passkeys: Passkey[] }>({
+    queryKey: passkeysKey,
+    hide: (data) => ({ ...data, passkeys: data.passkeys.filter((item) => item.id !== passkey.id) }),
+    commit: () => api(endpoint('/auth/passkeys', passkey.id), { method: 'DELETE' }),
+    message: t('sec_passkeyRemovedNamed', { name: passkey.name }),
   });
   const supportsPasskeys = browserSupportsWebAuthn();
   const list = passkeys.data?.passkeys ?? [];
@@ -186,7 +184,7 @@ export function SecurityPage() {
                 <Table.Cell><span className="block truncate font-medium">{passkey.name}</span></Table.Cell>
                 <Table.Cell className="text-kumo-subtle"><DateValue value={passkey.createdAt} /></Table.Cell>
                 <Table.Cell className="text-right">
-                  <RowActions actions={[{ label: t('remove'), icon: TrashIcon, danger: true, onSelect: () => { remove.reset(); setRemoving(passkey); } }]} />
+                  <RowActions actions={[{ label: t('remove'), icon: TrashIcon, danger: true, onSelect: () => remove(passkey) }]} />
                 </Table.Cell>
               </Table.Row>)}
             </DataTable>}
@@ -195,10 +193,5 @@ export function SecurityPage() {
     {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
     {totpOpen && <TotpDialog enabled={user.totpEnabled} onClose={() => setTotpOpen(false)} />}
     {passkeyOpen && <PasskeyDialog onClose={() => setPasskeyOpen(false)} />}
-    {removing && <Confirm
-      title={t('removePasskey')} description={t('removePasskeyPrompt', { name: removing.name })}
-      action={t('remove')} onClose={() => setRemoving(undefined)} onConfirm={() => remove.mutate(removing.id)}
-      busy={remove.isPending} error={remove.error}
-    />}
   </>;
 }

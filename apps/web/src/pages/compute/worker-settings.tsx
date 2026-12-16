@@ -12,7 +12,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CompatDateField, CompatFlagsField, Trunc, useCanWriteCompute, VarTypeBadge, VarValue } from '../../components/compute-ui';
 import { Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../../components/layout';
-import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
+import { ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { UnsavedChangesGuard } from '../../components/unsaved';
 import { SettingRow } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
@@ -21,6 +21,7 @@ import {
   type WorkerSettingsPatch,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
 
 const VAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -107,11 +108,15 @@ function VariablesPanel({ accountId, name, settings }: { accountId: string; name
   const { t } = useTranslation();
   const canWrite = useCanWriteCompute();
   const [editing, setEditing] = useState<SafeBinding | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<SafeBinding | null>(null);
   const rows = settings.bindings.filter(isVarBinding);
-  const remove = useSettingsMutation(accountId, name, (binding: SafeBinding) => binding.redacted
-    ? computeApi.deleteSecret(accountId, name, binding.name)
-    : computeApi.deleteVar(accountId, name, binding.name), t('cmp_varDeleted', { name: deleting?.name ?? '' }), () => setDeleting(null));
+  // A deleted secret cannot be read back, so the delete waits out the undo window before it is sent.
+  const remove = (binding: SafeBinding) => deleteWithUndo<WorkerSettingsDetail>({
+    queryKey: computeKeys.worker(accountId, name, 'settings'),
+    hide: (data) => ({ ...data, bindings: data.bindings.filter((item) => item.name !== binding.name) }),
+    commit: () => binding.redacted ? computeApi.deleteSecret(accountId, name, binding.name) : computeApi.deleteVar(accountId, name, binding.name),
+    message: t('cmp_varDeleted', { name: binding.name }),
+    invalidate: [computeKeys.worker(accountId, name), computeKeys.workers(accountId)],
+  });
   return <Panel title={t('cmp_varsAndSecrets')} description={t('cmp_varsAndSecretsHelp')}
     actions={canWrite && <Button size="sm" icon={PlusIcon} onClick={() => setEditing('new')}>{t('cmp_addVariable')}</Button>}>
     <DataTable label={t('cmp_varsAndSecrets')} minWidth="40rem" columns={[
@@ -127,16 +132,13 @@ function VariablesPanel({ accountId, name, settings }: { accountId: string; name
         <Table.Cell className="text-right">
           <RowActions actions={canWrite ? [
             binding.type !== 'secret_key' && { label: t(binding.redacted ? 'cmp_rotateSecret' : 'edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(binding) },
-            { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setDeleting(binding); } },
+            { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(binding) },
           ] : []} />
         </Table.Cell>
       </Table.Row>)}
     </DataTable>
     {editing && <VariableDialog accountId={accountId} name={name} existing={editing === 'new' ? null : editing}
       taken={settings.bindings.map((b) => b.name)} onClose={() => setEditing(null)} />}
-    {deleting && <Confirm title={t('cmp_deleteVariableTitle', { name: deleting.name })}
-      description={t(deleting.redacted ? 'cmp_deleteSecretDescription' : 'cmp_deleteVariableDescription')}
-      action={t('delete')} busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
   </Panel>;
 }
 

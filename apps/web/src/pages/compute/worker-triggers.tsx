@@ -11,13 +11,14 @@ import { useTranslation } from 'react-i18next';
 import { CRON_PRESETS, CronPreview, Trunc, nextCronRuns, parseCron, useCanWriteCompute, useCronDescription } from '../../components/compute-ui';
 import { Panel, PanelError, RowActions, SkeletonRows } from '../../components/layout';
 import { ToneBadge } from '../../components/platform-ui';
-import { Confirm, ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
+import { ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
 import { CopyButton, SettingRow } from '../../components/workbench-ui';
 import { ApiError, queryClient, zonesQuery, type Zone } from '../../lib/api';
 import {
-  computeApi, computeKeys, invalidateWorker, type ComputeWorker, type WorkerDomain, type ZoneWorkerRoute,
+  computeApi, computeKeys, invalidateWorker, type ComputeWorker, type WorkerDomain, type WorkerSchedule, type ZoneWorkerRoute,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo, serverData } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
 
 /** The account's zones (deduplicated across credentials). */
@@ -119,18 +120,15 @@ function DomainsPanel({ accountId, name, zones }: { accountId: string; name: str
   const { t } = useTranslation();
   const canWrite = useCanWriteCompute();
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<WorkerDomain | null>(null);
   const domains = useQuery({
     queryKey: computeKeys.worker(accountId, name, 'domains'),
     queryFn: ({ signal }) => computeApi.workerDomains(accountId, name, signal),
   });
-  const detach = useMutation({
-    mutationFn: (domain: WorkerDomain) => computeApi.detachDomain(accountId, name, domain.id),
-    onSuccess: (_result, domain) => {
-      void invalidateWorker(accountId, name, 'domains');
-      notify.success(t('cmp_domainDetached', { hostname: domain.hostname }));
-      setRemoving(null);
-    },
+  const detach = (domain: WorkerDomain) => deleteWithUndo<{ domains: WorkerDomain[] }>({
+    queryKey: computeKeys.worker(accountId, name, 'domains'),
+    hide: (data) => ({ ...data, domains: data.domains.filter((item) => item.id !== domain.id) }),
+    commit: () => computeApi.detachDomain(accountId, name, domain.id),
+    message: t('cmp_domainDetached', { hostname: domain.hostname }),
   });
   const list = domains.data?.domains ?? [];
   return <Panel title={t('cmp_customDomains')} description={t('cmp_customDomainsHelp')}
@@ -150,14 +148,12 @@ function DomainsPanel({ accountId, name, zones }: { accountId: string; name: str
             <Table.Cell className="text-right">
               <RowActions actions={[
                 { label: t('cmp_open'), icon: ArrowSquareOutIcon, onSelect: () => window.open(`https://${domain.hostname}`, '_blank', 'noopener') },
-                canWrite && { label: t('remove'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { detach.reset(); setRemoving(domain); } },
+                canWrite && { label: t('remove'), icon: TrashIcon, danger: true, separated: true, onSelect: () => detach(domain) },
               ]} />
             </Table.Cell>
           </Table.Row>)}
         </DataTable>}
     {adding && <AddDomainDialog accountId={accountId} name={name} zones={zones} onClose={() => setAdding(false)} />}
-    {removing && <Confirm title={t('cmp_removeDomainTitle', { hostname: removing.hostname })} description={t('cmp_removeDomainDescription')}
-      action={t('remove')} busy={detach.isPending} error={detach.error} onClose={() => setRemoving(null)} onConfirm={() => detach.mutate(removing)} />}
   </Panel>;
 }
 
@@ -232,20 +228,17 @@ function RoutesPanel({ accountId, name, script, zones, workers }: {
   const [zoneId, setZoneId] = useState<string>(() => [...detected.keys()][0] ?? zones[0]?.cfZoneId ?? '');
   const zone = zones.find((z) => z.cfZoneId === zoneId) ?? zones[0];
   const [editing, setEditing] = useState<ZoneWorkerRoute | 'new' | null>(null);
-  const [removing, setRemoving] = useState<ZoneWorkerRoute | null>(null);
   const routes = useQuery({
     queryKey: computeKeys.zoneRoutes(zone?.cfZoneId ?? ''),
     queryFn: ({ signal }) => computeApi.zoneRoutes(zone!.cfZoneId, signal),
     enabled: Boolean(zone),
   });
-  const remove = useMutation({
-    mutationFn: (route: ZoneWorkerRoute) => computeApi.deleteRoute(zone!.cfZoneId, route.id),
-    onSuccess: (_result, route) => {
-      void queryClient.invalidateQueries({ queryKey: computeKeys.zoneRoutes(zone!.cfZoneId) });
-      void queryClient.invalidateQueries({ queryKey: computeKeys.workers(accountId) });
-      notify.success(t('cmp_routeDeleted', { pattern: route.pattern }));
-      setRemoving(null);
-    },
+  const remove = (zoneId: string, route: ZoneWorkerRoute) => deleteWithUndo<{ routes: ZoneWorkerRoute[] }>({
+    queryKey: computeKeys.zoneRoutes(zoneId),
+    hide: (data) => ({ ...data, routes: data.routes.filter((item) => item.id !== route.id) }),
+    commit: () => computeApi.deleteRoute(zoneId, route.id),
+    message: t('cmp_routeDeleted', { pattern: route.pattern }),
+    invalidate: [computeKeys.workers(accountId)],
   });
   const all = routes.data?.routes ?? [];
   const mine = all.filter((route) => route.script === name);
@@ -268,7 +261,7 @@ function RoutesPanel({ accountId, name, script, zones, workers }: {
                 <Table.Cell className="text-right">
                   <RowActions actions={canWrite ? [
                     { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setEditing(route) },
-                    { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setRemoving(route); } },
+                    { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(zone.cfZoneId, route) },
                   ] : []} />
                 </Table.Cell>
               </Table.Row>)}
@@ -277,8 +270,6 @@ function RoutesPanel({ accountId, name, script, zones, workers }: {
               {t('cmp_otherRoutesInZone', { count: all.length - mine.length })}</p>}
           </>}
     {editing && zone && <RouteDialog zone={zone} name={name} route={editing === 'new' ? null : editing} workers={workers} onClose={() => setEditing(null)} />}
-    {removing && <Confirm title={t('cmp_deleteRouteTitle')} description={t('cmp_deleteRouteDescription', { pattern: removing.pattern })}
-      action={t('delete')} busy={remove.isPending} error={remove.error} onClose={() => setRemoving(null)} onConfirm={() => remove.mutate(removing)} />}
   </Panel>;
 }
 
@@ -322,7 +313,6 @@ function CronPanel({ accountId, name }: { accountId: string; name: string }) {
   const key = computeKeys.worker(accountId, name, 'schedules');
   const schedules = useQuery({ queryKey: key, queryFn: ({ signal }) => computeApi.schedules(accountId, name, signal) });
   const [editing, setEditing] = useState<{ index: number; cron: string } | null>(null);
-  const [removing, setRemoving] = useState<number | null>(null);
   const crons = (schedules.data?.schedules ?? []).map((s) => s.cron);
   const save = useMutation({
     mutationFn: (next: string[]) => computeApi.putSchedules(accountId, name, next),
@@ -330,8 +320,16 @@ function CronPanel({ accountId, name }: { accountId: string; name: string }) {
       queryClient.setQueryData(key, result);
       notify.success(t('cmp_cronSaved'));
       setEditing(null);
-      setRemoving(null);
     },
+  });
+  // The schedule list is written as a whole, so writes start from the server's copy: a trigger whose delete is
+  // still inside its undo window is hidden on screen but must survive an unrelated save.
+  const stored = () => (serverData<{ schedules: WorkerSchedule[] }>(key)?.schedules ?? []).map((item) => item.cron);
+  const remove = (cron: string) => deleteWithUndo<{ schedules: WorkerSchedule[] }>({
+    queryKey: key,
+    hide: (data) => ({ ...data, schedules: data.schedules.filter((item) => item.cron !== cron) }),
+    commit: () => computeApi.putSchedules(accountId, name, stored().filter((item) => item !== cron)),
+    message: t('ux_deleted', { name: cron }),
   });
   const format = new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
   return <Panel title={t('cmp_cronTriggers')} description={t('cmp_cronTriggersHelp')}
@@ -353,17 +351,14 @@ function CronPanel({ accountId, name }: { accountId: string; name: string }) {
               <Table.Cell className="text-right">
                 <RowActions actions={canWrite ? [
                   { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => { save.reset(); setEditing({ index, cron }); } },
-                  { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { save.reset(); setRemoving(index); } },
+                  { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(cron) },
                 ] : []} />
               </Table.Cell>
             </Table.Row>;
           })}
         </DataTable>}
     {editing && <CronDialog initial={editing.cron} busy={save.isPending} error={save.error} onClose={() => setEditing(null)}
-      onSave={(cron) => save.mutate(editing.index < 0 ? [...crons, cron] : crons.map((c, i) => (i === editing.index ? cron : c)))} />}
-    {removing !== null && <Confirm title={t('cmp_deleteCronTitle')} description={t('cmp_deleteCronDescription', { cron: crons[removing] ?? '' })}
-      action={t('delete')} busy={save.isPending} error={save.error} onClose={() => setRemoving(null)}
-      onConfirm={() => save.mutate(crons.filter((_, i) => i !== removing))} />}
+      onSave={(cron) => save.mutate(editing.index < 0 ? [...stored(), cron] : stored().map((c) => (c === editing.cron ? cron : c)))} />}
   </Panel>;
 }
 

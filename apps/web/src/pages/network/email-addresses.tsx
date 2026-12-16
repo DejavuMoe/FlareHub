@@ -11,14 +11,16 @@ import { IsoDate } from '../../components/platform-ui';
 import { Confirm, ErrorNotice, Modal } from '../../components/ui';
 import { queryClient, type Zone } from '../../lib/api';
 import { netApi, netKeys, type EmailAddress } from '../../lib/api-network';
+import { describeError } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import { actionTarget, useEmailAddresses, useEmailRouting } from './email-shared';
 import { DataTable } from '../../components/data-table';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 90;
 
-type Dialog = { kind: 'add' } | { kind: 'delete' | 'resend'; address: EmailAddress };
+type Dialog = { kind: 'add' } | { kind: 'delete'; address: EmailAddress };
 
 /**
  * Destination addresses belong to the account (shared by every zone in it). The API has no "resend
@@ -46,6 +48,8 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
   }, [routing.data]);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: netKeys.addresses(accountId) });
 
+  // An address still used by forwarding rules is confirmed first (those rules stop delivering); any other
+  // address is hidden at once and removed after the undo window, so it never has to be verified again.
   const remove = useMutation({
     mutationFn: (address: EmailAddress) => netApi.deleteEmailAddress(accountId, address.id),
     onSuccess: (_, address) => {
@@ -54,17 +58,29 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
       setDialog(null);
     },
   });
+  const deleteAddress = (address: EmailAddress) => {
+    if ((usage.get(address.email.toLowerCase()) ?? 0) > 0) {
+      remove.reset();
+      setDialog({ kind: 'delete', address });
+      return;
+    }
+    deleteWithUndo<{ addresses: EmailAddress[] }>({
+      queryKey: netKeys.addresses(accountId),
+      hide: (data) => ({ ...data, addresses: data.addresses.filter((item) => item.id !== address.id) }),
+      commit: () => netApi.deleteEmailAddress(accountId, address.id),
+      message: t('net_addressDeleted', { email: address.email }),
+    });
+  };
+  // The API has no resend call: removing and re-adding a pending address sends a new link. Nothing is lost,
+  // since the address was not verified yet, so this runs without asking.
   const resend = useMutation({
     mutationFn: async (address: EmailAddress) => {
       await netApi.deleteEmailAddress(accountId, address.id);
       return netApi.createEmailAddress(accountId, address.email);
     },
-    onSuccess: (_, address) => {
-      notify.success(t('net_verificationResent', { email: address.email }));
-      refresh();
-      setDialog(null);
-    },
-    onError: () => refresh(),
+    onSuccess: (_, address) => notify.success(t('net_verificationResent', { email: address.email })),
+    onError: (error, address) => notify.error(t('net_resendFailed', { email: address.email }), describeError(error)),
+    onSettled: refresh,
   });
 
   const columns = [
@@ -99,8 +115,8 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
             <Table.Cell className="text-right">
               <RowActions label={t('net_addressActions', { email: address.email })} actions={[
                 { label: t('net_copyAddress'), icon: CopyIcon, onSelect: () => void navigator.clipboard?.writeText(address.email) },
-                canWrite && !address.verified && { label: t('net_resendVerification'), icon: PaperPlaneTiltIcon, onSelect: () => setDialog({ kind: 'resend', address }) },
-                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => setDialog({ kind: 'delete', address }) },
+                canWrite && !address.verified && { label: t('net_resendVerification'), icon: PaperPlaneTiltIcon, disabled: resend.isPending, onSelect: () => resend.mutate(address) },
+                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => deleteAddress(address) },
               ]} />
             </Table.Cell>
           </Table.Row>;
@@ -109,14 +125,8 @@ export function EmailAddressesTab({ zone, canWrite }: { zone: Zone; canWrite: bo
 
     {dialog?.kind === 'add' && <AddAddressDialog accountId={accountId} existing={addresses.data?.addresses ?? []} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'delete' && <Confirm title={t('net_deleteAddressTitle')} action={t('delete')}
-      description={[
-        t('net_deleteAddressPrompt', { email: dialog.address.email }),
-        (usage.get(dialog.address.email.toLowerCase()) ?? 0) > 0 ? t('net_deleteAddressInUse', { zone: zone.name }) : '',
-      ].filter(Boolean).join('\n\n')}
+      description={[t('net_deleteAddressPrompt', { email: dialog.address.email }), t('net_deleteAddressInUse', { zone: zone.name })].join('\n\n')}
       busy={remove.isPending} error={remove.error} onClose={() => setDialog(null)} onConfirm={() => remove.mutate(dialog.address)} />}
-    {dialog?.kind === 'resend' && <Confirm variant="primary" title={t('net_resendTitle')} action={t('net_resendAction')}
-      description={t('net_resendPrompt', { email: dialog.address.email })}
-      busy={resend.isPending} error={resend.error} onClose={() => setDialog(null)} onConfirm={() => resend.mutate(dialog.address)} />}
   </Panel>;
 }
 

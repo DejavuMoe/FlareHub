@@ -21,9 +21,10 @@ import { CopyButton, JsonView, SettingRow } from '../../components/workbench-ui'
 import { queryClient, type Zone } from '../../lib/api';
 import {
   R2_MIN_TLS, R2_NOTIFICATION_ACTIONS, R2_STORAGE_CLASSES, encodeBucketRef, storageApi, storageKeys, type BucketRef, type R2Bucket,
-  type R2CustomDomain, type R2StorageClass,
+  type R2CustomDomain, type R2NotificationQueue, type R2StorageClass,
 } from '../../lib/api-storage';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable } from '../../components/data-table';
 
@@ -128,7 +129,6 @@ export function R2AccessTab({ accountId, bucket }: { accountId: string; bucket: 
   const [confirmManaged, setConfirmManaged] = useState<boolean | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<R2CustomDomain | null>(null);
-  const [removing, setRemoving] = useState<R2CustomDomain | null>(null);
 
   const setManaged = useMutation({
     mutationFn: (enabled: boolean) => storageApi.r2SetManagedDomain(accountId, bucket, enabled),
@@ -146,13 +146,11 @@ export function R2AccessTab({ accountId, bucket }: { accountId: string; bucket: 
     },
     onError: (error) => notify.error(t('sto_r2DomainUpdateFailed'), errorText(error)),
   });
-  const remove = useMutation({
-    mutationFn: (domain: R2CustomDomain) => storageApi.r2RemoveDomain(accountId, bucket, domain.domain),
-    onSuccess: async (_, domain) => {
-      setRemoving(null);
-      notify.success(t('sto_r2DomainRemoved'), domain.domain);
-      await queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', item, 'domains') });
-    },
+  const remove = (domain: R2CustomDomain) => deleteWithUndo<{ bucketName: string; domains: R2CustomDomain[] }>({
+    queryKey: storageKeys.r2(accountId, 'bucket', item, 'domains'),
+    hide: (data) => ({ ...data, domains: data.domains.filter((entry) => entry.domain !== domain.domain) }),
+    commit: () => storageApi.r2RemoveDomain(accountId, bucket, domain.domain),
+    message: t('sto_r2DomainRemovedNamed', { domain: domain.domain }),
   });
 
   const url = managed.data?.domain ? `https://${managed.data.domain}` : null;
@@ -208,7 +206,7 @@ export function R2AccessTab({ accountId, bucket }: { accountId: string; bucket: 
                   canWrite && { label: t('sto_r2EditDomain'), icon: PencilSimpleIcon, onSelect: () => setEditing(domain) },
                   canWrite && { label: t(domain.enabled ? 'sto_disable' : 'sto_enable'), icon: ToggleLeftIcon, disabled: toggleDomain.isPending,
                     onSelect: () => toggleDomain.mutate(domain) },
-                  canWrite && { label: t('sto_r2RemoveDomain'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setRemoving(domain); } },
+                  canWrite && { label: t('sto_r2RemoveDomain'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(domain) },
                 ]} />
               </Table.Cell>
             </Table.Row>)}
@@ -222,8 +220,6 @@ export function R2AccessTab({ accountId, bucket }: { accountId: string; bucket: 
       onClose={() => setConfirmManaged(null)} onConfirm={() => setManaged.mutate(confirmManaged)} />}
     {adding && <AddDomainDialog accountId={accountId} bucket={bucket} onClose={() => setAdding(false)} />}
     {editing && <EditDomainDialog accountId={accountId} bucket={bucket} domain={editing} onClose={() => setEditing(null)} />}
-    {removing && <Confirm title={t('sto_r2RemoveDomain')} description={t('sto_r2RemoveDomainPrompt', { domain: removing.domain, bucket: bucket.name })}
-      action={t('sto_r2RemoveDomain')} busy={remove.isPending} error={remove.error} onClose={() => setRemoving(null)} onConfirm={() => remove.mutate(removing)} />}
   </div>;
 }
 
@@ -299,15 +295,23 @@ export function R2NotificationsTab({ accountId, bucket }: { accountId: string; b
     staleTime: 60_000,
   });
   const [adding, setAdding] = useState(false);
-  const [deleting, setDeleting] = useState<{ queueId: string; queueName: string; ruleId: string | null } | null>(null);
+  const [deleting, setDeleting] = useState<{ queueId: string; queueName: string } | null>(null);
+  const notificationsKey = storageKeys.r2(accountId, 'bucket', encodeBucketRef(bucket), 'notifications');
+  // A rule without an id can only be removed with every other rule of its queue: that one is confirmed first.
   const remove = useMutation({
-    mutationFn: (target: { queueId: string; ruleId: string | null }) =>
-      storageApi.r2DeleteNotification(accountId, bucket, target.queueId, target.ruleId ? [target.ruleId] : undefined),
+    mutationFn: (target: { queueId: string }) => storageApi.r2DeleteNotification(accountId, bucket, target.queueId),
     onSuccess: async () => {
       setDeleting(null);
       notify.success(t('sto_r2NotificationDeleted'));
-      await queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', encodeBucketRef(bucket), 'notifications') });
+      await queryClient.invalidateQueries({ queryKey: notificationsKey });
     },
+  });
+  const removeRule = (queueId: string, queue: string, ruleId: string) => deleteWithUndo<{ queues: R2NotificationQueue[] }>({
+    queryKey: notificationsKey,
+    hide: (data) => ({ ...data, queues: data.queues.map((entry) => entry.queueId === queueId
+      ? { ...entry, rules: entry.rules.filter((rule) => rule.ruleId !== ruleId) } : entry) }),
+    commit: () => storageApi.r2DeleteNotification(accountId, bucket, queueId, [ruleId]),
+    message: t('sto_r2NotificationDeletedNamed', { queue }),
   });
   const queueName = (id: string, fallback: string | null) => fallback ?? queues.data?.queues.find((queue) => queue.id === id)?.name ?? id;
   const rows = (notifications.data?.queues ?? []).flatMap((queue) => queue.rules.map((rule) => ({ queue, rule })));
@@ -332,13 +336,17 @@ export function R2NotificationsTab({ accountId, bucket }: { accountId: string; b
             <Table.Cell><IsoDate value={rule.createdAt} /></Table.Cell>
             <Table.Cell className="text-right">
               <RowActions actions={[canWrite && { label: t('delete'), icon: TrashIcon, danger: true,
-                onSelect: () => { remove.reset(); setDeleting({ queueId: queue.queueId, queueName: queueName(queue.queueId, queue.queueName), ruleId: rule.ruleId }); } }]} />
+                onSelect: () => {
+                  const name = queueName(queue.queueId, queue.queueName);
+                  if (rule.ruleId) removeRule(queue.queueId, name, rule.ruleId);
+                  else { remove.reset(); setDeleting({ queueId: queue.queueId, queueName: name }); }
+                } }]} />
             </Table.Cell>
           </Table.Row>)}
         </DataTable>}
     {adding && <AddNotificationDialog accountId={accountId} bucket={bucket} queues={queueList} onClose={() => setAdding(false)} />}
     {deleting && <Confirm title={t('sto_r2DeleteNotification')}
-      description={t(deleting.ruleId ? 'sto_r2DeleteNotificationPrompt' : 'sto_r2DeleteQueueRulesPrompt', { queue: deleting.queueName })}
+      description={t('sto_r2DeleteQueueRulesPrompt', { queue: deleting.queueName })}
       action={t('delete')} busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
   </Panel>;
 }

@@ -15,12 +15,13 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader, PanelError, RowActions, SearchField, SkeletonRows, Toolbar } from '../components/layout';
-import { Confirm, ErrorNotice, FormActions, Modal, Select, StatusBadge, formText } from '../components/ui';
+import { ErrorNotice, FormActions, Modal, Select, StatusBadge, formText } from '../components/ui';
 import {
   accountsQuery, api, ApiError, authQuery, endpoint, queryClient, zonesQuery, type Binding, type Role, type User,
 } from '../lib/api';
 import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
 import { notify } from '../lib/toast';
+import { deleteWithUndo, notifyWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
 
@@ -208,7 +209,6 @@ export function RbacPage() {
   const [tab, setTab] = useState('users');
   const [userDialog, setUserDialog] = useState<User | 'new'>();
   const [roleDialog, setRoleDialog] = useState<Role | 'new'>();
-  const [confirm, setConfirm] = useState<{ kind: 'disable'; user: User } | { kind: 'delete'; role: Role }>();
   const [search, setSearch] = useState('');
   const users = useQuery({
     queryKey: usersKey,
@@ -230,24 +230,22 @@ export function RbacPage() {
       method: 'PATCH', body: { status: user.status === 'active' ? 'disabled' : 'active' },
     }),
     onSuccess: async (_, user) => {
-      setConfirm(undefined);
-      notify.success(t(user.status === 'active' ? 'rb_userDisabled' : 'rb_userActivated'), user.displayName || user.email);
+      const name = user.displayName || user.email;
+      // Disabling takes effect at once (it also ends the user's sessions); Undo turns sign-in back on.
+      if (user.status === 'active') notifyWithUndo(t('rb_userDisabledNamed', { name }), () => changeStatus.mutate({ ...user, status: 'disabled' }));
+      else notify.success(t('rb_userActivated'), name);
       await queryClient.invalidateQueries({ queryKey: usersKey });
     },
-    onError: (error, user) => { if (user.status !== 'active') notify.error(t('error'), error instanceof ApiError ? error.detail : undefined); },
+    onError: (error) => notify.error(t('error'), error instanceof ApiError ? error.detail : undefined),
   });
-  const deleteRole = useMutation({
-    mutationFn: (role: Role) => api(endpoint('/rbac/roles', role.id), { method: 'DELETE' }),
-    onSuccess: async (_, role) => {
-      setConfirm(undefined);
-      notify.success(t('rb_roleDeleted'), role.name);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: rolesKey }),
-        queryClient.invalidateQueries({ queryKey: usersKey }),
-      ]);
-    },
+  const deleteRole = (role: Role) => deleteWithUndo<{ roles: Role[] }>({
+    queryKey: rolesKey,
+    hide: (data) => ({ ...data, roles: data.roles.filter((item) => item.id !== role.id) }),
+    commit: () => api(endpoint('/rbac/roles', role.id), { method: 'DELETE' }),
+    message: t('ux_deleted', { name: roleName(role.id) }),
+    invalidate: [usersKey],
   });
-  const busy = changeStatus.isPending || deleteRole.isPending;
+  const busy = changeStatus.isPending;
   const needle = search.trim().toLowerCase();
   const userList = (users.data?.users ?? []).filter((user) => !needle
     || user.email.toLowerCase().includes(needle) || user.displayName.toLowerCase().includes(needle));
@@ -299,7 +297,7 @@ export function RbacPage() {
                 {!user.isOwner && <div className="flex items-center justify-end gap-1">
                   <Button size="sm" icon={ShieldCheckIcon} disabled={!roles.data || busy} onClick={() => setUserDialog(user)}>{t('rb_access')}</Button>
                   <RowActions actions={[user.id !== principal.userId && (user.status === 'active'
-                    ? { label: t('disable'), icon: ProhibitIcon, danger: true, onSelect: () => { changeStatus.reset(); setConfirm({ kind: 'disable', user }); } }
+                    ? { label: t('disable'), icon: ProhibitIcon, danger: true, onSelect: () => changeStatus.mutate(user) }
                     : { label: t('activate'), icon: CheckCircleIcon, onSelect: () => changeStatus.mutate(user) })]} />
                 </div>}
               </Table.Cell>
@@ -331,7 +329,7 @@ export function RbacPage() {
               <RowActions actions={role.isBuiltin ? [] : [
                 { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setRoleDialog(role) },
                 { label: t(role.userCount > 0 ? 'roleInUse' : 'delete'), icon: TrashIcon, danger: true, separated: true, disabled: busy || role.userCount > 0,
-                  onSelect: () => { deleteRole.reset(); setConfirm({ kind: 'delete', role }); } },
+                  onSelect: () => deleteRole(role) },
               ]} />
             </Table.Cell>
           </Table.Row>)}
@@ -342,15 +340,5 @@ export function RbacPage() {
       roles={roles.data.roles} onClose={() => setUserDialog(undefined)}
     />}
     {roleDialog && <RoleDialog role={roleDialog === 'new' ? undefined : roleDialog} onClose={() => setRoleDialog(undefined)} />}
-    {confirm && <Confirm
-      title={t(confirm.kind === 'disable' ? 'disableUser' : 'deleteRole')}
-      description={confirm.kind === 'disable'
-        ? t('disableUserPrompt', { name: confirm.user.displayName || confirm.user.email })
-        : t('deleteRolePrompt', { name: roleName(confirm.role.id) })}
-      action={t(confirm.kind === 'disable' ? 'disable' : 'delete')}
-      onClose={() => { changeStatus.reset(); deleteRole.reset(); setConfirm(undefined); }}
-      onConfirm={() => confirm.kind === 'disable' ? changeStatus.mutate(confirm.user) : deleteRole.mutate(confirm.role)}
-      busy={busy} error={confirm.kind === 'disable' ? changeStatus.error : deleteRole.error}
-    />}
   </>;
 }

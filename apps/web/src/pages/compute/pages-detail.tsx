@@ -20,9 +20,10 @@ import { CopyButton, Segmented, downloadText } from '../../components/workbench-
 import { ApiError, queryClient } from '../../lib/api';
 import {
   PAGES_DEPLOYMENTS_PAGE_SIZE, PAGES_DOMAINS_PAGE_SIZE, computeApi, computeKeys, invalidateProject,
-  type PagesDeploymentItem, type PagesDomain, type PagesEnv, type PagesProjectDetail,
+  type PageInfo, type PagesDeploymentItem, type PagesDomain, type PagesEnv, type PagesProjectDetail,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
+import { deferWithUndo, deleteWithUndo } from '../../lib/undo';
 import { PagesSettingsTab } from './pages-settings';
 import { DataTable } from '../../components/data-table';
 
@@ -290,9 +291,9 @@ function DomainsTab({ accountId, project }: { accountId: string; project: PagesP
   const [page, setPage] = useState(1);
   const [adding, setAdding] = useState(false);
   const [instructions, setInstructions] = useState<PagesDomain | null>(null);
-  const [removing, setRemoving] = useState<PagesDomain | null>(null);
+  const domainsKey = computeKeys.project(accountId, project.name, 'domains', page);
   const domains = useQuery({
-    queryKey: computeKeys.project(accountId, project.name, 'domains', page),
+    queryKey: domainsKey,
     queryFn: ({ signal }) => computeApi.projectDomains(accountId, project.name, page, signal),
     placeholderData: keepPreviousData,
   });
@@ -301,13 +302,12 @@ function DomainsTab({ accountId, project }: { accountId: string; project: PagesP
     onSuccess: (_r, domain) => { void invalidateProject(accountId, project.name, 'domains'); notify.success(t('cmp_validationRetried', { domain: domain.name })); },
     onError: (error) => notify.error(t('cmp_retryFailed'), errorDetail(error)),
   });
-  const remove = useMutation({
-    mutationFn: (domain: PagesDomain) => computeApi.deleteDomain(accountId, project.name, domain.name),
-    onSuccess: (_r, domain) => {
-      void invalidateProject(accountId, project.name);
-      notify.success(t('cmp_pagesDomainRemoved', { domain: domain.name }));
-      setRemoving(null);
-    },
+  const remove = (domain: PagesDomain) => deleteWithUndo<{ domains: PagesDomain[]; resultInfo: PageInfo | null }>({
+    queryKey: domainsKey,
+    hide: (data) => ({ ...data, domains: data.domains.filter((item) => item.name !== domain.name) }),
+    commit: () => computeApi.deleteDomain(accountId, project.name, domain.name),
+    message: t('cmp_pagesDomainRemoved', { domain: domain.name }),
+    invalidate: [computeKeys.project(accountId, project.name)],
   });
   const list = domains.data?.domains ?? [];
   const total = domains.data?.resultInfo?.totalCount ?? list.length;
@@ -337,7 +337,7 @@ function DomainsTab({ accountId, project }: { accountId: string; project: PagesP
                 { label: t('cmp_setupInstructions'), icon: InfoIcon, onSelect: () => setInstructions(domain) },
                 domain.status === 'active' && { label: t('cmp_open'), icon: ArrowSquareOutIcon, onSelect: () => window.open(`https://${domain.name}`, '_blank', 'noopener') },
                 canWrite && domain.status !== 'active' && { label: t('cmp_retryValidation'), icon: ArrowsClockwiseIcon, disabled: retry.isPending, onSelect: () => retry.mutate(domain) },
-                canWrite && { label: t('remove'), icon: TrashIcon, danger: true, separated: true, onSelect: () => { remove.reset(); setRemoving(domain); } },
+                canWrite && { label: t('remove'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(domain) },
               ]} />
             </Table.Cell>
           </Table.Row>)}
@@ -345,8 +345,6 @@ function DomainsTab({ accountId, project }: { accountId: string; project: PagesP
     {domains.isSuccess && <PageFooter page={page} perPage={PAGES_DOMAINS_PAGE_SIZE} totalCount={total} onPage={setPage} />}
     {adding && <AddPagesDomainDialog accountId={accountId} project={project} onClose={() => setAdding(false)} />}
     {instructions && <DomainInstructionsDialog project={project} domain={instructions} onClose={() => setInstructions(null)} />}
-    {removing && <Confirm title={t('cmp_removeDomainTitle', { hostname: removing.name })} description={t('cmp_removePagesDomainDescription')}
-      action={t('remove')} busy={remove.isPending} error={remove.error} onClose={() => setRemoving(null)} onConfirm={() => remove.mutate(removing)} />}
   </Panel>;
 }
 
@@ -364,15 +362,12 @@ export function PagesDetail({ accountId, name, view, onView, onDeleted }: {
   const { t } = useTranslation();
   const canWrite = useCanWriteCompute();
   const [deleting, setDeleting] = useState(false);
-  const [purging, setPurging] = useState(false);
   const project = useQuery({
     queryKey: computeKeys.project(accountId, name, 'detail'),
     queryFn: ({ signal }) => computeApi.project(accountId, name, signal),
   });
-  const purge = useMutation({
-    mutationFn: () => computeApi.purgeBuildCache(accountId, name),
-    onSuccess: () => { setPurging(false); notify.success(t('cmp_cachePurged')); },
-  });
+  // Purging cannot be taken back once sent, so it waits out the undo window instead of asking first.
+  const purge = () => deferWithUndo({ message: t('cmp_cachePurged'), commit: () => computeApi.purgeBuildCache(accountId, name) });
   const back = <Link to="/pages" search={{ account: accountId }} className="fh-back-link"><ArrowLeftIcon size={13} aria-hidden />{t('cmp_allProjects')}</Link>;
   const data = project.data?.project;
   if (project.isError) {
@@ -391,7 +386,7 @@ export function PagesDetail({ accountId, name, view, onView, onDeleted }: {
       actions={<>
         {site && <LinkButton href={site} external size="sm" icon={ArrowSquareOutIcon}>{t('cmp_visitSite')}</LinkButton>}
         {canWrite && <RowActions label={t('cmp_projectActions', { name })} actions={[
-          { label: t('cmp_purgeBuildCache'), icon: BroomIcon, onSelect: () => { purge.reset(); setPurging(true); } },
+          { label: t('cmp_purgeBuildCache'), icon: BroomIcon, onSelect: purge },
           { label: t('cmp_deleteProject'), icon: TrashIcon, danger: true, separated: true, onSelect: () => setDeleting(true) },
         ]} />}
       </>} />
@@ -404,10 +399,8 @@ export function PagesDetail({ accountId, name, view, onView, onDeleted }: {
       {view === 'deployments' && <DeploymentsTab accountId={accountId} project={data} />}
       {view === 'domains' && <DomainsTab accountId={accountId} project={data} />}
       {view === 'settings' && <PagesSettingsTab accountId={accountId} project={data}
-        onPurge={() => { purge.reset(); setPurging(true); }} onDelete={() => setDeleting(true)} />}
+        onPurge={purge} onDelete={() => setDeleting(true)} />}
     </>}
-    {purging && <Confirm variant="primary" title={t('cmp_purgeBuildCacheTitle')} description={t('cmp_purgeBuildCacheDescription')}
-      action={t('cmp_purgeBuildCache')} busy={purge.isPending} error={purge.error} onClose={() => setPurging(false)} onConfirm={() => purge.mutate()} />}
     {deleting && <DeleteProjectDialog accountId={accountId} name={name} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
   </div>;
 }

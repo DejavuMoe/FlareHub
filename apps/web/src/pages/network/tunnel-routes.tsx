@@ -9,10 +9,11 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions } from '../../components/layout';
 import { DialogActions, Truncated } from '../../components/network-ui';
 import { IsoDate } from '../../components/platform-ui';
-import { Confirm, ErrorNotice, Modal, Select } from '../../components/ui';
+import { ErrorNotice, Modal, Select } from '../../components/ui';
 import { queryClient } from '../../lib/api';
 import { netApi, netKeys, type Tunnel, type TunnelRoute, type VirtualNetwork } from '../../lib/api-network';
 import { notify } from '../../lib/toast';
+import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
 
 const COMMENT_MAX = 100;
@@ -41,19 +42,17 @@ export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId:
     queryFn: ({ signal }) => netApi.virtualNetworks(accountId, signal),
     staleTime: 5 * 60_000,
   });
-  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit' | 'delete'; route: TunnelRoute } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit'; route: TunnelRoute } | null>(null);
   const list = [...(routes.data?.routes ?? [])].sort((a, b) => a.network.localeCompare(b.network, undefined, { numeric: true }));
   const vnetName = (route: TunnelRoute) => route.virtualNetworkName
     ?? vnets.data?.virtualNetworks.find((vnet) => vnet.id === route.virtualNetworkId)?.name ?? null;
   const defaultVnet = vnets.data?.virtualNetworks.find((vnet) => vnet.isDefault);
 
-  const remove = useMutation({
-    mutationFn: (route: TunnelRoute) => netApi.deleteRoute(accountId, tunnel.id, route.id),
-    onSuccess: (_, route) => {
-      notify.success(t('net_routeDeleted', { network: route.network }));
-      void queryClient.invalidateQueries({ queryKey: netKeys.routes(accountId, tunnel.id) });
-      setDialog(null);
-    },
+  const remove = (route: TunnelRoute) => deleteWithUndo<{ routes: TunnelRoute[] }>({
+    queryKey: netKeys.routes(accountId, tunnel.id),
+    hide: (data) => ({ ...data, routes: data.routes.filter((item) => item.id !== route.id) }),
+    commit: () => netApi.deleteRoute(accountId, tunnel.id, route.id),
+    message: t('net_routeDeleted', { network: route.network }),
   });
 
   const columns = [
@@ -89,7 +88,7 @@ export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId:
               <RowActions label={t('net_routeActions', { network: route.network })} actions={[
                 canWrite && { label: t('edit'), icon: PencilSimpleIcon, onSelect: () => setDialog({ kind: 'edit', route }) },
                 { label: t('net_copyCidr'), icon: CopyIcon, onSelect: () => void navigator.clipboard?.writeText(route.network) },
-                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => setDialog({ kind: 'delete', route }) },
+                canWrite && { label: t('delete'), icon: TrashIcon, danger: true, separated: true, onSelect: () => remove(route) },
               ]} />
             </Table.Cell>
           </Table.Row>;
@@ -100,9 +99,6 @@ export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId:
     {(dialog?.kind === 'add' || dialog?.kind === 'edit') && <RouteDialog accountId={accountId} tunnel={tunnel}
       route={dialog.kind === 'edit' ? dialog.route : undefined} vnets={vnets.data?.virtualNetworks ?? []} vnetsLoading={vnets.isPending}
       onClose={() => setDialog(null)} />}
-    {dialog?.kind === 'delete' && <Confirm title={t('net_deleteRouteTitle')} action={t('delete')}
-      description={t('net_deleteRoutePrompt', { network: dialog.route.network, name: tunnel.name })}
-      busy={remove.isPending} error={remove.error} onClose={() => setDialog(null)} onConfirm={() => remove.mutate(dialog.route)} />}
   </Panel>;
 }
 
