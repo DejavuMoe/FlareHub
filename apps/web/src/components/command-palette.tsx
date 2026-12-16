@@ -17,6 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { loadEnglish } from '../i18n';
 import {
   api, blueprintsApi, hasCapability, openapiApi, zonesQuery, type AssetMatch, type Principal, type Zone,
 } from '../lib/api';
@@ -80,6 +81,11 @@ export function CommandCenter({ open, onClose, user, contextZone, onShortcuts, o
     const timer = window.setTimeout(() => setQuery(current), 180);
     return () => window.clearTimeout(timer);
   }, [current, open]);
+
+  // Commands also match their English names ("dns", "workers") when the interface is in another language.
+  useEffect(() => {
+    if (open) void loadEnglish();
+  }, [open]);
 
   const zones = useQuery({ ...zonesQuery, enabled: open });
   const zoneList = zones.data?.zones ?? [];

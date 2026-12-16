@@ -5,7 +5,7 @@ import {
   ListMagnifyingGlassIcon, MagnifyingGlassIcon, PlusIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
+import { Link, getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable, VirtualRows } from '../components/data-table';
@@ -37,6 +37,7 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
   const { t, i18n } = useTranslation();
   const user = usePrincipal();
   const navigate = useNavigate();
+  const router = useRouter();
   const [sort, toggleSort] = useUrlSort();
   const [search, setSearch] = useState('');
   const [account, setAccount] = useState(selectedAccount ?? '');
@@ -93,6 +94,8 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
     pending: assets.filter((asset) => stateOf(asset) === 'pending').length,
   };
   const open = (zoneId: string) => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } });
+  // The whole row opens the zone, so hovering anywhere on it loads the zone page's code, as hovering its link does.
+  const preload = (zoneId: string) => void router.preloadRoute({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns' } }).catch(() => undefined);
   const term = search.trim();
   const filtering = Boolean(term || account || status !== 'all' || selectedZone);
   const clearFilters = () => {
@@ -160,7 +163,8 @@ function ZonesOverview({ selectedZone, selectedAccount }: { selectedZone?: strin
               { header: t('lastSynced'), width: '10rem', sortKey: 'synced' },
               { header: <span className="sr-only">{t('moreActions')}</span>, width: '3.5rem' },
             ]}>
-              <VirtualRows items={sorted} colSpan={6} row={(asset) => <Table.Row key={asset.id} data-clickable onClick={(event) => {
+              <VirtualRows items={sorted} colSpan={6} row={(asset) => <Table.Row key={asset.id} data-clickable
+                onPointerEnter={() => preload(asset.cfZoneId)} onClick={(event) => {
                 if ((event.target as HTMLElement).closest('a,button,[role="menu"]')) return;
                 open(asset.cfZoneId);
               }}>
