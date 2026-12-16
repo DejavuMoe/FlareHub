@@ -20,7 +20,7 @@ import { notify } from '../../lib/toast';
 import { commitPending, deleteWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
 import { ruleFromTemplate, templateRuleFrom } from './rule-templates';
-import { AccessRulesPanel, RuleTester } from './rules-tools';
+import { RuleTester } from './rules-tools';
 import { PhaseJsonEditor } from './rules/phase-json-editor';
 import { phaseDescription, phaseLabel } from './rules/phases';
 import { RuleDetail, RuleEditor } from './rules/rule-editor';
@@ -228,7 +228,6 @@ export function RulesetsTab({ zoneId }: { zoneId: string }) {
       </Panel>
       <RuleTester zoneId={zoneId} zoneName={data.zone.name} phase={current.phase} phaseLabel={label(current)} />
     </SplitView>
-    <AccessRulesPanel zoneId={zoneId} />
 
     {item === 'new' && canWrite && !current.error && <RuleEditor key={'new:' + current.phase} zoneId={zoneId} phase={current} plan={plan}
       regexAllowed={regexAllowed} target={{ kind: 'create', seed }} onClose={closeEditor}

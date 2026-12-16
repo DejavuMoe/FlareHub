@@ -349,3 +349,57 @@ export const securityEventsApi = {
     return api<SecurityEventsOverview>(`${endpoint('/zones', zoneId)}/security-events?${query}`, { signal });
   },
 };
+
+// ---- IP access rules ---------------------------------------------------------------------------------------------
+
+export const ACCESS_RULE_MODES = ['block', 'managed_challenge', 'js_challenge', 'challenge', 'whitelist'] as const;
+export type AccessRuleMode = (typeof ACCESS_RULE_MODES)[number];
+export const ACCESS_RULE_TARGETS = ['ip', 'ip_range', 'ip6', 'asn', 'country'] as const;
+export type AccessRuleTarget = (typeof ACCESS_RULE_TARGETS)[number];
+/** Where a rule lives: this zone, every zone of the account, or every zone of the Cloudflare user. */
+export type AccessRuleScope = 'zone' | 'account' | 'user';
+
+export interface AccessRule {
+  id: string;
+  mode: AccessRuleMode | string;
+  target: AccessRuleTarget | string;
+  value: string;
+  notes: string;
+  scope: AccessRuleScope;
+  createdOn: string | null;
+  modifiedOn: string | null;
+}
+
+export interface AccessRuleList {
+  zone: { name: string; plan: PlanId };
+  /** `listed`: the account's own list was read too. `canWrite`: the caller may add and change account rules. */
+  account: { id: string; name: string | null; listed: boolean; canWrite: boolean };
+  rules: AccessRule[];
+}
+
+export interface AccessRuleInput {
+  mode: AccessRuleMode;
+  configuration: { target: AccessRuleTarget; value: string };
+  notes?: string;
+}
+
+export type AccessRulePatch = { mode?: AccessRuleMode; notes?: string };
+
+export const accessRulesKey = (zoneId: string) => ['zone', zoneId, 'access-rules'] as const;
+
+const zoneAccessPath = (zoneId: string) => `${endpoint('/zones', zoneId)}/firewall/access-rules`;
+const accountAccessPath = (accountId: string) => `${endpoint('/accounts', accountId)}/firewall/access-rules`;
+/** Zone rules go to the zone, account rules to the account. */
+const ownerPath = (target: { zoneId: string } | { accountId: string }) =>
+  'zoneId' in target ? zoneAccessPath(target.zoneId) : accountAccessPath(target.accountId);
+export type AccessRuleOwner = { zoneId: string } | { accountId: string };
+
+export const accessRulesApi = {
+  list: (zoneId: string, signal?: AbortSignal) => api<AccessRuleList>(zoneAccessPath(zoneId), { signal }),
+  create: (owner: AccessRuleOwner, input: AccessRuleInput) =>
+    api<{ rule: AccessRule }>(ownerPath(owner), { method: 'POST', body: input }),
+  update: (owner: AccessRuleOwner, ruleId: string, patch: AccessRulePatch) =>
+    api<{ rule: AccessRule }>(endpoint(ownerPath(owner), ruleId), { method: 'PATCH', body: patch }),
+  remove: (owner: AccessRuleOwner, ruleId: string) =>
+    api<{ deleted: true; id: string }>(endpoint(ownerPath(owner), ruleId), { method: 'DELETE' }),
+};

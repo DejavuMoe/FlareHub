@@ -1,11 +1,10 @@
-import { isIP } from 'node:net';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth, requireCapability } from '../auth/session';
-import { cfFetch, cfFetchAll } from '../cloudflare/client';
+import { cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
-import { accountFromRequest, accountPath, auditedWrite, seg } from '../services/dev-platform';
+import { accountFromRequest, accountPath, auditedWrite } from '../services/dev-platform';
 import { evaluateRulesetDryRun, explainExpression, MAX_EXPRESSION_LENGTH, probeLiveUrl } from '../services/rule-evaluator';
 import {
   TemplateImportSchema, TemplateInputSchema, createTemplate, deleteTemplate, exportTemplates, getTemplate, importTemplates,
@@ -39,27 +38,6 @@ const DnssecPatch = z.object({
   dnssec_presigned: z.boolean().optional(),
   dnssec_use_nsec3: z.boolean().optional(),
 }).strict().refine((body) => Object.keys(body).length > 0, 'Provide at least one DNSSEC setting');
-
-const AccessRuleCreate = z.object({
-  mode: z.enum(['block', 'challenge', 'whitelist', 'js_challenge', 'managed_challenge']),
-  configuration: z.object({
-    target: z.enum(['ip', 'ip6', 'ip_range', 'asn', 'country']),
-    value: z.string().trim().min(1).max(100),
-  }).refine(({ target, value }) => {
-    if (target === 'ip') return isIP(value) === 4;
-    if (target === 'ip6') return isIP(value) === 6 && !value.includes('%');
-    if (target === 'asn') return /^AS[1-9]\d{0,9}$/i.test(value) && Number(value.slice(2)) <= 4294967295;
-    if (target === 'country') return /^(?:[A-Z]{2}|T1)$/i.test(value);
-    const [address, prefix, extra] = value.split('/');
-    if (!address || !prefix || extra !== undefined || address.includes('%')) return false;
-    const family = isIP(address);
-    return (family === 4 && ['16', '24'].includes(prefix)) ||
-      (family === 6 && ['32', '48', '64', '128'].includes(prefix));
-  }, 'Invalid value for the IP access rule target'),
-  notes: z.string().max(500).optional(),
-});
-
-const ACCESS_RULES_PATH = '/firewall/access_rules/rules';
 
 const TemplateId = z.string().uuid();
 const ExportQuery = z.object({ ids: z.string().max(20_000).optional() });
@@ -133,38 +111,6 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, '/dnssec'), { method: 'PATCH', body, priority: ctx.priority }));
     return c.json({ dnssec: result });
-  })
-  .get('/zones/:zoneId/firewall/access-rules', requireAuth, async (c) => {
-    const ctx = await zoneFromRequest(c);
-    const rules = await cfFetchAll(ctx.auth, zonePath(ctx, ACCESS_RULES_PATH), { priority: ctx.priority });
-    return c.json({ rules });
-  })
-  .post('/zones/:zoneId/firewall/access-rules', requireAuth, jsonBody(AccessRuleCreate), async (c) => {
-    const ctx = await zoneFromRequest(c, 'rulesets:write');
-    const body = c.req.valid('json');
-    const { configuration } = body;
-    if (configuration.target === 'asn' || configuration.target === 'country') configuration.value = configuration.value.toUpperCase();
-    const { result } = await auditedWrite({
-      actor: actorFrom(c),
-      action: 'firewall.access_rule.create',
-      targetScope: 'zone:' + ctx.zone.cfZoneId,
-      summary: 'Create ' + body.mode + ' IP access rule for ' + configuration.value,
-      secret: ctx.auth.secret,
-    }, () => cfFetch(ctx.auth, zonePath(ctx, ACCESS_RULES_PATH), { method: 'POST', body, priority: ctx.priority }));
-    return c.json({ rule: result }, 201);
-  })
-  .delete('/zones/:zoneId/firewall/access-rules/:ruleId', requireAuth, async (c) => {
-    const ctx = await zoneFromRequest(c, 'rulesets:write');
-    const ruleId = c.req.param('ruleId');
-    const path = zonePath(ctx, ACCESS_RULES_PATH + '/' + seg('ruleId', ruleId));
-    await auditedWrite({
-      actor: actorFrom(c),
-      action: 'firewall.access_rule.delete',
-      targetScope: 'zone:' + ctx.zone.cfZoneId,
-      summary: 'Delete IP access rule ' + ruleId,
-      secret: ctx.auth.secret,
-    }, () => cfFetch(ctx.auth, path, { method: 'DELETE', priority: ctx.priority }));
-    return c.json({ deleted: true, id: ruleId });
   })
   .get('/accounts/:accountId/rules/lists', requireAuth, async (c) => {
     const ctx = await accountFromRequest(c);

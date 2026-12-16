@@ -987,35 +987,6 @@ export const customNameserversApi = {
     api<{ deleted: string }>(endpoint(customNsPath(accountId), name), { method: 'DELETE' }),
 };
 
-export const ACCESS_RULE_MODES = ['block', 'challenge', 'managed_challenge', 'js_challenge', 'whitelist'] as const;
-export type AccessRuleMode = (typeof ACCESS_RULE_MODES)[number];
-export const ACCESS_RULE_TARGETS = ['ip', 'ip_range', 'asn', 'country', 'ip6'] as const;
-export type AccessRuleTarget = (typeof ACCESS_RULE_TARGETS)[number];
-export interface AccessRule {
-  id: string;
-  mode: AccessRuleMode | string;
-  configuration: { target: AccessRuleTarget | string; value: string };
-  notes?: string;
-  created_on?: string;
-  modified_on?: string;
-  scope?: { type?: string };
-}
-export interface AccessRuleInput {
-  mode: AccessRuleMode;
-  configuration: { target: AccessRuleTarget; value: string };
-  notes?: string;
-}
-
-export const accessRulesApi = {
-  list: (zoneId: string, signal?: AbortSignal) =>
-    api<{ rules?: AccessRule[]; accessRules?: AccessRule[]; result?: AccessRule[] }>(zonePath(zoneId, '/firewall/access-rules'), { signal })
-      .then((data) => data.rules ?? data.accessRules ?? data.result ?? []),
-  create: (zoneId: string, input: AccessRuleInput) =>
-    api<unknown>(zonePath(zoneId, '/firewall/access-rules'), { method: 'POST', body: input }),
-  remove: (zoneId: string, ruleId: string) =>
-    api<unknown>(endpoint(zonePath(zoneId, '/firewall/access-rules'), ruleId), { method: 'DELETE' }),
-};
-
 // ---------------------------------------------------------------------------------------
 // Analytics — /api/zones/:zoneId/analytics
 // ---------------------------------------------------------------------------------------

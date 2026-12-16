@@ -27,6 +27,7 @@ import { DdosPanel } from './security/ddos-panel';
 import { DeploymentEditor } from './security/deployment-editor';
 import { SecurityEventsView } from './security/events-view';
 import { ExceptionEditor } from './security/exception-editor';
+import { SecurityToolsView } from './security/tools-view';
 import { emptyOverrides, orderedRulesets, overridesSummary, skipSummary } from './security/managed-model';
 
 const route = getRouteApi('/_app/zones/$zoneId');
@@ -34,25 +35,26 @@ const EXCEPTION = 'exception-';
 const NEW_EXCEPTION = EXCEPTION + 'new';
 const RULESET_ID = /^[0-9a-f]{32}$/;
 
-const SECURITY_VIEWS = ['settings', 'events'] as const;
+const SECURITY_VIEWS = ['settings', 'events', 'tools'] as const;
 type SecurityView = (typeof SECURITY_VIEWS)[number];
 
-/** Zone "Security" tab. `view` = section: the protection settings (default) or the security events. */
+/** Zone "Security" tab. `view` = section: the protection settings (default), the security events or the tools (IP access rules). */
 export function SecurityTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const search = route.useSearch();
   const navigate = useNavigate();
-  const view: SecurityView = search.view === 'events' ? 'events' : 'settings';
-  // Each section keeps its own place: the other section's open item, range and filter do not carry over.
+  const view: SecurityView = SECURITY_VIEWS.find((value) => value === search.view) ?? 'settings';
+  // Each section keeps its own place: the other section's open item, range, filter and order do not carry over.
   const setView = (next: SecurityView) => void navigate({
     to: '/zones/$zoneId', params: { zoneId },
-    search: (prev) => ({ ...prev, tab: 'security' as const, view: next === 'settings' ? undefined : next, item: undefined, q: undefined, range: undefined }),
+    search: (prev) => ({ ...prev, tab: 'security' as const, view: next === 'settings' ? undefined : next, item: undefined, q: undefined, range: undefined, sort: undefined }),
     replace: true,
   });
   return <div className="grid gap-4">
     <Segmented label={t('sec_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
       options={SECURITY_VIEWS.map((value) => ({ value, label: t('sec_view_' + value) }))} />
-    {view === 'settings' ? <SecuritySettingsView zoneId={zoneId} /> : <SecurityEventsView zoneId={zoneId} />}
+    {view === 'settings' ? <SecuritySettingsView zoneId={zoneId} />
+      : view === 'events' ? <SecurityEventsView zoneId={zoneId} /> : <SecurityToolsView zoneId={zoneId} />}
   </div>;
 }
 

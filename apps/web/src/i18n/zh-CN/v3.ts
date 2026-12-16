@@ -1,4 +1,4 @@
-/** v0.3 strings (brand footer, rules UX: NL summary / templates / builder / tester, DNSSEC, IP access rules, OpenAPI categories). */
+/** v0.3 strings (brand footer, rules UX: NL summary / templates / builder / tester, DNSSEC, OpenAPI categories). */
 import type { enV3 } from '../en/v3';
 
 export const zhCNV3 = {
@@ -57,38 +57,6 @@ export const zhCNV3 = {
   httpStatus: "HTTP 状态",
   latency: "延迟",
   responseHeader: "响应头",
-
-  ipAccessRules: "IP 访问规则",
-  ipAccessRulesDescription: "在整个站点范围内阻止、质询或放行指定 IP、CIDR 网段、ASN 或国家/地区，所有计划均可用。",
-  accessMode: "动作",
-  accessTarget: "目标类型",
-  notes: "备注",
-  notesOptional: "备注（可选）",
-  addAccessRule: "添加规则",
-  accessRulesEmpty: "暂无 IP 访问规则。",
-  accessRuleAdded: "已添加 IP 访问规则。",
-  confirmAccessRule: "确认添加 IP 访问规则？",
-  confirmAccessRulePrompt: "将对此站点上来自 {{target}} {{value}} 的全部请求执行「{{mode}}」，数秒内生效。",
-  mode_block: "阻止",
-  mode_challenge: "交互式质询",
-  mode_managed_challenge: "托管质询",
-  mode_js_challenge: "JS 质询",
-  mode_whitelist: "放行",
-  target_ip: "IPv4 地址",
-  target_ip6: "IPv6 地址",
-  target_ip_range: "IP 网段（CIDR）",
-  target_asn: "ASN",
-  target_country: "国家/地区",
-  targetHint_ip: "198.51.100.4",
-  targetHint_ip6: "2001:db8::1",
-  targetHint_ip_range: "198.51.100.0/24",
-  targetHint_asn: "AS13335",
-  targetHint_country: "CN",
-  targetInvalid_ip: "请输入有效的 IPv4 地址。",
-  targetInvalid_ip6: "请输入有效的 IPv6 地址。",
-  targetInvalid_ip_range: "IPv4 仅支持 /16 或 /24，IPv6 仅支持 /32、/48、/64 或 /128。",
-  targetInvalid_asn: "请输入 AS 号，例如 AS13335。",
-  targetInvalid_country: "请输入两位国家代码（例如 CN），Tor 网络请填 T1。",
 
   dnssec: "DNSSEC",
   dnssecDescription: "为 DNS 应答签名，让解析器能识别伪造记录。",
