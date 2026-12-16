@@ -61,6 +61,8 @@ export type Handler = (req: FakeRequest) => unknown | Promise<unknown>;
 
 interface Route {
   method: string;
+  /** The pattern as registered, for the schema check. */
+  pattern: string;
   segments: string[];
   literalCount: number;
   rest: string | null;
@@ -89,12 +91,18 @@ export function route(method: string | string[], pattern: string, handler: Handl
   for (const m of methods) {
     routes.push({
       method: m.toUpperCase(),
+      pattern,
       segments,
       literalCount: segments.filter((s) => !s.startsWith(':')).length,
       rest,
       handler,
     });
   }
+}
+
+/** Every registered route as `METHOD pattern`, for checking the fake against Cloudflare's API schema. */
+export function registeredRoutes(): Array<{ method: string; pattern: string }> {
+  return routes.map(({ method, pattern }) => ({ method, pattern }));
 }
 
 function decode(segment: string): string {

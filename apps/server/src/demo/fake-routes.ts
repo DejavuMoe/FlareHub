@@ -1,0 +1,19 @@
+import { registerComputeRoutes } from './fake-compute';
+import { registerNetworkRoutes } from './fake-network';
+import { registerStorageRoutes } from './fake-storage';
+import { registerZoneRoutes } from './fake-zone';
+
+let registered = false;
+
+/**
+ * Registers every route of the fake Cloudflare API, once. Kept apart from `installFakeCloudflare` so a test can list
+ * the routes (see `registeredRoutes`) without installing the fake on the server's transports.
+ */
+export function registerFakeRoutes(): void {
+  if (registered) return;
+  registered = true;
+  registerZoneRoutes();
+  registerComputeRoutes();
+  registerStorageRoutes();
+  registerNetworkRoutes();
+}

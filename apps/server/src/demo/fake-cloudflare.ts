@@ -3,10 +3,7 @@ import { cfRateLimiter } from '../cloudflare/rate-limiter';
 import openapiSeed from '../data/openapi-seed.json';
 import { setOpenApiFetch } from '../services/openapi-engine';
 import { EGRESS_IP } from './data';
-import { registerComputeRoutes } from './fake-compute';
-import { registerNetworkRoutes } from './fake-network';
-import { registerStorageRoutes } from './fake-storage';
-import { registerZoneRoutes } from './fake-zone';
+import { registerFakeRoutes } from './fake-routes';
 import { refusedLookups } from './offline';
 import { dispatch, onUpstreamCall, stats, type FetchLike } from './router';
 import { hex, sleep } from './util';
@@ -133,10 +130,7 @@ export function installFakeCloudflare(): void {
   if (installed) return;
   installed = true;
 
-  registerZoneRoutes();
-  registerComputeRoutes();
-  registerStorageRoutes();
-  registerNetworkRoutes();
+  registerFakeRoutes();
 
   setCloudflareFetch(dispatch);
   setOpenApiFetch(openApiFetch);

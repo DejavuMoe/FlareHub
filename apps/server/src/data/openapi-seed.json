@@ -1251,12 +1251,12 @@
    "description": "User Details (Cloudflare API v4: GET /user)."
   },
   {
-   "operationId": "registrar-domains-list-domains",
+   "operationId": "registrar-domain-registration-list",
    "method": "GET",
-   "path": "/accounts/{account_id}/registrar/domains",
-   "tag": "Registrar Domains",
-   "summary": "List domains",
-   "description": "List domains (Cloudflare API v4: GET /accounts/{account_id}/registrar/domains)."
+   "path": "/accounts/{account_id}/registrar/registrations",
+   "tag": "Registrar Registration",
+   "summary": "List Registrations",
+   "description": "List Registrations (Cloudflare API v4: GET /accounts/{account_id}/registrar/registrations)."
   },
   {
    "operationId": "lists-get-lists",
