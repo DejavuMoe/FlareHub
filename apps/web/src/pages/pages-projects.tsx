@@ -8,7 +8,7 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PageFooter, Trunc, useCanWriteCompute } from '../components/compute-ui';
+import { Trunc, useCanWriteCompute } from '../components/compute-ui';
 import { EmptyState, Panel, PanelError, RowActions, SearchField, SkeletonRows, Toolbar } from '../components/layout';
 import { AccountPage, IsoDate, ToneBadge } from '../components/platform-ui';
 import { ErrorNotice, FormActions, Modal } from '../components/ui';
@@ -16,7 +16,7 @@ import { queryClient } from '../lib/api';
 import { PAGES_PAGE_SIZE, computeApi, computeKeys, type PagesProjectItem } from '../lib/api-compute';
 import { notify } from '../lib/toast';
 import { DeleteProjectDialog, PagesDetail, sourceLabel, type PagesView } from './compute/pages-detail';
-import { DataTable } from '../components/data-table';
+import { DataTable, PageFooter } from '../components/data-table';
 
 const route = getRouteApi('/_app/pages');
 const PROJECT_NAME = /^[a-z0-9][a-z0-9-]*$/;

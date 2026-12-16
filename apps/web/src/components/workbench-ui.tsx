@@ -14,7 +14,7 @@ export function Panel({ title, description, actions, children, className = '' }:
   children: ReactNode;
   className?: string;
 }) {
-  return <section className={'panel overflow-hidden ' + className}>
+  return <section className={'panel overflow-clip ' + className}>
     {(title || actions) && <div className="fh-panel-header">
       <div className="min-w-0">
         {title && <h2 className="fh-panel-title">{title}</h2>}

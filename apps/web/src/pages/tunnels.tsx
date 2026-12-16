@@ -16,6 +16,7 @@ import { netApi, netKeys, type Tunnel } from '../lib/api-network';
 import { CreateTunnelDialog, DeleteTunnelDialog, InstallConnectorDialog, RenameTunnelDialog } from './network/tunnel-dialogs';
 import { ConfigSourceBadge, TUNNEL_VIEWS, TunnelDetail, TunnelStatusBadge, type TunnelView } from './network/tunnel-detail';
 import { DataTable } from '../components/data-table';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 
 const route = getRouteApi('/_app/tunnels');
 
@@ -32,7 +33,7 @@ export function TunnelsPage() {
   const search = route.useSearch();
   const canWrite = useNetworkWrite();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const go = (next: { account?: string; item?: string; view?: string; q?: string }, replace = false) =>
+  const go = (next: { account?: string; item?: string; view?: string; q?: string; sort?: string }, replace = false) =>
     void navigate({ to: '/tunnels', search: next, replace });
   const view: TunnelView = TUNNEL_VIEWS.includes(search.view as TunnelView) ? (search.view as TunnelView) : 'overview';
   const close = () => setDialog(null);
@@ -49,7 +50,7 @@ export function TunnelsPage() {
           onRename={(tunnel) => setDialog({ kind: 'rename', tunnel })}
           onDelete={(tunnel) => setDialog({ kind: 'delete', tunnel })} />
         : <TunnelList key={accountId} accountId={accountId} query={search.q ?? ''} canWrite={canWrite}
-          onQuery={(q) => go({ account: search.account, q: q || undefined }, true)}
+          onQuery={(q) => go({ account: search.account, q: q || undefined, sort: search.sort }, true)}
           onCreate={() => setDialog({ kind: 'create' })}
           onDialog={setDialog} />}
 
@@ -73,8 +74,9 @@ function TunnelList({ accountId, query, canWrite, onQuery, onCreate, onDialog }:
   onCreate: () => void;
   onDialog: (dialog: Dialog) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const [sort, toggleSort] = useUrlSort();
   const [showDeleted, setShowDeleted] = useState(false);
   const tunnels = useQuery({
     queryKey: netKeys.tunnels(accountId, showDeleted),
@@ -82,20 +84,25 @@ function TunnelList({ accountId, query, canWrite, onQuery, onCreate, onDialog }:
     placeholderData: (previous) => previous,
   });
   const needle = query.trim().toLowerCase();
-  const rows = useMemo(() => (tunnels.data?.tunnels ?? [])
+  const rows = useMemo(() => sortRows((tunnels.data?.tunnels ?? [])
     .filter((tunnel) => !needle || tunnel.name.toLowerCase().includes(needle) || tunnel.id.toLowerCase().includes(needle))
-    .sort((a, b) => Number(Boolean(a.deletedAt)) - Number(Boolean(b.deletedAt)) || a.name.localeCompare(b.name)),
-  [tunnels.data, needle]);
+    .sort((a, b) => Number(Boolean(a.deletedAt)) - Number(Boolean(b.deletedAt)) || a.name.localeCompare(b.name)), sort, {
+    name: (tunnel) => tunnel.name,
+    status: (tunnel) => (tunnel.deletedAt ? 'zz-deleted' : tunnel.status),
+    connectors: (tunnel) => (tunnel.deletedAt ? null : tunnel.connectorCount),
+    created: (tunnel) => Date.parse(tunnel.deletedAt ?? tunnel.createdAt ?? '') || null,
+  }, i18n.resolvedLanguage),
+  [tunnels.data, needle, sort, i18n.resolvedLanguage]);
   const open = (tunnel: Tunnel, view?: TunnelView) =>
     void navigate({ to: '/tunnels', search: { account: accountId, item: tunnel.id, view } });
   const total = tunnels.data?.tunnels.length ?? 0;
 
   const columns = [
-    { header: t('name'), width: '34%' },
-    { header: t('status'), width: '9rem' },
-    { header: t('net_connectors'), width: '7.5rem' },
+    { header: t('name'), width: '34%', sortKey: 'name' },
+    { header: t('status'), width: '9rem', sortKey: 'status' },
+    { header: t('net_connectors'), width: '7.5rem', sortKey: 'connectors' },
     { header: t('net_configSource'), width: '9rem' },
-    { header: t('created'), width: '12rem' },
+    { header: t('created'), width: '12rem', sortKey: 'created' },
     { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
   ];
 
@@ -110,7 +117,7 @@ function TunnelList({ accountId, query, canWrite, onQuery, onCreate, onDialog }:
       </span>}
     </Toolbar>
     {tunnels.isError ? <PanelError error={tunnels.error} retry={() => void tunnels.refetch()} />
-      : <DataTable label={t('nav_tunnels')} columns={columns} loading={tunnels.isPending}
+      : <DataTable label={t('nav_tunnels')} columns={columns} loading={tunnels.isPending} sort={sort} onSort={toggleSort}
         empty={!rows.length ? (needle
           ? <EmptyState compact title={t('net_noTunnelMatch', { query })} />
           : <EmptyState primary icon={PlugsConnectedIcon} title={t('net_noTunnels')} description={t('net_noTunnelsHint')}

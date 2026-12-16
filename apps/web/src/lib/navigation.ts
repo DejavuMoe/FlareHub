@@ -5,6 +5,7 @@ import {
   StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
+import { formatSort, parseSort } from './table-sort';
 
 export const WORKBENCH_TABS = ['dns', 'ssl', 'settings', 'rulesets', 'security', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
@@ -118,11 +119,13 @@ export interface ResourceSearch {
   item?: string;
   view?: string;
   q?: string;
+  /** Order of the list (`name`, `-modified`), see lib/table-sort. */
+  sort?: string;
 }
 
 export function parseResourceSearch(search: Record<string, unknown>): ResourceSearch {
   const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
-  return { account: str(search.account), item: str(search.item), view: str(search.view), q: str(search.q) };
+  return { account: str(search.account), item: str(search.item), view: str(search.view), q: str(search.q), sort: formatSort(parseSort(search.sort)) };
 }
 
 /** Legacy `/dev?tab=` and `/network?tab=` deep links. */

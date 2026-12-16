@@ -27,6 +27,7 @@ import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
 import { usePrincipal } from './auth';
 import { DataTable, tableColumns } from '../components/data-table';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 
 const monitorsKey = ['drift', 'monitors'] as const;
 const runsKey = (id: string) => ['drift', 'monitors', id, 'runs'] as const;
@@ -167,7 +168,8 @@ function ReconcileResultView({ result, onClose }: { result: DriftReconcileResult
 }
 
 export function DriftPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [sort, toggleSort] = useUrlSort();
   const user = usePrincipal();
   const canWrite = hasCapability(user, 'tweaks:write');
   const monitors = useQuery({ queryKey: monitorsKey, queryFn: ({ signal }) => driftApi.monitors(signal), refetchInterval: 60_000 });
@@ -210,8 +212,16 @@ export function DriftPage() {
     message: t('ux_deleted', { name: monitor.name }),
   });
 
-  const list = monitors.data?.monitors ?? [];
   const zoneName = (id: string) => findZoneByCfId(zones.data?.zones, id)?.name ?? id;
+  const list = sortRows(monitors.data?.monitors ?? [], sort, {
+    name: (monitor) => monitor.name,
+    zone: (monitor) => zoneName(monitor.cfZoneId),
+    interval: (monitor) => monitor.intervalMinutes,
+    // Drift first when descending: more drifted settings rank higher than an error, an error higher than clean.
+    status: (monitor) => (monitor.lastStatus === 'drifted' ? 1000 + monitor.lastDriftCount : monitor.lastStatus === 'error' ? 500 : monitor.lastStatus === 'clean' ? 0 : null),
+    checked: (monitor) => monitor.lastCheckedAt,
+    enabled: (monitor) => (monitor.enabled ? 1 : 0),
+  }, i18n.resolvedLanguage);
   const blueprintName = (id: string) => blueprints.data?.blueprints.find((item) => item.id === id)?.name ?? id;
   const counts = { drifted: list.filter((m) => m.lastStatus === 'drifted').length, error: list.filter((m) => m.lastStatus === 'error').length };
   const toggleExpanded = (id: string) => setExpanded((prev) => {
@@ -236,7 +246,9 @@ export function DriftPage() {
       {monitors.isPending ? <SkeletonRows rows={4} columns={6} /> : monitors.isError ? <PanelError error={monitors.error} retry={() => void monitors.refetch()} />
         : !list.length ? <EmptyState primary icon={PulseIcon} title={t('noDriftMonitors')} description={t('dr_emptyHint')}
           action={canWrite ? <Button variant="primary" icon={PlusIcon} {...hotkey('c')} onClick={() => setEditing('new')}>{t('addDriftMonitor')}</Button> : undefined} />
-        : <DataTable label={t('driftMonitors')} minWidth="64rem" columns={tableColumns([<span className="sr-only">{t('runHistory')}</span>, t('name'), t('zone'), t('interval'), t('status'), t('lastChecked'), t('enabled'), <span className="sr-only">{t('actions')}</span>], ['2.75rem', '', '18%', '7rem', '9rem', '10rem', '5rem', '10rem'])}>
+        : <DataTable label={t('driftMonitors')} minWidth="64rem" sort={sort} onSort={toggleSort}
+          columns={tableColumns([<span className="sr-only">{t('runHistory')}</span>, t('name'), t('zone'), t('interval'), t('status'), t('lastChecked'), t('enabled'), <span className="sr-only">{t('actions')}</span>],
+            ['2.75rem', '', '18%', '7rem', '9rem', '10rem', '6.5rem', '10rem'], [undefined, 'name', 'zone', 'interval', 'status', 'checked', 'enabled'])}>
           {list.map((monitor) => {
             const open = expanded.has(monitor.id);
             return <Fragment key={monitor.id}>

@@ -19,6 +19,7 @@ import { queryClient } from '../lib/api';
 import { notify } from '../lib/toast';
 import { DeleteWorkerDialog, WorkerDetail, type WorkerView } from './compute/worker-detail';
 import { DataTable } from '../components/data-table';
+import { sortRows, useUrlSort } from '../lib/table-sort';
 
 const route = getRouteApi('/_app/workers');
 
@@ -100,8 +101,9 @@ function WorkersList({ accountId, query, onQuery, onOpen, creating, onCreate, on
   onCreate: () => void;
   onCloseCreate: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const canWrite = useCanWriteCompute();
+  const [sort, toggleSort] = useUrlSort();
   const [deleting, setDeleting] = useState<string | null>(null);
   const workers = useQuery({ queryKey: computeKeys.workers(accountId), queryFn: ({ signal }) => computeApi.workers(accountId, signal) });
   const subdomain = useQuery({
@@ -111,13 +113,18 @@ function WorkersList({ accountId, query, onQuery, onOpen, creating, onCreate, on
   });
   const needle = query.trim().toLowerCase();
   const all = workers.data?.scripts ?? [];
-  const list = all.filter((script) => !needle || script.id.toLowerCase().includes(needle));
+  const list = sortRows(all.filter((script) => !needle || script.id.toLowerCase().includes(needle)), sort, {
+    name: (script) => script.id,
+    routes: (script) => script.routes?.length ?? null,
+    compat: (script) => script.compatibilityDate,
+    modified: (script) => (script.modifiedOn ? Date.parse(script.modifiedOn) : null),
+  }, i18n.resolvedLanguage);
   const columns = [
-    { header: t('name') },
+    { header: t('name'), sortKey: 'name' },
     { header: t('cmp_handlers'), width: '13rem' },
-    { header: t('cmp_routes'), width: '6rem' },
-    { header: t('cmp_compatDate'), width: '9.5rem' },
-    { header: t('cmp_lastModified'), width: '11.5rem' },
+    { header: t('cmp_routes'), width: '6rem', sortKey: 'routes' },
+    { header: t('cmp_compatDate'), width: '9.5rem', sortKey: 'compat' },
+    { header: t('cmp_lastModified'), width: '11.5rem', sortKey: 'modified' },
     { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
   ];
 
@@ -164,7 +171,7 @@ function WorkersList({ accountId, query, onQuery, onOpen, creating, onCreate, on
         : workers.isError ? <PanelError error={workers.error} retry={() => void workers.refetch()} />
           : !all.length ? <EmptyState primary icon={RocketLaunchIcon} title={t('cmp_noWorkers')} description={t('cmp_noWorkersHint')}
             action={canWrite && <Button variant="primary" icon={PlusIcon} onClick={onCreate}>{t('cmp_createWorker')}</Button>} />
-            : <DataTable label={t('nav_workers')} columns={columns} empty={list.length ? undefined : t('cmp_noMatches')}>
+            : <DataTable label={t('nav_workers')} columns={columns} sort={sort} onSort={toggleSort} empty={list.length ? undefined : t('cmp_noMatches')}>
               {list.map(row)}
             </DataTable>}
     </Panel>
@@ -186,7 +193,7 @@ export function WorkersPage() {
   const search = route.useSearch();
   const canWrite = useCanWriteCompute();
   const [creating, setCreating] = useState(false);
-  const go = (next: { account?: string; item?: string; view?: string; q?: string }, replace = false) =>
+  const go = (next: { account?: string; item?: string; view?: string; q?: string; sort?: string }, replace = false) =>
     void navigate({ to: '/workers', search: next, replace });
   const view: WorkerView = VIEWS.includes(search.view as WorkerView) ? (search.view as WorkerView) : 'overview';
 
@@ -199,7 +206,7 @@ export function WorkersPage() {
         onView={(next) => go({ account: search.account, item: search.item, view: next }, true)}
         onDeleted={() => go({ account: search.account })} />
       : <WorkersList key={accountId} accountId={accountId} query={search.q ?? ''}
-        onQuery={(q) => go({ account: search.account, q: q || undefined }, true)}
+        onQuery={(q) => go({ account: search.account, q: q || undefined, sort: search.sort }, true)}
         onOpen={(item, next) => go({ account: search.account, item, view: next && next !== 'overview' ? next : undefined })}
         creating={creating} onCreate={() => setCreating(true)} onCloseCreate={() => setCreating(false)} />}
   </AccountPage>;
