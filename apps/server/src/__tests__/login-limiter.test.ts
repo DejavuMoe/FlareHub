@@ -79,7 +79,9 @@ describe('sign-in limiter', () => {
   });
 
   test('one address spraying many accounts is stopped, other addresses are not', async () => {
-    for (let i = 0; i < 50; i++) expect((await login(`user${i}@example.com`, 'wrong-password', '192.0.2.66')).status).toBe(401);
+    // 50 failures in all: most are counted directly, because every real attempt costs a password hash.
+    for (let i = 0; i < 47; i++) noteAuthFailure({ email: `user${i}@example.com`, ip: '192.0.2.66' });
+    for (let i = 47; i < 50; i++) expect((await login(`user${i}@example.com`, 'wrong-password', '192.0.2.66')).status).toBe(401);
     expect((await login('owner@example.com', 'owner-password-123', '192.0.2.66')).status).toBe(429);
     expect((await login('owner@example.com', 'owner-password-123', '192.0.2.67')).status).toBe(200);
   });
