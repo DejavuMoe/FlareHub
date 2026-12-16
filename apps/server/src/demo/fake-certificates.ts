@@ -5,7 +5,8 @@ import { FakeError, fail, page, route, type FakeRequest } from './router';
 import { clone, daysAgo, hex, newId, nowIso } from './util';
 
 /**
- * Certificates a customer brings to Cloudflare: custom edge certificates and Keyless SSL servers.
+ * Certificates a customer brings to Cloudflare: custom edge certificates, Keyless SSL servers and the client
+ * certificates of Authenticated Origin Pulls (zone-level and per-hostname).
  * Uploads are parsed like Cloudflare does, so a certificate that does not match its key is refused.
  */
 
@@ -75,6 +76,127 @@ const view = ({ type: _type, ...cert }: CustomCertificate) => clone(cert);
 const findCustom = (req: FakeRequest) => customOf(req.zone).find((cert) => cert.id === req.params.certificateId)
   ?? fail(404, 1101, 'Custom certificate not found');
 
+// ---- Authenticated Origin Pulls with the zone's own certificates ----------------------------------------------
+type ClientCertificate = Record<string, any> & { id: string };
+type Association = { hostname: string; cert_id: string; enabled: boolean | null; status: string; created_at: string; updated_at: string };
+interface OriginPulls { enabled: boolean; zone: ClientCertificate[]; hostname: ClientCertificate[]; associations: Association[] }
+const originPullStore = new Map<string, OriginPulls>();
+/** Cloudflare hands both back on every read; FlareHub must drop them. */
+const DEMO_PEM = { certificate: '-----BEGIN CERTIFICATE-----\n(demo certificate)\n-----END CERTIFICATE-----', private_key: '-----BEGIN PRIVATE KEY-----\n(demo key)\n-----END PRIVATE KEY-----' };
+
+function seededClient(zone: DemoZone, kind: string, issuer: string, left: number): ClientCertificate {
+  return {
+    id: uuid(hex(`client-cert:${zone.id}:${kind}`)), ...DEMO_PEM, issuer, signature: 'ECDSAWithSHA256',
+    serial_number: hex(`serial:${zone.id}:${kind}`, 16), status: 'active', expires_on: inDays(left), uploaded_on: daysAgo(200),
+  };
+}
+
+function originPullsOf(zone: DemoZone): OriginPulls {
+  let state = originPullStore.get(zone.id);
+  if (!state) {
+    state = { enabled: false, zone: [], hostname: [], associations: [] };
+    if (zone.name === 'northwind.example') {
+      state.enabled = true;
+      state.zone.push(seededClient(zone, 'zone', 'Northwind Internal CA', 160));
+      const hostCert = seededClient(zone, 'api', 'Northwind Internal CA', 25);
+      state.hostname.push(hostCert);
+      state.associations.push(
+        { hostname: `api.${zone.name}`, cert_id: hostCert.id, enabled: true, status: 'active', created_at: daysAgo(200), updated_at: daysAgo(40) },
+        { hostname: `legacy.${zone.name}`, cert_id: hostCert.id, enabled: false, status: 'active', created_at: daysAgo(200), updated_at: daysAgo(90) },
+      );
+    }
+    originPullStore.set(zone.id, state);
+  }
+  return state;
+}
+
+function uploadClient(req: FakeRequest): ClientCertificate {
+  const parsed = parsePair(req.body?.certificate, req.body?.private_key);
+  return {
+    id: uuid(newId('client-cert')), certificate: String(req.body.certificate), private_key: String(req.body.private_key),
+    issuer: parsed.issuer, signature: parsed.signature, serial_number: hex(newId('serial'), 16), status: 'pending_deployment',
+    expires_on: parsed.expires_on, uploaded_on: nowIso(),
+  };
+}
+
+const associationView = (state: OriginPulls, association: Association) => {
+  const cert = state.hostname.find((item) => item.id === association.cert_id);
+  return { ...association, cert_status: cert?.status ?? 'deleted', expires_on: cert?.expires_on, issuer: cert?.issuer, ...DEMO_PEM };
+};
+
+function registerOriginPullRoutes(): void {
+  route('GET', '/zones/:zoneId/origin_tls_client_auth/settings', (req) => ({ enabled: originPullsOf(req.zone).enabled }));
+  route('PUT', '/zones/:zoneId/origin_tls_client_auth/settings', (req) => {
+    if (typeof req.body?.enabled !== 'boolean') fail(400, 1001, 'enabled must be a boolean');
+    originPullsOf(req.zone).enabled = req.body.enabled;
+    return { enabled: req.body.enabled };
+  });
+  route('GET', '/zones/:zoneId/origin_tls_client_auth', (req) => page(clone(originPullsOf(req.zone).zone), req.query));
+  route('POST', '/zones/:zoneId/origin_tls_client_auth', (req) => {
+    const cert = uploadClient(req);
+    originPullsOf(req.zone).zone.push(cert);
+    return clone(cert);
+  });
+  route('GET', '/zones/:zoneId/origin_tls_client_auth/:certificateId', (req) =>
+    clone(originPullsOf(req.zone).zone.find((cert) => cert.id === req.params.certificateId) ?? fail(404, 1401, 'Certificate not found')));
+  route('DELETE', '/zones/:zoneId/origin_tls_client_auth/:certificateId', (req) => {
+    const list = originPullsOf(req.zone).zone;
+    const cert = list.find((item) => item.id === req.params.certificateId) ?? fail(404, 1401, 'Certificate not found');
+    list.splice(list.indexOf(cert), 1);
+    return { ...clone(cert), status: 'pending_deletion' };
+  });
+  route('GET', '/zones/:zoneId/origin_tls_client_auth/hostnames/certificates', (req) => page(clone(originPullsOf(req.zone).hostname), req.query));
+  route('POST', '/zones/:zoneId/origin_tls_client_auth/hostnames/certificates', (req) => {
+    const cert = uploadClient(req);
+    originPullsOf(req.zone).hostname.push(cert);
+    return clone(cert);
+  });
+  route('GET', '/zones/:zoneId/origin_tls_client_auth/hostnames/certificates/:certificateId', (req) =>
+    clone(originPullsOf(req.zone).hostname.find((cert) => cert.id === req.params.certificateId) ?? fail(404, 1401, 'Certificate not found')));
+  route('DELETE', '/zones/:zoneId/origin_tls_client_auth/hostnames/certificates/:certificateId', (req) => {
+    const state = originPullsOf(req.zone);
+    const cert = state.hostname.find((item) => item.id === req.params.certificateId) ?? fail(404, 1401, 'Certificate not found');
+    if (state.associations.some((association) => association.cert_id === cert.id)) fail(400, 1406, 'The certificate is still associated with hostnames');
+    state.hostname.splice(state.hostname.indexOf(cert), 1);
+    return { ...clone(cert), status: 'pending_deletion' };
+  });
+  route('GET', '/zones/:zoneId/origin_tls_client_auth/hostnames', (req) => {
+    const state = originPullsOf(req.zone);
+    // Like Cloudflare: only active associations unless asked for more.
+    const wanted = req.query.get('status') ?? 'active';
+    const list = state.associations.filter((association) => wanted === 'all' || wanted.split(',').includes(association.status));
+    return page(list.map((association) => associationView(state, association)), req.query);
+  });
+  route('GET', '/zones/:zoneId/origin_tls_client_auth/hostnames/:hostname', (req) => {
+    const state = originPullsOf(req.zone);
+    const association = state.associations.find((item) => item.hostname === req.params.hostname) ?? fail(404, 1407, 'Hostname is not associated');
+    return associationView(state, association);
+  });
+  route('PUT', '/zones/:zoneId/origin_tls_client_auth/hostnames', (req) => {
+    const state = originPullsOf(req.zone);
+    const config: any[] = Array.isArray(req.body?.config) ? req.body.config : fail(400, 1001, 'config is required');
+    const touched: Association[] = [];
+    for (const entry of config) {
+      const hostname = String(entry?.hostname ?? '');
+      if (!state.hostname.some((cert) => cert.id === entry?.cert_id)) fail(404, 1401, `Certificate ${entry?.cert_id} not found`);
+      if (state.associations.filter((item) => item.cert_id === entry.cert_id).length >= 100) fail(400, 1408, 'A certificate takes at most 100 hostnames');
+      const existing = state.associations.find((item) => item.hostname === hostname);
+      if (entry.enabled === null) {
+        if (existing) {
+          state.associations.splice(state.associations.indexOf(existing), 1);
+          touched.push({ ...existing, enabled: null, status: 'pending_deletion', updated_at: nowIso() });
+        }
+        continue;
+      }
+      const next: Association = existing ?? { hostname, cert_id: entry.cert_id, enabled: null, status: 'active', created_at: nowIso(), updated_at: nowIso() };
+      Object.assign(next, { cert_id: entry.cert_id, enabled: Boolean(entry.enabled), updated_at: nowIso() });
+      if (!existing) state.associations.push(next);
+      touched.push(next);
+    }
+    return touched.map((association) => associationView(state, association));
+  });
+}
+
 export function registerCertificateRoutes(): void {
   route('GET', '/zones/:zoneId/custom_certificates', (req) =>
     page([...customOf(req.zone)].sort((a, b) => a.priority - b.priority).map(view), req.query));
@@ -130,5 +252,10 @@ export function registerCertificateRoutes(): void {
     return page(keylessOf(req.zone), req.query);
   });
 
-  onZoneDeleted((zone) => { customStore.delete(zone.id); });
+  registerOriginPullRoutes();
+
+  onZoneDeleted((zone) => {
+    customStore.delete(zone.id);
+    originPullStore.delete(zone.id);
+  });
 }

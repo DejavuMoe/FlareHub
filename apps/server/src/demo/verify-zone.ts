@@ -46,6 +46,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const certificates = await read('certificates');
     const origin = await read('origin-certificates');
     const custom = await read('custom-certificates');
+    const pulls = await read('origin-pulls');
+    ctx.check(Array.isArray(pulls?.associations) && !JSON.stringify(pulls).includes('PRIVATE KEY'), `${zone.name}: origin pulls without key material`, JSON.stringify(pulls).slice(0, 160));
     ctx.check(Array.isArray(custom?.certificates) && Array.isArray(custom?.keyless), `${zone.name}: custom certificates`, JSON.stringify(custom).slice(0, 160));
     ctx.check(Array.isArray(origin?.certificates), `${zone.name}: origin certificates`, JSON.stringify(origin).slice(0, 160));
     ctx.check(Array.isArray(certificates?.packs), `${zone.name}: edge certificates`, JSON.stringify(certificates).slice(0, 160));
@@ -162,6 +164,35 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       await ctx.send('DELETE', `${base}/${id}?confirm=true`);
     }
     ctx.check((await ctx.get(base)).certificates.length === before.certificates.length, 'the uploaded certificate is gone after the delete');
+  });
+
+  // ---- Authenticated Origin Pulls with own certificates ----------------------------------------------------------
+  await ctx.section('zone:origin-pulls', async () => {
+    const zone = ctx.zone('northwind.example');
+    const base = `/api/zones/${zone.cfZoneId}/origin-pulls`;
+    const before = await ctx.get(base);
+    ctx.check(before.zoneLevel.enabled === true && before.zoneCertificates.length > 0, 'the zone level is on with its own certificate');
+    ctx.check(before.associations.some((a: any) => a.enabled === false), 'a hostname that is switched off is listed');
+    await ctx.send('PUT', `${base}/zone-level`, { enabled: false }, { expect: 409 });
+
+    const pair = selfSignedCertificate(['origin-client.internal']);
+    const mismatch = await ctx.request('POST', `${base}/hostname-certificates`, { certificate: pair.certificate, privateKey: selfSignedCertificate(['x.internal']).privateKey });
+    ctx.check(mismatch.body?.code === 'key_mismatch', 'a mismatched pair is refused before Cloudflare');
+    const uploaded = (await ctx.send('POST', `${base}/hostname-certificates`, pair, { expect: 201 }))?.certificate;
+    ctx.check(uploaded?.id && !JSON.stringify(uploaded).includes('PRIVATE'), 'the uploaded certificate comes back without its key');
+    if (uploaded) {
+      const hostname = `verify-aop.${zone.name}`;
+      await ctx.send('PUT', `${base}/hostnames`, { config: [{ hostname: 'www.elsewhere.example', certificateId: uploaded.id, enabled: true }] }, { expect: 400 });
+      await ctx.send('PUT', `${base}/hostnames`, { config: [{ hostname, certificateId: uploaded.id, enabled: true }] });
+      ctx.check((await ctx.get(base)).associations.some((a: any) => a.hostname === hostname && a.certificateId === uploaded.id), 'the hostname uses the new certificate');
+      const inUse = await ctx.request('DELETE', `${base}/hostname-certificates/${uploaded.id}?confirm=true`);
+      ctx.check(inUse.status === 409 && inUse.body?.code === 'certificate_in_use', 'a certificate still in use is not deleted');
+      await ctx.send('PUT', `${base}/hostnames`, { config: [{ hostname, certificateId: uploaded.id, enabled: null }] }, { expect: 409 });
+      await ctx.send('PUT', `${base}/hostnames?confirm=true`, { config: [{ hostname, certificateId: uploaded.id, enabled: null }] });
+      await ctx.send('DELETE', `${base}/hostname-certificates/${uploaded.id}?confirm=true`);
+    }
+    const after = await ctx.get(base);
+    ctx.check(after.hostnameCertificates.length === before.hostnameCertificates.length && after.associations.length === before.associations.length, 'everything added is gone again');
   });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------
