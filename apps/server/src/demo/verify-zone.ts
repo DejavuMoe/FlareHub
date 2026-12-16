@@ -42,6 +42,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
 
     const settings = await read('settings');
     await read('ssl');
+    const certificates = await read('certificates');
+    ctx.check(Array.isArray(certificates?.packs), `${zone.name}: edge certificates`, JSON.stringify(certificates).slice(0, 160));
     await read('cache/settings');
     await read('dnssec');
     await read('firewall/access-rules');
@@ -71,6 +73,28 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   const empty = (await ctx.get(`/api/zones/${ctx.zone('kite-sandbox.example').cfZoneId}/dns`))?.records ?? [];
   ctx.check(empty.length === 0, 'kite-sandbox.example has no DNS records (empty state)', `got ${empty.length}`);
   await ctx.send('PUT', `/api/zones/${pending[0]?.cfZoneId}/activation-check`);
+
+  // ---- Edge certificates: order, validate, delete -------------------------------------------------------------
+  await ctx.section('zone:certificates', async () => {
+    const paid = ctx.zone('northwind-cdn.example');
+    const base = `/api/zones/${paid.cfZoneId}/certificates`;
+    const before: any[] = (await ctx.get(base)).packs;
+    ctx.check(before.some((pack) => pack.type === 'universal' && !pack.deletable), 'the Universal pack is listed and cannot be deleted');
+    await ctx.send('POST', `${base}/packs`, { hosts: [`www.${paid.name}`] }, { expect: 400 });
+    const ordered = (await ctx.send('POST', `${base}/packs`, { hosts: [paid.name, `*.verify.${paid.name}`] }, { expect: 201 }))?.pack;
+    ctx.check(ordered?.status === 'pending_validation' && ordered.validationRecords?.length === 2, 'a new order waits for validation', JSON.stringify(ordered).slice(0, 200));
+    if (ordered) {
+      const validated = (await ctx.send('POST', `${base}/packs/${ordered.id}/revalidate`))?.pack;
+      ctx.check(validated?.status === 'active' && validated.expiresOn, 'restarting validation issues the certificate');
+      await ctx.send('DELETE', `${base}/packs/${ordered.id}`, undefined, { expect: 409 });
+      await ctx.send('DELETE', `${base}/packs/${ordered.id}?confirm=true`);
+    }
+    ctx.check((await ctx.get(base)).packs.length === before.length, 'the ordered pack is gone after the delete');
+    // Without the paid add-on Cloudflare refuses the order; the refusal has to reach the caller.
+    const free = ctx.zone('northwind-labs.example');
+    const refused = await ctx.request('POST', `/api/zones/${free.cfZoneId}/certificates/packs`, { hosts: [free.name] });
+    ctx.check(refused.status === 502 && /Advanced Certificate Manager/.test(refused.body?.error ?? ''), 'a zone without the add-on is refused', JSON.stringify(refused.body).slice(0, 200));
+  });
 
   // ---- Writes on a scratch zone -----------------------------------------------------------------------------
   const labs: VerifyZone = ctx.zone('northwind-labs.example');

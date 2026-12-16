@@ -23,6 +23,8 @@ export type Operation = ScopeTarget & {
   query?: CfFetchOptions['query'];
   reason?: string;
   previewPath?: string;
+  /** Audit name of a read tool; `zone_read` covers several of them. */
+  tool?: string;
 };
 type Approval = typeof approvalRequests.$inferSelect;
 type Via = 'web' | 'telegram' | 'feishu';
@@ -140,7 +142,7 @@ function targetScope(target: { cfZoneId?: string | null; cfAccountId: string }) 
 
 function actionType(operation: Operation): string {
   if (operation.kind === 'raw') return `cf_api_execute ${operation.method}`;
-  return { dns: 'upsert_dns_record', cache: 'purge_zone_cache', tweak: 'apply_power_tweak', zone_read: 'get_zone_plan_limits' }[operation.kind];
+  return { dns: 'upsert_dns_record', cache: 'purge_zone_cache', tweak: 'apply_power_tweak', zone_read: operation.tool ?? 'get_zone_plan_limits' }[operation.kind];
 }
 
 async function runOperation(identity: McpIdentity, operation: Operation, approvalId?: string) {

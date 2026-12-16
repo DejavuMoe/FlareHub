@@ -66,6 +66,8 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       if (path.endsWith('/failure')) return Response.json({ success: false, errors: [{ code: 1000, message: 'Rejected' }] }, { status: 400 });
       const result = path.endsWith('/dns_records') && method === 'GET' ? []
         : path.endsWith('/settings/http3') ? { id: 'http3', value: 'off', editable: true }
+        : path.endsWith('/ssl/certificate_packs') ? [{ id: 'pack-1', type: 'universal', status: 'active', hosts: ['a.example.test', '*.a.example.test'],
+            certificates: [{ id: 'cert-1', issuer: 'Test CA', expires_on: '2027-03-01T00:00:00Z' }] }]
         : path.endsWith('/settings/max_upload') ? { id: 'max_upload', value: 100, editable: false }
         : { id: 'record', name: 'www.a.example.test', type: 'A', content: '192.0.2.1' };
       return Response.json({ success: true, result });
@@ -161,7 +163,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(10);
+      expect((await discovered.json() as any).result.tools).toHaveLength(11);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -169,6 +171,10 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         { id: 'max_upload', value: 100, editable: false }, { id: 'http3', value: 'off', editable: true },
       ]);
       expect((await call(row.token, 'get_zone_plan_limits', { zone_id: 'zone-b' })).isError).toBe(true);
+      expect((await call(row.token, 'list_edge_certificates', { zone_id: 'zone-a' })).structuredContent.packs).toEqual([
+        expect.objectContaining({ id: 'pack-1', type: 'universal', issuer: 'Test CA', expiresOn: '2027-03-01T00:00:00Z', deletable: false }),
+      ]);
+      expect((await call(row.token, 'list_edge_certificates', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);
