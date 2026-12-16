@@ -19,8 +19,9 @@ import { queryClient, type Zone } from '../../lib/api';
 import {
   netApi, netKeys, type CatchAllAction, type CatchAllRule, type EmailAction, type EmailRouting, type EmailRule, type EmailRuleInput,
 } from '../../lib/api-network';
+import { optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
-import { deleteWithUndo } from '../../lib/undo';
+import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import {
   ActionBadge, actionTarget, isCatchAllRule, isSimpleRule, isWranglerManaged, ruleAddress, useCatchAll, useEmailAddresses,
   useEmailRouting, verifiedAddresses, type EmailView,
@@ -146,19 +147,19 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit'; rule: EmailRule } | null>(null);
   const rules = [...(routing.data?.rules ?? [])].filter((rule) => !isCatchAllRule(rule))
     .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || (ruleAddress(a) ?? '').localeCompare(ruleAddress(b) ?? ''));
-  const [toggling, setToggling] = useState<string | null>(null);
-
-  const toggle = useMutation({
-    mutationFn: ({ rule, enabled }: { rule: EmailRule; enabled: boolean }) => netApi.toggleEmailRule(zone.cfZoneId, rule.id, enabled),
-    onMutate: ({ rule }) => setToggling(rule.id),
-    onSuccess: (result) => {
-      queryClient.setQueryData(netKeys.email(zone.cfZoneId), (previous: { rules: EmailRule[] } | undefined) =>
+  // The switch flips at once; a failure flips it back, and the toast's Undo flips it again.
+  const toggle = useMutation(optimistic(netKeys.email(zone.cfZoneId), (data: EmailRouting, { rule, enabled }: { rule: EmailRule; enabled: boolean }) => ({
+    ...data, rules: data.rules.map((item) => item.id === rule.id ? { ...item, enabled } : item),
+  }), {
+    mutationFn: ({ rule, enabled }) => netApi.toggleEmailRule(zone.cfZoneId, rule.id, enabled),
+    failed: t('net_ruleToggleFailed'),
+    onSuccess: (result, vars) => {
+      queryClient.setQueryData(netKeys.email(zone.cfZoneId), (previous: EmailRouting | undefined) =>
         previous ? { ...previous, rules: previous.rules.map((rule) => (rule.id === result.rule.id ? result.rule : rule)) } : previous);
-      notify.success(t(result.rule.enabled ? 'net_ruleEnabled' : 'net_ruleDisabled', { address: ruleAddress(result.rule) ?? result.rule.name ?? '' }));
+      notifyWithUndo(t(result.rule.enabled ? 'net_ruleEnabled' : 'net_ruleDisabled', { address: ruleAddress(result.rule) ?? result.rule.name ?? '' }),
+        () => toggle.mutate({ ...vars, enabled: !vars.enabled }));
     },
-    onError: (error) => notifyError(t('net_ruleToggleFailed'), error),
-    onSettled: () => setToggling(null),
-  });
+  }));
   const remove = (rule: EmailRule) => deleteWithUndo<EmailRouting>({
     queryKey: netKeys.email(zone.cfZoneId),
     hide: (data) => ({ ...data, rules: data.rules.filter((item) => item.id !== rule.id) }),
@@ -204,7 +205,7 @@ export function EmailRulesTab({ zone, canWrite, onView }: { zone: Zone; canWrite
               <Table.Cell className="tabular text-right">{rule.priority ?? '—'}</Table.Cell>
               <Table.Cell>
                 <Switch aria-label={t('net_ruleEnabledLabel', { address: address ?? rule.id })} checked={rule.enabled !== false}
-                  disabled={!editable || toggling === rule.id} title={managed ? t('net_wranglerHint') : undefined}
+                  disabled={!editable} title={managed ? t('net_wranglerHint') : undefined}
                   onCheckedChange={(value) => toggle.mutate({ rule, enabled: value })} />
               </Table.Cell>
               <Table.Cell className="text-right">

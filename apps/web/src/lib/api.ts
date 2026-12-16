@@ -1,5 +1,6 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import type { Capability, CfAuthType, ScopeType } from '@flarehub/shared';
+import { createCacheOverlay } from './cache-overlay';
 
 export interface Binding {
   roleId: string;
@@ -125,6 +126,9 @@ export const queryClient = new QueryClient({
     mutations: { gcTime: 0 },
   },
 });
+
+/** Pending optimistic changes and deletes inside their undo window, drawn over the cached server data. */
+export const cacheOverlay = createCacheOverlay(queryClient);
 
 const authKey = ['auth', 'status'] as const;
 

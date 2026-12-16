@@ -8,8 +8,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { accountsQuery, queryClient, refreshAssets, zoneAdminApi, zonesQuery, type Zone, type ZoneDetails } from '../lib/api';
-import { describeError } from '../lib/optimistic';
+import { accountsQuery, refreshAssets, zoneAdminApi, zonesQuery, type Zone, type ZoneDetails } from '../lib/api';
+import { optimistic } from '../lib/optimistic';
 import { notify } from '../lib/toast';
 import { changeWithUndo, notifyWithUndo } from '../lib/undo';
 import { RowActions, TypedConfirm, type RowAction } from './layout';
@@ -113,22 +113,14 @@ export function useZoneActions({ canManage, onDeleted }: { canManage: boolean; o
     commit: () => zoneAdminApi.setPaused(zone.cfZoneId, true),
     message: t('ux_zonePaused', { name: zone.name }),
   });
-  const resume = useMutation({
-    mutationFn: ({ zone, paused }: { zone: Zone; paused: boolean }) => zoneAdminApi.setPaused(zone.cfZoneId, paused),
-    onMutate: async ({ zone, paused }) => {
-      await queryClient.cancelQueries({ queryKey: zonesQuery.queryKey });
-      queryClient.setQueryData<ZoneList>(zonesQuery.queryKey, (data) => data && withPaused(zone.cfZoneId, paused)(data));
-    },
+  const resume = useMutation(optimistic(zonesQuery.queryKey, (data: ZoneList, { zone, paused }: { zone: Zone; paused: boolean }) => withPaused(zone.cfZoneId, paused)(data), {
+    mutationFn: ({ zone, paused }) => zoneAdminApi.setPaused(zone.cfZoneId, paused),
+    invalidate: [['assets']],
     onSuccess: (_, { zone, paused }) => {
       if (paused) notify.info(t('ux_undone'));
       else notifyWithUndo(t('ux_zoneResumed', { name: zone.name }), () => resume.mutate({ zone, paused: true }));
     },
-    onError: (error, { zone, paused }) => {
-      queryClient.setQueryData<ZoneList>(zonesQuery.queryKey, (data) => data && withPaused(zone.cfZoneId, !paused)(data));
-      notify.error(t('ux_changeReverted'), describeError(error));
-    },
-    onSettled: () => refreshAssets(),
-  });
+  }));
   const check = useMutation({
     mutationFn: (zone: Zone) => zoneAdminApi.activationCheck(zone.cfZoneId),
     onSuccess: (_, zone) => notify.info(t('zn_checkQueued'), zone.name),

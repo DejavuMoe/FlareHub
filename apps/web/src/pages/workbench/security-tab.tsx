@@ -17,7 +17,7 @@ import {
 } from '../../lib/api-security';
 import { useCommands } from '../../lib/commands';
 import { hotkey, rowAction } from '../../lib/hotkeys';
-import { describeError } from '../../lib/optimistic';
+import { describeError, optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, notifyWithUndo } from '../../lib/undo';
 import { usePrincipal } from '../auth';
@@ -73,26 +73,18 @@ export function SecurityTab({ zoneId }: { zoneId: string }) {
   });
 
   /** Optimistic on/off switch for a deployment or an exception; the toast's Undo flips it back. */
-  const toggle = useMutation({
-    mutationFn: ({ kind, id, enabled }: { kind: 'deployment' | 'exception'; id: string; name: string; enabled: boolean }) =>
-      kind === 'deployment' ? wafApi.setEnabled(zoneId, id, enabled) : wafApi.updateException(zoneId, id, { enabled }),
-    onMutate: ({ kind, id, enabled }) => {
-      const previous = queryClient.getQueryData<ManagedOverview>(wafKey(zoneId));
-      queryClient.setQueryData<ManagedOverview>(wafKey(zoneId), (cached) => cached && (kind === 'deployment'
-        ? { ...cached, deployments: cached.deployments.map((entry) => entry.rulesetId === id ? { ...entry, enabled } : entry) }
-        : { ...cached, exceptions: cached.exceptions.map((entry) => entry.ruleId === id ? { ...entry, enabled } : entry) }));
-      return { previous };
-    },
-    onError: (error, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(wafKey(zoneId), context.previous);
-      failed(t('waf_toggleFailed'))(error);
-    },
+  type ToggleInput = { kind: 'deployment' | 'exception'; id: string; name: string; enabled: boolean };
+  const toggle = useMutation(optimistic(wafKey(zoneId), (cached: ManagedOverview, { kind, id, enabled }: ToggleInput) => (kind === 'deployment'
+    ? { ...cached, deployments: cached.deployments.map((entry) => entry.rulesetId === id ? { ...entry, enabled } : entry) }
+    : { ...cached, exceptions: cached.exceptions.map((entry) => entry.ruleId === id ? { ...entry, enabled } : entry) }), {
+    mutationFn: ({ kind, id, enabled }) => kind === 'deployment' ? wafApi.setEnabled(zoneId, id, enabled) : wafApi.updateException(zoneId, id, { enabled }),
+    failed: t('waf_toggleFailed'),
     onSuccess: (result, vars) => {
       apply(result);
       const key = vars.kind === 'deployment' ? (vars.enabled ? 'waf_turnedOn' : 'waf_turnedOff') : (vars.enabled ? 'waf_exceptionOn' : 'waf_exceptionOff');
       notifyWithUndo(t(key, { name: vars.name }), () => toggle.mutate({ ...vars, enabled: !vars.enabled }));
     },
-  });
+  }));
 
   const moveFirst = useMutation({
     mutationFn: (exception: WafException) => wafApi.updateException(zoneId, exception.ruleId, { first: true }),
