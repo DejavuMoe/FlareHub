@@ -66,6 +66,11 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       if (path.endsWith('/failure')) return Response.json({ success: false, errors: [{ code: 1000, message: 'Rejected' }] }, { status: 400 });
       const result = path.endsWith('/dns_records') && method === 'GET' ? []
         : path.endsWith('/settings/http3') ? { id: 'http3', value: 'off', editable: true }
+        : path.endsWith('/origin_tls_client_auth') ? [{ id: 'zone-cert', issuer: 'Own CA', status: 'active', private_key: 'PRIVATE-KEY-MATERIAL', certificate: 'PEM' }]
+        : path.endsWith('/origin_tls_client_auth/hostnames/certificates') ? [{ id: 'host-cert', issuer: 'Own CA', status: 'active', private_key: 'PRIVATE-KEY-MATERIAL' }]
+        : path.endsWith('/origin_tls_client_auth/hostnames') ? [
+            { hostname: 'api.a.example.test', cert_id: 'host-cert', enabled: true, status: 'active' },
+            { hostname: 'old.a.example.test', cert_id: 'host-cert', enabled: null, status: 'deleted' }]
         : path.endsWith('/custom_certificates') ? [
             { id: 'custom-2', hosts: ['b.a.example.test'], status: 'active', priority: 2, expires_on: '2027-05-01T00:00:00Z' },
             { id: 'custom-1', hosts: ['a.example.test'], status: 'active', priority: 1, expires_on: '2027-04-01T00:00:00Z' }]
@@ -167,7 +172,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(13);
+      expect((await discovered.json() as any).result.tools).toHaveLength(14);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -186,6 +191,12 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect((await call(row.token, 'list_custom_certificates', { zone_id: 'zone-a' })).structuredContent.certificates.map((cert: any) => cert.id))
         .toEqual(['custom-1', 'custom-2']);
       expect((await call(row.token, 'list_custom_certificates', { zone_id: 'zone-b' })).isError).toBe(true);
+      const pulls = (await call(row.token, 'list_origin_pull_certificates', { zone_id: 'zone-a' })).structuredContent;
+      expect(pulls.zoneCertificates.map((cert: any) => cert.id)).toEqual(['zone-cert']);
+      expect(pulls.associations).toEqual([expect.objectContaining({ hostname: 'api.a.example.test', certificateId: 'host-cert', enabled: true })]);
+      expect(JSON.stringify(pulls)).not.toContain('PRIVATE-KEY-MATERIAL');
+      expect(cfCalls.some((c) => c.path.endsWith('/origin_tls_client_auth/hostnames'))).toBe(true);
+      expect((await call(row.token, 'list_origin_pull_certificates', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);

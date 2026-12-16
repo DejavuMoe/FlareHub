@@ -11,6 +11,9 @@ import { buildFtsQuery } from '../routes/assets';
 import { serializePack, type CfCertificatePack } from '../routes/certificates';
 import { serializeOriginCertificate, type CfOriginCertificate } from '../routes/origin-ca';
 import { serializeCustomCertificate, type CfCustomCertificate } from '../routes/custom-certificates';
+import {
+  serializeClientAuthCertificate, serializeHostnameAssociation, type CfClientAuthCertificate, type CfHostnameAssociation,
+} from '../routes/origin-pulls';
 import { findDnsRecords, guardOperation, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -154,6 +157,27 @@ export function createMcpServer(identity: McpIdentity) {
     }));
     const certificates = z.array(z.looseObject({ id: z.string() })).parse(result) as CfCustomCertificate[];
     return { zone: zone.name, certificates: certificates.sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity)).map(serializeCustomCertificate) };
+  }));
+  server.registerTool('list_origin_pull_certificates', {
+    description: "List the zone's own Authenticated Origin Pulls client certificates (zone-level and per-hostname) and which hostnames use which certificate. Never returns key material.",
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const read = async (path: string, query: Record<string, string | number> = { per_page: 50 }) => {
+      const { result } = await guardOperation(identity, operationForZone(zone, {
+        kind: 'zone_read', tool: 'list_origin_pull_certificates', method: 'GET', path: `/zones/${zone_id}/origin_tls_client_auth${path}`, query,
+      }));
+      return z.array(z.looseObject({})).parse(result);
+    };
+    const zoneCertificates = await read('') as unknown as CfClientAuthCertificate[];
+    const hostnameCertificates = await read('/hostnames/certificates') as unknown as CfClientAuthCertificate[];
+    const associations = await read('/hostnames', { per_page: 100, status: 'all' }) as unknown as CfHostnameAssociation[];
+    return {
+      zone: zone.name,
+      zoneCertificates: zoneCertificates.filter((cert) => cert.status !== 'deleted').map(serializeClientAuthCertificate),
+      hostnameCertificates: hostnameCertificates.filter((cert) => cert.status !== 'deleted').map(serializeClientAuthCertificate),
+      associations: associations.filter((association) => association.status !== 'deleted').map(serializeHostnameAssociation),
+    };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

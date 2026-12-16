@@ -17,6 +17,7 @@ import { usePrincipal } from '../auth';
 import { CertificatesPanel } from './certificates-panel';
 import { CustomCertificatesPanel } from './custom-certificates-panel';
 import { OriginCaPanel } from './origin-ca-panel';
+import { ORIGIN_PULL_ITEMS, OriginPullsPanel } from './origin-pulls-panel';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
@@ -355,7 +356,7 @@ type SslView = (typeof SSL_VIEWS)[number];
 /** The section a link points at: its `view`, or, for links that name only a dialog (`item`), the section that dialog lives in. */
 function sslViewOf(view: string | undefined, item: string | undefined): SslView {
   if (SSL_VIEWS.includes(view as SslView)) return view as SslView;
-  if (item === 'origin-new') return 'origin';
+  if (item === 'origin-new' || ORIGIN_PULL_ITEMS.includes(item ?? '')) return 'origin';
   return item ? 'edge' : 'settings';
 }
 
@@ -384,6 +385,9 @@ export function SslCacheTab({ zoneId }: { zoneId: string }) {
       <CertificatesPanel zoneId={zoneId} />
       <CustomCertificatesPanel zoneId={zoneId} />
     </>}
-    {view === 'origin' && <OriginCaPanel zoneId={zoneId} />}
+    {view === 'origin' && <>
+      <OriginCaPanel zoneId={zoneId} />
+      <OriginPullsPanel zoneId={zoneId} onOpenSettings={() => setView('settings')} />
+    </>}
   </div>;
 }
