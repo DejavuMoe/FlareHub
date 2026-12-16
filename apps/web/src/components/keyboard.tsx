@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { Principal } from '../lib/api';
 import { can } from '../lib/permissions';
+import { accountSearch } from '../lib/account-context';
 import { GO_KEYS } from '../lib/hotkeys';
 import { NAV_GROUPS, NAV_ICONS, type NavItem } from '../lib/navigation';
 import { Modal } from './ui';
@@ -102,9 +103,11 @@ function visibleItems(user: Principal): NavItem[] {
   return NAV_GROUPS.flatMap((group) => group.items).filter((item) => !item.capability || can(user, item.capability));
 }
 
-export function useGlobalKeys({ user, pathname, openPalette, openHelp, enabled }: {
+export function useGlobalKeys({ user, pathname, account, openPalette, openHelp, enabled }: {
   user: Principal;
   pathname: string;
+  /** The context account, carried to account pages by `G` shortcuts. */
+  account: string | undefined;
   openPalette: () => void;
   openHelp: () => void;
   /** False while the palette or the shortcut sheet owns the keyboard. */
@@ -115,8 +118,8 @@ export function useGlobalKeys({ user, pathname, openPalette, openHelp, enabled }
   useEffect(() => () => setActiveRow(null), [pathname]);
   const [goPending, setGoPending] = useState(false);
   const goTimer = useRef<number>(undefined);
-  const state = useRef({ enabled, goPending });
-  state.current = { enabled, goPending };
+  const state = useRef({ enabled, goPending, account });
+  state.current = { enabled, goPending, account };
 
   useEffect(() => {
     const stopGo = () => { window.clearTimeout(goTimer.current); setGoPending(false); };
@@ -148,7 +151,7 @@ export function useGlobalKeys({ user, pathname, openPalette, openHelp, enabled }
         const item = destination && visibleItems(user).find((entry) => entry.key === destination);
         if (item) {
           event.preventDefault();
-          void navigate({ to: item.to, search: {} as never });
+          void navigate({ to: item.to, search: accountSearch(item.to, state.current.account) as never });
         }
         return;
       }

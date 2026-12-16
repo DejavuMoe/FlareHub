@@ -28,6 +28,7 @@ import { NAV_GROUPS, NAV_ICONS, WORKBENCH_TABS, WORKBENCH_TAB_ICONS, type Workbe
 import { useDensity, useTheme } from '../lib/preferences';
 import { ErrorNotice } from './ui';
 import { can } from '../lib/permissions';
+import { accountSearch } from '../lib/account-context';
 
 type PaletteItem = {
   id: string;
@@ -56,12 +57,14 @@ function matches(needle: string, ...haystack: Array<string | undefined>) {
   return needle.split(/\s+/).every((word) => text.includes(word));
 }
 
-export function CommandCenter({ open, onClose, user, contextZone, onShortcuts, onLogout }: {
+export function CommandCenter({ open, onClose, user, contextZone, contextAccount, onShortcuts, onLogout }: {
   open: boolean;
   onClose: () => void;
   user: Principal;
   /** The zone of the page the palette was opened on. */
   contextZone?: Zone;
+  /** The account the person is working in; account pages open in it. */
+  contextAccount?: string;
   onShortcuts: () => void;
   onLogout: () => void;
 }) {
@@ -197,10 +200,13 @@ export function CommandCenter({ open, onClose, user, contextZone, onShortcuts, o
     .filter((item) => !current || matches(needle, t(item.label), t(item.label, { lng: 'en' }), item.key, t(group.label ?? 'navg_overview')))
     .map((item): PaletteItem => {
       const key = goKeyFor(item.key);
-      const search = item.key === 'reverseSearch' && current ? { q: current } : item.key === 'openapi' && current ? { q: current } : {};
+      const search = item.key === 'reverseSearch' && current ? { q: current } : item.key === 'openapi' && current ? { q: current }
+        : accountSearch(item.to, contextAccount);
+      const query = new URLSearchParams(search).toString();
       return {
         id: 'nav:' + item.key, title: t(item.label), description: t(group.label ?? 'navg_overview'), icon: icon(NAV_ICONS[item.key]),
-        keys: key ? 'G ' + key.toUpperCase() : undefined, href: item.to, run: () => void navigate({ to: item.to, search: search as never }),
+        keys: key ? 'G ' + key.toUpperCase() : undefined, href: item.to + (query ? '?' + query : ''),
+        run: () => void navigate({ to: item.to, search: search as never }),
       };
     }));
   if (!current || matches(needle, t('approvalQueue'), 'approvals')) {

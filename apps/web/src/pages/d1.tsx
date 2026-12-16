@@ -297,11 +297,9 @@ function D1Console({ accountId, creating, onCreating }: { accountId: string; cre
 
 export function D1Page() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const search = route.useSearch();
   const [creating, setCreating] = useState(false);
   return <AccountPage title={t('nav_d1')} description={t('d1PageDescription')} account={search.account} needs={['platform:write']}
-    onAccount={(account) => void navigate({ to: '/d1', search: { account } })}
     actions={(_, canWrite) => canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('sto_d1CreateDatabase')}</Button>}>
     {(accountId) => <D1Console accountId={accountId} creating={creating} onCreating={setCreating} />}
   </AccountPage>;
