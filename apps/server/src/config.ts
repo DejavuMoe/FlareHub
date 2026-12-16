@@ -34,6 +34,10 @@ export interface AppConfig {
   version: string;
   /** Lets notification webhooks point at private and loopback addresses (a receiver on the LAN). Off by default. */
   webhookAllowPrivate: boolean;
+  /** `json` prints one object per line for log collectors (read by `lib/log.ts` straight from the environment). */
+  logFormat: 'text' | 'json';
+  /** Write one line per API and MCP request. */
+  logRequests: boolean;
 }
 
 type Env = Record<string, string | undefined>;
@@ -71,6 +75,8 @@ const EnvSchema = z.object({
     z.coerce.number().int().min(0).max(16).default(0)
   ),
   FLAREHUB_WEBHOOK_ALLOW_PRIVATE: flag,
+  FLAREHUB_LOG_FORMAT: z.preprocess((value) => blank(value as string | undefined)?.toLowerCase(), z.enum(['text', 'json']).default('text')),
+  FLAREHUB_LOG_REQUESTS: flag,
   FLAREHUB_RETENTION_AUDIT_DAYS: integer(0, 36_500, 365),
   FLAREHUB_RETENTION_SNAPSHOT_DAYS: integer(0, 36_500, 180),
   FLAREHUB_RETENTION_DRIFT_RUN_DAYS: integer(0, 36_500, 90),
@@ -122,6 +128,8 @@ export function loadConfig(env: Env, cwd = process.cwd()): AppConfig {
     version: blank(env.FLAREHUB_VERSION) ?? 'dev',
     trustProxy: values.FLAREHUB_TRUST_PROXY,
     webhookAllowPrivate: values.FLAREHUB_WEBHOOK_ALLOW_PRIVATE,
+    logFormat: values.FLAREHUB_LOG_FORMAT,
+    logRequests: values.FLAREHUB_LOG_REQUESTS,
     retention: {
       auditDays: values.FLAREHUB_RETENTION_AUDIT_DAYS,
       snapshotDays: values.FLAREHUB_RETENTION_SNAPSHOT_DAYS,

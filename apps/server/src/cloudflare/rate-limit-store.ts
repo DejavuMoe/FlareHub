@@ -1,5 +1,6 @@
 import { sqlite } from '../db';
 import { cfRateLimiter } from './rate-limiter';
+import { log } from '../lib/log';
 
 /**
  * Keeps Cloudflare 429 blocks in SQLite. A block lasts up to five minutes and belongs to the Cloudflare identity,
@@ -20,7 +21,7 @@ export function attachRateLimitStore(now = Date.now()): number {
       save.run(key, blockedUntil);
     } catch (err) {
       // The in-memory block still holds; only its survival across a restart is lost.
-      console.warn('[flarehub] could not persist a rate-limit block:', err instanceof Error ? err.message : err);
+      log.warn('could not persist a rate-limit block:', err instanceof Error ? err.message : err);
     }
   });
   return active.length;
