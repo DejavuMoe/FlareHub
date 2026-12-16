@@ -5,6 +5,7 @@ import { enCommon } from './common';
 import { enCompute } from './compute';
 import { enCustomErrors } from './custom-errors';
 import { enRuleSettings } from './rule-settings';
+import { enPageRules } from './page-rules';
 import { enDns } from './dns';
 import { enFirewall } from './firewall';
 import { enLists } from './lists';
@@ -24,5 +25,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
 };
