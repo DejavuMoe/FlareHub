@@ -147,6 +147,7 @@ const defaultSettings = () =>
     ['always_use_https', 'off'],
     ['min_tls_version', '1.0'],
     ['tls_1_3', 'on'],
+    ['tls_client_auth', 'on'],
     ['automatic_https_rewrites', 'off'],
     ['security_header', { strict_transport_security: { enabled: false, max_age: 0, include_subdomains: false, preload: false, nosniff: false } }],
     ['http3', 'off'],
@@ -167,6 +168,8 @@ const botManagement = new Map(
   ZONES.map((z) => [z.id, { fight_mode: false, enable_js: true, using_latest_model: true } as Record<string, unknown>])
 );
 const universalSsl = new Map(ZONES.map((z) => [z.id, true]));
+// zone-1 has no Advanced Certificate Manager: Total TLS does not exist there.
+const totalTls = new Map<string, { enabled: boolean; certificate_authority: string }>([['zone-2', { enabled: false, certificate_authority: 'lets_encrypt' }]]);
 const tiered = new Map(ZONES.map((z) => [z.id, 'off']));
 const smartTiered = new Map(ZONES.map((z) => [z.id, 'off']));
 const leaked = new Map(ZONES.map((z) => [z.id, false]));
@@ -342,6 +345,11 @@ setCloudflareFetch(async (input, init) => {
   if (sub === '/ssl/universal/settings') {
     if (method === 'PATCH') universalSsl.set(zoneId, body.enabled);
     return ok({ enabled: universalSsl.get(zoneId) });
+  }
+  if (sub === '/acm/total_tls') {
+    if (!totalTls.has(zoneId)) return fail(403, 1450, 'Advanced Certificate Manager is not active for this zone');
+    if (method === 'POST') totalTls.set(zoneId, { enabled: body.enabled, certificate_authority: body.certificate_authority });
+    return ok(totalTls.get(zoneId));
   }
   if (sub === '/argo/tiered_caching') {
     if (method === 'PATCH') tiered.set(zoneId, body.value);
@@ -1105,6 +1113,38 @@ describe('SSL, cache and analytics', () => {
     const patches = callsSince(mark).filter((c) => c.method === 'PATCH').map((c) => c.path).sort();
     expect(patches).toEqual(['/zones/zone-2/settings/always_use_https', '/zones/zone-2/settings/min_tls_version']);
     expect(settings.get('zone-2')!.get('min_tls_version')).toBe('1.2');
+  });
+
+  test('Total TLS and Authenticated Origin Pulls', async () => {
+    expect((await owner.get('/api/zones/zone-2/ssl')).body).toMatchObject({
+      originPulls: 'on', totalTls: { enabled: false, certificateAuthority: 'lets_encrypt' },
+    });
+    // A zone without the add-on still gets its SSL page; Total TLS is simply not there.
+    const without = await owner.get('/api/zones/zone-1/ssl');
+    expect(without.status).toBe(200);
+    expect(without.body.totalTls).toBeNull();
+
+    expect((await viewer.patch('/api/zones/zone-2/ssl', { totalTls: { enabled: true } })).status).toBe(403);
+    const mark = calls.length;
+    const on = await owner.patch('/api/zones/zone-2/ssl', { totalTls: { enabled: true } });
+    expect(on.status).toBe(200);
+    expect(on.body.results[0]).toMatchObject({ field: 'totalTls', ok: true, changed: true });
+    expect(on.body.results[0].snapshotId).toBeTruthy();
+    // Switching on keeps the authority that was already chosen.
+    expect(callsSince(mark)).toContainEqual({
+      method: 'POST', path: '/zones/zone-2/acm/total_tls', body: { enabled: true, certificate_authority: 'lets_encrypt' },
+    });
+    await owner.patch('/api/zones/zone-2/ssl', { totalTls: { enabled: true, certificateAuthority: 'google' } });
+    expect(totalTls.get('zone-2')).toEqual({ enabled: true, certificate_authority: 'google' });
+    const refused = await owner.patch('/api/zones/zone-1/ssl', { totalTls: { enabled: true } });
+    expect(refused.status).toBe(502);
+    expect(refused.body.results[0]).toMatchObject({ field: 'totalTls', ok: false });
+
+    const risky = await owner.patch('/api/zones/zone-2/ssl', { originPulls: 'off' });
+    expect(risky.status).toBe(409);
+    expect(settings.get('zone-2')!.get('tls_client_auth')).toBe('on');
+    expect((await owner.patch('/api/zones/zone-2/ssl', { originPulls: 'off', confirm: true })).status).toBe(200);
+    expect(settings.get('zone-2')!.get('tls_client_auth')).toBe('off');
   });
 
   test('cache purge modes and cache settings', async () => {

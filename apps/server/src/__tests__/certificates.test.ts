@@ -83,6 +83,7 @@ const packs = new Map<string, Pack>([
 ]);
 let seq = 1;
 let orderFails = false;
+let quotaReadable = true;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const ok = (result: unknown, extra: Record<string, unknown> = {}) => json({ success: true, errors: [], messages: [], result, ...extra });
@@ -106,6 +107,7 @@ async function fakeCloudflare(input: string, init?: RequestInit): Promise<Respon
   if (path === '/zones/zone-1') return ok(zone);
   const base = '/zones/zone-1/ssl/certificate_packs';
   if (path === base && method === 'GET') return page([...packs.values()]);
+  if (path === `${base}/quota`) return quotaReadable ? ok({ advanced: { allocated: 10, used: packs.size - 1 } }) : fail(403, 10000, 'Authentication error');
   if (path === `${base}/order` && method === 'POST') {
     if (orderFails) return fail(403, 1450, 'Advanced Certificate Manager is not active for this zone');
     const pack: Pack = { id: `pack-${seq++}`, ...body, status: 'pending_validation', certificates: [],
@@ -170,6 +172,13 @@ describe('edge certificates', () => {
       issuer: 'ECC CA', expiresOn: '2027-02-01T00:00:00Z', deletable: false,
     })]);
     expect(calls.filter((c) => c.path.endsWith('/ssl/certificate_packs')).at(-1)!.search).toContain('status=all');
+    expect(res.body.quota).toEqual({ allocated: 10, used: 0 });
+    // A token that cannot read the quota still gets the list.
+    quotaReadable = false;
+    const blind = await viewer.get(base);
+    quotaReadable = true;
+    expect(blind.status).toBe(200);
+    expect(blind.body).toMatchObject({ quota: null, packs: [{ id: 'pack-universal' }] });
   });
 
   test('refuses orders from read-only users and orders that Cloudflare would reject', async () => {

@@ -59,6 +59,17 @@ export const enCerts = {
   crt_errApex: "Include the zone apex {{zone}}.",
   crt_ordered: "Certificate ordered",
   crt_submit: "Order",
+  totalTls: "Total TLS",
+  totalTlsDescription: "Issues a certificate for every proxied hostname, however deep the subdomain, so nothing is left outside the Universal certificate.",
+  totalTlsUnavailable: "Needs Advanced Certificate Manager",
+  totalTlsAuthority: "Total TLS authority",
+  originPulls: "Authenticated Origin Pulls",
+  originPullsDescription: "Cloudflare presents its client certificate to the origin, so the origin can refuse everything that did not come through Cloudflare.",
+  originPullsOffWarning: "Turning Authenticated Origin Pulls off takes the site down if the origin only accepts requests that carry Cloudflare's client certificate.",
+  res_total_tls: "Total TLS",
+  crt_quota: "Advanced: {{used}} of {{allocated}} used",
+  crt_quotaNone: "This zone has no advanced certificate allowance: Advanced Certificate Manager is not subscribed, and Cloudflare will refuse the order.",
+  crt_quotaFull: "All {{allocated}} advanced certificates of this zone are in use. Delete one first, or Cloudflare will refuse the order.",
 };
 
 export const zhCNCerts: typeof enCerts = {
@@ -121,4 +132,15 @@ export const zhCNCerts: typeof enCerts = {
   crt_errApex: "请包含根域名 {{zone}}。",
   crt_ordered: "证书已下单",
   crt_submit: "下单",
+  totalTls: "Total TLS",
+  totalTlsDescription: "为每个已代理的主机名签发证书，多级子域名也不例外，不再有通用证书覆盖不到的主机名。",
+  totalTlsUnavailable: "需要 Advanced Certificate Manager",
+  totalTlsAuthority: "Total TLS 颁发机构",
+  originPulls: "Authenticated Origin Pulls",
+  originPullsDescription: "Cloudflare 回源时出示客户端证书，源站可据此拒绝一切未经 Cloudflare 的请求。",
+  originPullsOffWarning: "如果源站只接受携带 Cloudflare 客户端证书的请求，关闭 Authenticated Origin Pulls 会让站点无法访问。",
+  res_total_tls: "Total TLS",
+  crt_quota: "高级证书：已用 {{used}} / {{allocated}}",
+  crt_quotaNone: "此站点没有高级证书额度：尚未订阅 Advanced Certificate Manager，Cloudflare 会拒绝订单。",
+  crt_quotaFull: "此站点的 {{allocated}} 张高级证书额度已用完，请先删除一张，否则 Cloudflare 会拒绝订单。",
 };
