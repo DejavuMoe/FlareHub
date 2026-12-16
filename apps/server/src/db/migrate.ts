@@ -43,6 +43,19 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    name: 'drop cached DNS and search rows of zones that are gone',
+    up(sqlite) {
+      // Before v0.4, deleting a zone or a credential left its DNS cache and search rows behind.
+      sqlite.exec(`
+        DELETE FROM cf_dns_records_cache WHERE cf_zone_id NOT IN (SELECT cf_zone_id FROM cf_zones);
+        DELETE FROM cf_assets_fts WHERE asset_type = 'dns' AND cf_zone_id NOT IN (SELECT cf_zone_id FROM cf_zones);
+        DELETE FROM cf_assets_fts WHERE asset_type = 'zone' AND asset_id NOT IN (SELECT id FROM cf_zones);
+        DELETE FROM cf_assets_fts WHERE asset_type = 'account' AND asset_id NOT IN (SELECT id FROM cf_accounts);
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {

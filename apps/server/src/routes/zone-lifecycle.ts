@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
 import { cfFetch } from '../cloudflare/client';
-import { syncCredentialAssets } from '../cloudflare/sync';
+import { purgeOrphanedAssets, syncCredentialAssets } from '../cloudflare/sync';
 import { sqlite } from '../db';
 import { ApiError } from '../lib/errors';
 import { jsonBody, type AppEnv } from '../lib/http';
@@ -150,6 +150,7 @@ export const zoneLifecycleRoutes = new Hono<AppEnv>()
     }
     await cfFetch(ctx.auth, `/zones/${seg('zoneId', ctx.zone.cfZoneId)}`, { method: 'DELETE' });
     sqlite.run('DELETE FROM cf_zones WHERE cf_zone_id = ?', [ctx.zone.cfZoneId]);
+    purgeOrphanedAssets();
     await recordAudit({
       actorUserId: actor.userId, action: 'zone.delete', targetScope: `zone:${ctx.zone.cfZoneId}`,
       summary: `Deleted ${ctx.zone.name} from Cloudflare`, status: 'ok', ip: actor.ip ?? null,

@@ -118,6 +118,23 @@ const owner = new Client();
 const operator = new Client();
 
 const cachedZoneNames = () => dbModule.sqlite.query<{ name: string }, []>('SELECT DISTINCT name FROM cf_zones ORDER BY name').all().map((r) => r.name);
+/** Puts one cached DNS record and its search row in place, as a DNS sync of that zone would. */
+function cacheDnsRecord(cfZoneId: string, name: string) {
+  dbModule.sqlite.run(
+    `INSERT INTO cf_dns_records_cache (id, cf_zone_id, cf_record_id, type, name, content, raw_json, synced_at)
+     VALUES (?, ?, ?, 'A', ?, '203.0.113.7', '{}', 1)`,
+    [`cache-${cfZoneId}`, cfZoneId, `rec-${cfZoneId}`, name]
+  );
+  dbModule.sqlite.run(
+    `INSERT INTO cf_assets_fts (asset_type, asset_id, cf_account_id, cf_zone_id, title, subtitle, content)
+     VALUES ('dns', ?, 'acc-A', ?, ?, 'A', '203.0.113.7')`,
+    [`rec-${cfZoneId}`, cfZoneId, name]
+  );
+}
+const cachedDnsZones = () => dbModule.sqlite
+  .query<{ cf_zone_id: string }, []>('SELECT cf_zone_id FROM cf_dns_records_cache ORDER BY cf_zone_id').all().map((r) => r.cf_zone_id);
+const searchRows = () => dbModule.sqlite
+  .query<{ row: string }, []>("SELECT asset_type || ':' || title AS row FROM cf_assets_fts ORDER BY row").all().map((r) => r.row);
 const audit = (action: string) => dbModule.sqlite
   .query<{ status: string; summary: string }, [string]>('SELECT status, summary FROM audit_logs WHERE action = ? ORDER BY created_at')
   .all(action);
@@ -186,11 +203,16 @@ describe('zone lifecycle', () => {
     const zoneId = [...zones.values()].find((z) => z.name === 'beta.dev')!.id;
     expect((await owner.del(`/api/zones/${zoneId}`)).status).toBe(400);
     expect((await operator.del(`/api/zones/${zoneId}?confirm=beta.dev`)).status).toBe(403);
+    cacheDnsRecord(zoneId, 'www.beta.dev');
+    cacheDnsRecord('zone-1', 'www.alpha.com');
     const res = await owner.del(`/api/zones/${zoneId}?confirm=beta.dev`);
     expect(res.status).toBe(200);
     expect(zones.has(zoneId)).toBe(false);
     expect(cachedZoneNames()).not.toContain('beta.dev');
     expect(audit('zone.delete')).toHaveLength(1);
+    // The deleted zone leaves nothing to find; the other zone keeps its cache.
+    expect(cachedDnsZones()).toEqual(['zone-1']);
+    expect(searchRows()).toEqual(['account:Account A', 'dns:www.alpha.com', 'zone:alpha.com']);
   });
 });
 
@@ -215,5 +237,29 @@ describe('credential update', () => {
     expect(rotated.status).toBe(200);
     expect(rotated.body.credential.status).toBe('active');
     expect(audit('credential.update').map((row) => row.status)).toEqual(['ok', 'error', 'ok']);
+  });
+});
+
+describe('cached data of zones that are gone', () => {
+  test('a zone removed at Cloudflare loses its DNS cache and search rows on the next sync', async () => {
+    const created = await owner.post('/api/accounts/acc-A/zones', { name: 'gamma.dev', type: 'full' });
+    expect(created.status).toBe(201);
+    const zoneId = [...zones.values()].find((z) => z.name === 'gamma.dev')!.id;
+    cacheDnsRecord(zoneId, 'www.gamma.dev');
+    expect(cachedDnsZones()).toEqual(['zone-1', zoneId].sort());
+
+    zones.delete(zoneId);
+    const id = (await owner.get('/api/credentials')).body.credentials[0].id as string;
+    expect((await owner.post(`/api/credentials/${id}/sync`)).status).toBe(200);
+
+    expect(cachedDnsZones()).toEqual(['zone-1']);
+    expect(searchRows()).toEqual(['account:Account A', 'dns:www.alpha.com', 'zone:alpha.com']);
+  });
+
+  test('deleting a credential removes the DNS cache and search rows of its zones', async () => {
+    const id = (await owner.get('/api/credentials')).body.credentials[0].id as string;
+    expect((await owner.del(`/api/credentials/${id}`)).status).toBeLessThan(300);
+    expect(cachedDnsZones()).toEqual([]);
+    expect(searchRows()).toEqual([]);
   });
 });
