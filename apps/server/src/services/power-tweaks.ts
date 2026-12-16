@@ -92,7 +92,10 @@ export const POWER_TWEAKS: readonly TargetDef[] = [
     plans: { free: 'api_only', pro: 'api_only', business: 'api_only', enterprise: 'available' },
     purgeRecommended: true,
     read: (state) => (state && typeof state === 'object' ? ((state as { enable_js?: boolean }).enable_js ?? null) : null),
-    build: (value) => (value === false ? { fight_mode: false, enable_js: false } : { enable_js: true }),
+    // Only Bot Fight Mode zones have `fight_mode`; Super Bot Fight Mode and Bot Management zones reject it.
+    build: (value, current) => (value === false
+      ? { ...(current && typeof current === 'object' && 'fight_mode' in current ? { fight_mode: false } : {}), enable_js: false }
+      : { enable_js: true }),
   },
   settingTweak(
     'ech',
