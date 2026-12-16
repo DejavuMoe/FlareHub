@@ -10,81 +10,42 @@ import { usePrincipal } from '../pages/auth';
 import { EmptyState, PageHeader, SkeletonBlock } from './layout';
 import { useTranslation } from 'react-i18next';
 import { ApiError, accountsQuery, zonesQuery, type Account, type Zone } from '../lib/api';
-import { readUserItem, writeUserItem } from '../lib/user-storage';
+import { useAccountSelection } from '../lib/account-context';
 import { ErrorNotice, Select } from './ui';
 
-const ACCOUNT_KEY = 'account';
-
-const storedAccount = () => readUserItem(ACCOUNT_KEY) ?? undefined;
-
 /**
- * Resolves the account an account-level page works on: the `account` search param when it is visible to the
- * user, else the last account used on any account-level page, else the first account. No navigation happens
- * on mount, so the page renders once with a stable account.
+ * Page frame for account-level products (Workers, Pages, KV, D1, R2, Tunnels): the body rendered for the resolved
+ * account (re-mounted when it changes). The account is switched from the top bar (`AccountMenu`), which links
+ * between these pages keep. Permission checks inside (`useCan`) count only bindings that reach that account.
  */
-export function useAccountSelection(requested: string | undefined) {
-  const accounts = useQuery(accountsQuery);
-  const list: Account[] = accounts.data?.accounts ?? [];
-  const has = (id: string | undefined) => Boolean(id && list.some((account) => account.cfAccountId === id));
-  const remembered = storedAccount();
-  const accountId = has(requested) ? requested : has(remembered) ? remembered : list[0]?.cfAccountId;
-  return { accounts, list, accountId, account: list.find((item) => item.cfAccountId === accountId) };
-}
-
-/**
- * Account switcher for page headers. Default-size like the header buttons next to it, so the row has one
- * height. Remembers the choice across account-level pages.
- */
-export function AccountSwitcher({ value, onChange, list, disabled }: {
-  value: string | undefined;
-  onChange: (accountId: string) => void;
-  list: Account[];
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  return <Select aria-label={t('account')} className="w-56 max-w-full" value={value ?? ''} disabled={disabled || !list.length}
-    placeholder={t('chooseAccount')}
-    onChange={(next) => {
-      writeUserItem(ACCOUNT_KEY, next);
-      onChange(next);
-    }}
-    options={list.map((account) => ({ value: account.cfAccountId, label: account.name }))} />;
-}
-
-/**
- * Page frame for account-level products (Workers, Pages, KV, D1, R2, Tunnels): header with the account
- * switcher on the right and the body rendered for the resolved account (re-mounted when it changes).
- * Permission checks inside (`useCan`) count only bindings that reach that account.
- */
-export function AccountPage({ title, description, account, onAccount, needs, actions, children }: {
+export function AccountPage({ title, description, account, needs, actions, children }: {
   title: string;
   description?: ReactNode;
+  /** The `account` search param; the last account chosen, then the first, when it is missing or not visible. */
   account: string | undefined;
-  onAccount: (accountId: string) => void;
   /** Permissions the page changes things with; the header marks it read-only when the user lacks them here. */
   needs: readonly Capability[];
   /**
-   * The page's primary "Create …" button, right of the switcher; hidden while an empty state offers it.
+   * The page's primary "Create …" button; hidden while an empty state offers it.
    * `allowed`: the user holds every permission in `needs` on this account.
    */
   actions?: (accountId: string, allowed: boolean) => ReactNode;
   children: (accountId: string) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const { accounts, list, accountId } = useAccountSelection(account);
+  const { accounts, accountId } = useAccountSelection(account);
   const user = usePrincipal();
   // A role on some of the account's zones shows the account here but does not reach its own resources.
   const readable = !accountId || can(user, 'asset:read', { accountId });
   const allowed = readable && missing(user, needs, { accountId }).length === 0;
   return <PermissionScope accountId={accountId}>
     <PageHeader title={title} description={description} primaryAction={accountId && actions?.(accountId, allowed)}
-      meta={accountId && readable && <ReadOnlyHint needs={needs} />}
-      actions={<AccountSwitcher value={accountId} list={list} onChange={onAccount} />} />
+      meta={accountId && readable && <ReadOnlyHint needs={needs} />} />
     {accounts.isPending ? <SkeletonBlock className="h-64 rounded-xl" />
       : accounts.isError ? <ErrorNotice error={accounts.error} retry={() => void accounts.refetch()} />
         : !accountId ? <div className="panel"><EmptyState icon={BuildingsIcon} title={t('noAccounts')} description={t('noAccountsHint')} /></div>
           : !readable ? <NoAccess needs="asset:read" note={t('acc_accountScopeNote')} />
-            : <div key={accountId} className="grid min-w-0 gap-4">{children(accountId)}</div>}
+            : <div key={accountId} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children(accountId)}</div>}
   </PermissionScope>;
 }
 

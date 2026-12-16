@@ -38,7 +38,6 @@ export function TunnelsPage() {
   const close = () => setDialog(null);
 
   return <AccountPage title={t('nav_tunnels')} description={t('tunnelsPageDescription')} account={search.account} needs={['dns:write']}
-    onAccount={(account) => go({ account }, true)}
     actions={(_, canWrite) => canWrite && !search.item
       ? <Button variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'create' })}>{t('net_createTunnel')}</Button> : null}>
     {(accountId) => <>

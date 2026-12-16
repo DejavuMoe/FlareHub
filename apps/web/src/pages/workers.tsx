@@ -197,7 +197,6 @@ export function WorkersPage() {
   const view: WorkerView = VIEWS.includes(search.view as WorkerView) ? (search.view as WorkerView) : 'overview';
 
   return <AccountPage title={t('nav_workers')} description={t('workersPageDescription')} account={search.account} needs={['platform:write']}
-    onAccount={(account) => go({ account }, true)}
     actions={(_, canWrite) => canWrite && !search.item
       ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('cmp_createWorker')}</Button> : null}>
     {(accountId) => search.item

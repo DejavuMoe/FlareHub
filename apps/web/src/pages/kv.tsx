@@ -518,11 +518,9 @@ function KvConsole({ accountId, creating, onCreating }: { accountId: string; cre
 
 export function KvPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const search = route.useSearch();
   const [creating, setCreating] = useState(false);
   return <AccountPage title={t('nav_kv')} description={t('kvPageDescription')} account={search.account} needs={['platform:write']}
-    onAccount={(account) => void navigate({ to: '/kv', search: { account } })}
     actions={(_, canWrite) => canWrite && <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('sto_kvCreateNamespace')}</Button>}>
     {(accountId) => <KvConsole accountId={accountId} creating={creating} onCreating={setCreating} />}
   </AccountPage>;

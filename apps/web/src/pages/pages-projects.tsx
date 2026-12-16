@@ -160,7 +160,6 @@ export function PagesPage() {
     void navigate({ to: '/pages', search: next, replace });
   const view: PagesView = VIEWS.includes(search.view as PagesView) ? (search.view as PagesView) : 'deployments';
   return <AccountPage title={t('nav_pages')} description={t('pagesPageDescription')} account={search.account} needs={['platform:write']}
-    onAccount={(account) => go({ account }, true)}
     actions={(_, canWrite) => canWrite && !search.item
       ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('cmp_createProject')}</Button> : null}>
     {(accountId) => search.item
