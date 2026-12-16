@@ -26,6 +26,8 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
 
 升级时，将旧版 Compose 文件替换为 `compose.yml`，继续使用现有 `.env` 和 `./data`。把 `image:` 标签改为要升级到的版本，再运行 `docker compose pull && docker compose up -d`。
 
+数据库结构在启动时自动升级：每个版本只执行尚未应用的迁移，每步迁移在一个事务内完成，失败时数据库停留在上一个完整版本并拒绝启动。升级后的数据库不能再交给旧版本运行，旧版本会在启动时报错退出；需要回退时，恢复升级前的备份。因此升级前请先按 [SQLite WAL 备份和恢复](#sqlite-wal-备份和恢复) 做一次备份。
+
 ## 推荐：用 SSH `-L` 隧道临时接入本地 AI
 
 只在需要让本地 AI（Claude Code / Codex）查看或操作 Cloudflare 时才接入，不必把 FlareHub 暴露到公网。
