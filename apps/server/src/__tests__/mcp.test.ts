@@ -88,7 +88,11 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         : path.endsWith('/rulesets/phases/http_request_firewall_managed/entrypoint') ? { id: 'entrypoint', rules: [
             { id: 'skip-rule', action: 'skip', expression: '(ip.src eq 192.0.2.1)', description: 'Office', action_parameters: { ruleset: 'current' } },
             { id: 'execute-rule', action: 'execute', expression: 'true', action_parameters: { id: '77454fe2d30c4220b5701f6fdfb893ba' } }] }
+        : path.endsWith('/rulesets/phases/ddos_l7/entrypoint') ? { id: 'ddos-entrypoint', rules: [
+            { id: 'ddos-rule', action: 'execute', expression: 'true', description: 'Calmer', action_parameters: { id: '4d21379b4f9f4bb088e0729962c8b3cf',
+              overrides: { sensitivity_level: 'low', action: 'managed_challenge', rules: [{ id: 'fdfdac75430c4c47a959592f0aa5e68a', sensitivity_level: 'eoff' }] } } }] }
         : path.endsWith('/rulesets') ? [
+            { id: '4d21379b4f9f4bb088e0729962c8b3cf', name: 'DDoS L7 ruleset', kind: 'managed', phase: 'ddos_l7' },
             { id: '77454fe2d30c4220b5701f6fdfb893ba', name: 'Cloudflare Free Managed Ruleset', kind: 'managed', phase: 'http_request_firewall_managed' },
             { id: 'efb7b8c949ac4650a09736fc376e9aee', name: 'Cloudflare Managed Ruleset', kind: 'managed', phase: 'http_request_firewall_managed' },
             { id: 'entrypoint', name: 'default', kind: 'zone', phase: 'http_request_firewall_managed' }]
@@ -187,7 +191,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(19);
+      expect((await discovered.json() as any).result.tools).toHaveLength(20);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -245,6 +249,15 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       });
       expect(JSON.stringify(waf)).not.toContain('execute-rule');
       expect((await call(row.token, 'get_managed_waf', { zone_id: 'zone-b' })).isError).toBe(true);
+      const ddos = (await call(row.token, 'get_http_ddos', { zone_id: 'zone-a' })).structuredContent;
+      expect(ddos).toEqual({
+        zone: 'a.example.test', plan: 'free', ruleset: { id: '4d21379b4f9f4bb088e0729962c8b3cf', name: 'DDoS L7 ruleset' }, maxOverrides: 1, otherRules: 0,
+        overrides: [{
+          description: 'Calmer', expression: 'true', enabled: true, position: 1, ineffective: false,
+          overrides: { sensitivity_level: 'low', action: 'managed_challenge', categories: [], rules: [{ id: 'fdfdac75430c4c47a959592f0aa5e68a', sensitivity_level: 'eoff' }] },
+        }],
+      });
+      expect((await call(row.token, 'get_http_ddos', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'scoped-viewer')).status).toBe(204);
       expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);
