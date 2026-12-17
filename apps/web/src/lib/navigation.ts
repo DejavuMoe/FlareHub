@@ -1,8 +1,8 @@
 import {
   ArchiveIcon, ArrowsSplitIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
-  IdentificationCardIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
-  StackIcon, TerminalWindowIcon, TrayIcon, UserListIcon, UsersThreeIcon, type Icon,
+  IdentificationCardIcon, LightningIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
+  StackIcon, TerminalWindowIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
 import { formatSort, parseSort } from './table-sort';
@@ -43,6 +43,9 @@ export const NAV_ICONS = {
   d1: DatabaseIcon,
   r2: ArchiveIcon,
   queues: TrayIcon,
+  hyperdrive: LightningIcon,
+  vectorize: VectorThreeIcon,
+  secretsStore: VaultIcon,
   tunnels: PathIcon,
   emailRouting: EnvelopeSimpleIcon,
   lists: ListChecksIcon,
@@ -91,6 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'developer', label: 'navg_developer', items: [
       item('workers', '/workers'), item('pages', '/pages'), item('kv', '/kv'), item('d1', '/d1'), item('r2', '/r2'), item('queues', '/queues'),
+      item('hyperdrive', '/hyperdrive'), item('vectorize', '/vectorize'), item('secretsStore', '/secrets-store'),
     ],
   },
   { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },

@@ -121,3 +121,6 @@ export * from './members';
 export * from './api-tokens';
 export * from './queues';
 export * from './worker-versions';
+export * from './hyperdrive';
+export * from './vectorize';
+export * from './secrets-store';
