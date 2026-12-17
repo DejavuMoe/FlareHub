@@ -13,6 +13,7 @@ import { zhCNWebAnalytics } from './web-analytics';
 import { zhCNTurnstile } from './turnstile';
 import { zhCNWorkerVersions } from './worker-versions';
 import { zhCNTransfer } from './transfer';
+import { zhCNAiProducts } from './ai-products';
 import { zhCNRegistrar } from './registrar';
 import { zhCNAlerts } from './alerts';
 import { zhCNBilling } from './billing';
@@ -44,5 +45,5 @@ import { zhCNV4 } from './v4';
 
 export default {
   ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNApiTokens, ...zhCNMembers, ...zhCNBilling, ...zhCNTurnstile, ...zhCNWorkerVersions, ...zhCNEmailSending, ...zhCNQueues, ...zhCNCfAudit, ...zhCNRegistrar, ...zhCNAlerts, ...zhCNR2Ops, ...zhCNDevProducts, ...zhCNHttpBreakdown, ...zhCNJobs, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNTransfer, ...zhCNUx,
+  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNApiTokens, ...zhCNMembers, ...zhCNBilling, ...zhCNTurnstile, ...zhCNAiProducts, ...zhCNWorkerVersions, ...zhCNEmailSending, ...zhCNQueues, ...zhCNCfAudit, ...zhCNRegistrar, ...zhCNAlerts, ...zhCNR2Ops, ...zhCNDevProducts, ...zhCNHttpBreakdown, ...zhCNJobs, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNTransfer, ...zhCNUx,
 };

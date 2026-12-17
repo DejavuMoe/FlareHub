@@ -33,6 +33,7 @@ import { accountWafRoutes } from './routes/account-waf';
 import { webAnalyticsRoutes } from './routes/web-analytics';
 import { turnstileRoutes } from './routes/turnstile';
 import { workerVersionRoutes } from './routes/worker-versions';
+import { aiProductRoutes } from './routes/ai-products';
 import { registrarRoutes } from './routes/registrar';
 import { alertRoutes } from './routes/alerts';
 import { billingRoutes, zonePlanRoutes } from './routes/billing';
@@ -249,6 +250,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/vectorize', vectorizeRoutes)
     .route('/api/accounts/:accountId/secrets-store', secretsStoreRoutes)
     .route('/api/accounts/:accountId/r2-ops', r2OpsRoutes)
+    .route('/api/accounts/:accountId', aiProductRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)

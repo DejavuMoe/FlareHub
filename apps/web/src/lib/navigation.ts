@@ -1,5 +1,5 @@
 import {
-  ArchiveIcon, ArrowsSplitIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
+  ArchiveIcon, ArrowsSplitIcon, BrainIcon, FlowArrowIcon, RobotIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
   IdentificationCardIcon, LightningIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
@@ -46,6 +46,7 @@ export const NAV_ICONS = {
   hyperdrive: LightningIcon,
   vectorize: VectorThreeIcon,
   secretsStore: VaultIcon,
+  workflows: FlowArrowIcon, aiModels: BrainIcon, aiGateway: RobotIcon,
   tunnels: PathIcon,
   emailRouting: EnvelopeSimpleIcon,
   lists: ListChecksIcon,
@@ -95,6 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'developer', label: 'navg_developer', items: [
       item('workers', '/workers'), item('pages', '/pages'), item('kv', '/kv'), item('d1', '/d1'), item('r2', '/r2'), item('queues', '/queues'),
       item('hyperdrive', '/hyperdrive'), item('vectorize', '/vectorize'), item('secretsStore', '/secrets-store'),
+      item('workflows', '/workflows'), item('aiModels', '/ai-models'), item('aiGateway', '/ai-gateway'),
     ],
   },
   { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },

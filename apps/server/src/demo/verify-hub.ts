@@ -1,6 +1,7 @@
 import { EGRESS_IP, OWNER, SHARED_IPS } from './data';
 import { createVerifyContext, type VerifyContext } from './verify-lib';
 import { verifyDevProducts } from './verify-dev-products';
+import { verifyAiProducts } from './verify-ai-products';
 
 /** One JSON-RPC call against the MCP endpoint, like an external agent would make it. */
 async function mcp(ctx: VerifyContext, token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: any }> {
@@ -608,4 +609,5 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
   }
   const synced = await ctx.send('POST', '/api/openapi/sync');
   ctx.check((synced?.operationCount ?? 0) > 50, 'schema sync works offline', JSON.stringify(synced).slice(0, 160));
+  await verifyAiProducts(ctx);
 }
