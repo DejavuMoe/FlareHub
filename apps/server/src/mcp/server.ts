@@ -32,7 +32,7 @@ import {
   CLIENT_LIST_PLANS, PAGE_SHIELD_PATH, notEntitled, serializeConnection, serializeCookie, serializePolicy, serializeScript,
 } from '../services/client-security';
 import { API_SHIELD_LIMITS, serializeDiscovered, serializeOperation, serializeSchema } from '../services/api-shield';
-import { pageShieldState } from '../services/zone-resources';
+import { pageShieldState, variantsState } from '../services/zone-resources';
 import { findDnsRecords, guardOperation, guardRead, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -558,6 +558,49 @@ export function createMcpServer(identity: McpIdentity) {
       }),
     ]);
     return { zone: zone.name, plan, limits: API_SHIELD_LIMITS[plan], operations, discovery, schemas, validation, sessionIdentifiers };
+  }));
+  server.registerTool('get_cache_performance', {
+    description: 'Read the zone\'s cache add-ons: Cache Reserve (on or off, and the latest clear of everything it holds), Regional Tiered Cache (Enterprise), Argo Smart Routing (a paid add-on; editable false means the zone does not have it) and cache variants (Enterprise: for each file extension, the image types Cloudflare may serve instead). A feature the zone does not have is available false, with reason plan (and the plan it needs) or not_entitled.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const plan = normalizePlan(zone.planId);
+    const tool = 'get_cache_performance';
+    const read = async (path: string) => {
+      try {
+        const { result } = await guardOperation(identity, operationForZone(zone, { kind: 'zone_read', tool, method: 'GET', path: `/zones/${zone_id}${path}` }));
+        return { ok: true as const, result: (result ?? {}) as { value?: unknown; editable?: boolean; state?: string; start_ts?: string; end_ts?: string } };
+      } catch (err) {
+        if (notEntitled(err)) return { ok: false as const };
+        throw err;
+      }
+    };
+    const unavailable = { available: false as const, reason: 'not_entitled' as const };
+    const enterpriseOnly = { available: false as const, reason: 'plan' as const, minPlan: 'enterprise' as const };
+    const onOff = async (path: string) => {
+      const res = await read(path);
+      return res.ok ? { available: true as const, value: String(res.result.value ?? 'off'), editable: res.result.editable !== false } : unavailable;
+    };
+    const [reserve, clear, regionalTieredCache, argoSmartRouting, variants] = await Promise.all([
+      onOff('/cache/cache_reserve'),
+      read('/cache/cache_reserve_clear'),
+      plan === 'enterprise' ? onOff('/cache/regional_tiered_cache') : enterpriseOnly,
+      onOff('/argo/smart_routing'),
+      plan === 'enterprise'
+        ? read('/cache/variants').then((res) => ({ available: true as const, value: res.ok ? variantsState(res.result.value) : null }))
+        : enterpriseOnly,
+    ]);
+    const lastClear = clear.ok && clear.result.state
+      ? { state: clear.result.state, startedAt: clear.result.start_ts ?? null, endedAt: clear.result.end_ts ?? null }
+      : null;
+    return {
+      zone: zone.name,
+      plan,
+      cacheReserve: reserve.available ? { ...reserve, lastClear } : reserve,
+      regionalTieredCache,
+      argoSmartRouting,
+      variants,
+    };
   }));
   server.registerTool('upsert_dns_record', { description: 'Create or update a single scoped DNS record',
     inputSchema: { ...zoneId, record_id: resourceId.optional(), record: dnsRecord, reason } },

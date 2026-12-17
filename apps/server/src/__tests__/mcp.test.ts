@@ -70,11 +70,12 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       }
       if (path.endsWith('/secondary_dns/incoming')) return Response.json({ success: false, errors: [{ code: 1003, message: 'Not a secondary zone' }] }, { status: 404 });
       if (path.endsWith('/failure')) return Response.json({ success: false, errors: [{ code: 1000, message: 'Rejected' }] }, { status: 400 });
-      if (path.endsWith('/page_shield/policies') || path.endsWith('/api_gateway/discovery/operations')) {
+      if (path.endsWith('/page_shield/policies') || path.endsWith('/api_gateway/discovery/operations') || path.includes('/cache/cache_reserve')) {
         return Response.json({ success: false, errors: [{ code: 1403, message: 'Not entitled' }] }, { status: 403 });
       }
       const result = path.endsWith('/dns_records') && method === 'GET' ? []
         : path.endsWith('/settings/http3') ? { id: 'http3', value: 'off', editable: true }
+        : path.endsWith('/argo/smart_routing') ? { id: 'smart_routing', value: 'off', editable: false }
         : path.endsWith('/client_certificates') ? [{ id: 'mtls-1', common_name: 'device-1', status: 'active', certificate: 'CLIENT-PEM', expires_on: '2027-02-01T00:00:00Z' }]
         : path.endsWith('/certificate_authorities/hostname_associations') ? { hostnames: ['api.a.example.test'] }
         : path.endsWith('/secondary_dns/outgoing/status') ? 'Enabled'
@@ -225,7 +226,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(30);
+      expect((await discovered.json() as any).result.tools).toHaveLength(31);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -381,6 +382,19 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       // Schema sources are not fetched: they can run to megabytes.
       expect(cfCalls.find((call) => call.path.endsWith('/schema_validation/schemas'))).toBeDefined();
       expect(JSON.stringify(apiShield)).not.toContain('openapi: 3.0.3');
+      const cacheMark = cfCalls.length;
+      expect((await call(row.token, 'get_cache_performance', { zone_id: 'zone-a' })).structuredContent).toEqual({
+        zone: 'a.example.test', plan: 'free',
+        cacheReserve: { available: false, reason: 'not_entitled' },
+        regionalTieredCache: { available: false, reason: 'plan', minPlan: 'enterprise' },
+        argoSmartRouting: { available: true, value: 'off', editable: false },
+        variants: { available: false, reason: 'plan', minPlan: 'enterprise' },
+      });
+      // Enterprise-only features are not asked for below Enterprise.
+      expect(cfCalls.slice(cacheMark).map((call) => call.path).sort()).toEqual([
+        '/zones/zone-a/argo/smart_routing', '/zones/zone-a/cache/cache_reserve', '/zones/zone-a/cache/cache_reserve_clear',
+      ]);
+      expect((await call(row.token, 'get_cache_performance', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await call(row.token, 'get_client_side_security', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await call(row.token, 'get_api_shield', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);

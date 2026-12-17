@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { Confirm, ErrorNotice, Loading, Select } from '../../components/ui';
 import { Panel, Segmented, SettingRow, SuccessNote, ttlLabel } from '../../components/workbench-ui';
 import { ApiError, cacheApi, queryClient, sslApi, type CacheSettingsPatch, type CertificateAuthority, type FieldResult, type Hsts, type OnOff, type PurgeInput, type SslMode, type SslPatch, type TlsVersion } from '../../lib/api';
+import { CachePerformancePanel, CacheVariantsPanel } from './cache-performance-panel';
 import { CertificatesPanel } from './certificates-panel';
 import { CLIENT_CERTIFICATE_ITEMS, ClientCertificatesPanel } from './client-certificates-panel';
 import { CustomCertificatesPanel } from './custom-certificates-panel';
@@ -264,18 +265,20 @@ function CachePanel({ zoneId }: { zoneId: string }) {
   </Panel>;
 }
 
-const SSL_VIEWS = ['settings', 'edge', 'origin', 'client'] as const;
+const SSL_VIEWS = ['settings', 'cache', 'edge', 'origin', 'client'] as const;
 type SslView = (typeof SSL_VIEWS)[number];
 
 /** The section a link points at: its `view`, or, for links that name only a dialog (`item`), the section that dialog lives in. */
 function sslViewOf(view: string | undefined, item: string | undefined): SslView {
   if (SSL_VIEWS.includes(view as SslView)) return view as SslView;
+  // Older links (and the palette's "purge") named the purge form, which lives with the other cache settings.
+  if (view === 'purge') return 'cache';
   if (item === 'origin-new' || ORIGIN_PULL_ITEMS.includes(item ?? '')) return 'origin';
   if (CLIENT_CERTIFICATE_ITEMS.includes(item ?? '')) return 'client';
   return item ? 'edge' : 'settings';
 }
 
-/** `view` = section (settings, edge certificates, origin, client certificates), `item` = the dialog open within it. */
+/** `view` = section (settings, cache, edge certificates, origin, client certificates), `item` = the dialog open within it. */
 export function SslCacheTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const search = route.useSearch();
@@ -296,14 +299,18 @@ export function SslCacheTab({ zoneId }: { zoneId: string }) {
   return <div className="grid gap-4">
     <Segmented label={t('ssl_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
       options={SSL_VIEWS.map((value) => ({ value, label: t('ssl_view_' + value) }))} />
-    {view === 'settings' && <div className="grid items-start gap-4 xl:grid-cols-2">
-      <div className="grid gap-4">
-        <SslPanel zoneId={zoneId} />
-        <p className="m-0 px-1 text-xs text-kumo-subtle">
-          <Link to="/zones/$zoneId" params={{ zoneId }} search={{ tab: 'dns', view: 'settings' }} className="text-kumo-link underline">{t('dnssec_movedHint')}</Link>
-        </p>
-      </div>
+    {view === 'settings' && <div className="grid max-w-4xl gap-4">
+      <SslPanel zoneId={zoneId} />
+      <p className="m-0 px-1 text-xs text-kumo-subtle">
+        <Link to="/zones/$zoneId" params={{ zoneId }} search={{ tab: 'dns', view: 'settings' }} className="text-kumo-link underline">{t('dnssec_movedHint')}</Link>
+      </p>
+    </div>}
+    {view === 'cache' && <div className="grid items-start gap-4 xl:grid-cols-2">
       <CachePanel zoneId={zoneId} />
+      <div className="grid gap-4">
+        <CachePerformancePanel zoneId={zoneId} />
+        <CacheVariantsPanel zoneId={zoneId} />
+      </div>
     </div>}
     {view === 'edge' && <>
       <CertificatesPanel zoneId={zoneId} />

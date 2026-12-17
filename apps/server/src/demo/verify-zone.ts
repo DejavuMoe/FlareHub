@@ -55,6 +55,11 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(Array.isArray(origin?.certificates), `${zone.name}: origin certificates`, JSON.stringify(origin).slice(0, 160));
     ctx.check(Array.isArray(certificates?.packs), `${zone.name}: edge certificates`, JSON.stringify(certificates).slice(0, 160));
     await read('cache/settings');
+    const performance = await read('cache/performance');
+    const features = ['cacheReserve', 'regionalTieredCache', 'argoSmartRouting', 'variants'];
+    ctx.check(features.every((key) => typeof performance?.[key]?.available === 'boolean')
+      && performance.regionalTieredCache.available === (performance.zone?.plan === 'enterprise'),
+      `${zone.name}: cache performance`, JSON.stringify(performance).slice(0, 200));
     await read('dnssec');
     const scan = await read('dns/scan');
     ctx.check(Array.isArray(scan?.records), `${zone.name}: scanned DNS records`, JSON.stringify(scan).slice(0, 160));
@@ -153,6 +158,28 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   const empty = (await ctx.get(`/api/zones/${ctx.zone('kite-sandbox.example').cfZoneId}/dns`))?.records ?? [];
   ctx.check(empty.length === 0, 'kite-sandbox.example has no DNS records (empty state)', `got ${empty.length}`);
   await ctx.send('PUT', `/api/zones/${pending[0]?.cfZoneId}/activation-check`);
+
+  // ---- Cache performance: Argo, variants and a Cache Reserve clear on the Enterprise apex, all restored ----------
+  await ctx.section('zone:cache-performance', async () => {
+    const apex = ctx.zone('northwind.example');
+    const base = `/api/zones/${apex.cfZoneId}/cache`;
+    const before = await ctx.get(`${base}/performance`);
+    ctx.check(before?.variants?.available && before.regionalTieredCache?.available, 'the Enterprise apex has variants and Regional Tiered Cache', JSON.stringify(before).slice(0, 200));
+    const argo = before?.argoSmartRouting?.value === 'on' ? 'off' : 'on';
+    const flipped = await ctx.send('PATCH', `${base}/performance`, { argoSmartRouting: argo, regionalTieredCache: before?.regionalTieredCache?.value === 'on' ? 'off' : 'on' });
+    ctx.check(flipped?.results?.length === 2 && flipped.results.every((r: any) => r.ok && r.snapshotId), 'Argo and Regional Tiered Cache change with snapshots', JSON.stringify(flipped).slice(0, 200));
+    await ctx.send('PATCH', `${base}/performance`, { argoSmartRouting: before?.argoSmartRouting?.value, regionalTieredCache: before?.regionalTieredCache?.value });
+
+    await ctx.send('PUT', `${base}/variants`, { value: { webp: ['image/avif'] } });
+    const variants = await ctx.get(`${base}/performance`);
+    ctx.check(JSON.stringify(variants?.variants?.value) === '{"webp":["image/avif"]}', 'cache variants are replaced', JSON.stringify(variants?.variants));
+    await ctx.send('PUT', `${base}/variants`, { value: before?.variants?.value ?? null });
+
+    await ctx.send('POST', `${base}/reserve/clear`, undefined, { expect: 409 });
+    const free = ctx.zone('northwind-labs.example');
+    await ctx.send('PATCH', `/api/zones/${free.cfZoneId}/cache/performance`, { regionalTieredCache: 'on' }, { expect: 403 });
+    await ctx.send('PUT', `/api/zones/${free.cfZoneId}/cache/variants`, { value: null }, { expect: 403 });
+  });
 
   // ---- Edge certificates: order, validate, delete -------------------------------------------------------------
   await ctx.section('zone:certificates', async () => {
