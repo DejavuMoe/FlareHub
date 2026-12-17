@@ -22,10 +22,11 @@ import {
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
 import { WorkerSettingsTab } from './worker-settings';
+import { WorkerLogs } from './worker-logs';
 import { WorkerTriggersTab } from './worker-triggers';
 import { DataTable } from '../../components/data-table';
 
-export type WorkerView = 'overview' | 'settings' | 'triggers' | 'code';
+export type WorkerView = 'overview' | 'settings' | 'triggers' | 'code' | 'logs';
 
 const shortId = (id: string) => id.slice(0, 8);
 
@@ -357,6 +358,7 @@ export function WorkerDetail({ accountId, name, view, onView, onDeleted }: {
       { value: 'settings', label: t('cmp_tabSettings') },
       { value: 'triggers', label: t('cmp_tabTriggers') },
       { value: 'code', label: t('cmp_tabCode') },
+      { value: 'logs', label: t('cmp_tabLogs') },
     ]} />
     {workers.isError && <ErrorNotice error={workers.error} retry={() => void workers.refetch()} />}
     {view === 'overview' && <WorkerOverview accountId={accountId} name={name} script={script} />}
@@ -364,6 +366,7 @@ export function WorkerDetail({ accountId, name, view, onView, onDeleted }: {
     {view === 'triggers' && <WorkerTriggersTab accountId={accountId} name={name} script={script} workers={workers.data?.scripts ?? []}
       accountSubdomain={accountSubdomain.data?.subdomain ?? null} />}
     {view === 'code' && <WorkerCode accountId={accountId} name={name} />}
+    {view === 'logs' && <WorkerLogs accountId={accountId} name={name} url={url} />}
     {deleting && <DeleteWorkerDialog accountId={accountId} name={name} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
   </div>;
 }

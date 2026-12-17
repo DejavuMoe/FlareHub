@@ -10,9 +10,9 @@
 
 | 阶段 | 目标 | 状态 | 尚未兑现的条目 |
 | :--- | :--- | :--- | :--- |
-| Phase 0（M0） | 工程底座、认证、凭证保险库、CF 客户端 | 已交付 | 版本化数据库迁移机制（现为启动时 `CREATE TABLE IF NOT EXISTS`）；Token 到期提醒 |
+| Phase 0（M0） | 工程底座、认证、凭证保险库、CF 客户端 | 已交付 | 已补齐：版本化数据库迁移（4A）、Token 到期提醒（4A） |
 | Phase 1（V1） | 站点核心工作台、隐藏开关、OpenAPI 引擎、MCP、审批与通知 | 已交付 | 已补齐：通知实时推送（SSE）、内置完整 OpenAPI 离线索引 |
-| Phase 2（V2） | 开发者平台与网络专用 UI、漂移检测、Terraform 导出 | 已交付 | Workers 实时日志尾随 |
+| Phase 2（V2） | 开发者平台与网络专用 UI、漂移检测、Terraform 导出 | 已交付 | 已补齐：Workers 实时日志尾随（Phase 7） |
 | Phase 3（V3） | 生态扩展 | 未开始 | 社区 Power Tweaks 规则包、成本与配额大盘、OIDC / Access JWT 单点登录、`flarehub-cli` |
 
 上表"尚未兑现"的条目已并入第二部分对应阶段，Phase 3 的四项并入 Phase 9。
@@ -208,7 +208,7 @@
 **目标**：已有的五个产品补到完整，并覆盖其余常用的开发者产品。
 
 - **Workers**：
-  - 实时日志尾随（Phase 2 遗留）。
+  - ✅ 实时日志尾随（Phase 2 遗留）：Worker 详情新增“实时日志”标签页。服务端代为打开 Cloudflare 的 tail WebSocket，以 SSE 推给浏览器：每次调用显示时间、方法与状态码（定时、队列、邮件等非 HTTP 调用显示触发来源）、数据中心、console 输出与异常，请求头一律不转发。支持只看问题、按 URL 或日志内容搜索、暂停（缓冲新日志）、清空，保留最近 500 条。需要 Workers 编辑权限，每次开启记入审计；每人最多同时 3 个、实例最多 20 个，单次 30 分钟自动停止，每秒超过 50 次调用时跳过并提示数量；离开页面即删除 Cloudflare 上的 tail。
   - 版本详情与灰度发布（按百分比分流）。
   - 全类型绑定编辑器（KV、D1、R2、Queue、Durable Object、Service、Hyperdrive、Vectorize、AI 等）。
   - 请求数、错误率、CPU 时间的分析。

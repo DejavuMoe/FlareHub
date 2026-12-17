@@ -18,6 +18,30 @@ export async function verifyCompute(ctx: VerifyContext): Promise<void> {
   const expectedProjects: Record<string, number> = { 'Northwind Trading': 3, 'Kite Labs': 0 };
   const deploymentStatuses = new Set<string>();
 
+  // ---- Live logs: a Northwind Worker's tail opens and streams an invocation ------------------------
+  const tailAccount = ctx.accounts.find((account) => account.name === 'Northwind Trading');
+  if (tailAccount) {
+    const hangUp = new AbortController();
+    const timer = setTimeout(() => hangUp.abort(), 8_000);
+    let seen = '';
+    try {
+      const res = await fetch(`${ctx.baseUrl}/api/accounts/${tailAccount.cfAccountId}/workers/storefront-api/tail`, { headers: { Cookie: ctx.cookie() }, signal: hangUp.signal });
+      const reader = res.body!.getReader();
+      while (!seen.includes('event: log')) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        seen += new TextDecoder().decode(value);
+      }
+      await reader.cancel();
+    } catch (err) {
+      seen += String(err);
+    } finally {
+      clearTimeout(timer);
+      hangUp.abort();
+    }
+    ctx.check(seen.includes('event: ready') && seen.includes('event: log'), 'Worker live logs stream an invocation', seen.slice(0, 160));
+  }
+
   // ---- Reads: every account, every script and project -------------------------------------------
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}`;
