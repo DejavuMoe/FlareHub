@@ -1,10 +1,11 @@
+import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
-import { FingerprintIcon } from '@phosphor-icons/react';
+import { FingerprintIcon, SignInIcon } from '@phosphor-icons/react';
 import {
   browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
-import { BootstrapRequestSchema, LoginSchema } from '@flarehub/shared';
+import { BootstrapRequestSchema, LoginSchema, type SsoErrorCode } from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Navigate, useRouter, useSearch } from '@tanstack/react-router';
 import { safeReturnPath } from '../lib/user-storage';
@@ -45,7 +46,7 @@ function ReturnTo({ href }: { href: string }) {
 export function AuthPage({ setup = false }: { setup?: boolean }) {
   const { t } = useTranslation();
   const status = useAuth();
-  const { next } = useSearch({ strict: false }) as { next?: string };
+  const { next, ssoError: redirectedSsoError } = useSearch({ strict: false }) as { next?: string; ssoError?: SsoErrorCode };
   const refreshStatus = () => queryClient.invalidateQueries({ queryKey: authQuery.queryKey });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -77,6 +78,25 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
     onSuccess: refreshStatus,
   });
 
+  // Single sign-on: the provider's page replaces this one, so the button stays busy until the browser leaves.
+  const sso = setup ? undefined : status.data?.sso;
+  const ssoError = setup ? undefined : redirectedSsoError ?? status.data?.ssoError;
+  const [redirecting, setRedirecting] = useState(false);
+  const [ownerSignIn, setOwnerSignIn] = useState(false);
+  useEffect(() => {
+    // Coming back with the browser's Back button restores this page as it was left.
+    const reset = (event: PageTransitionEvent) => { if (event.persisted) setRedirecting(false); };
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
+  function startSso() {
+    setRedirecting(true);
+    passwordLogin.reset();
+    passkeyLogin.reset();
+    const back = safeReturnPath(next);
+    window.location.assign(`/api/auth/oidc/start${back ? `?next=${encodeURIComponent(back)}` : ''}`);
+  }
+
   if (status.data?.needsBootstrap && !setup) return <Navigate to="/setup" replace />;
   if (status.data?.authenticated) {
     const back = safeReturnPath(next);
@@ -89,7 +109,9 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
     passwordLogin.mutate(body);
   });
 
-  const busy = passwordLogin.isPending || passkeyLogin.isPending;
+  const busy = passwordLogin.isPending || passkeyLogin.isPending || redirecting;
+  // With SSO-only the password form is the Owner's way back in: shown on request.
+  const localSignIn = setup || !sso?.ssoOnly || ownerSignIn;
   const supportsPasskeys = browserSupportsWebAuthn();
   return (
     <main className="relative grid min-h-dvh place-items-center bg-kumo-elevated px-5 py-20">
@@ -100,48 +122,61 @@ export function AuthPage({ setup = false }: { setup?: boolean }) {
         <p className="mt-2 mb-6 text-sm text-kumo-subtle">{t(setup ? 'setupDescription' : 'loginDescription')}</p>
         {status.isPending ? <Loading /> : status.isError ? (
           <ErrorNotice error={status.error} retry={() => void status.refetch()} />
-        ) : <form className="grid gap-4" noValidate onSubmit={submit}>
-          <Input label={t('email')} name="email" type="email" autoComplete="username" required value={email}
-            onChange={(event) => setEmail(event.target.value)} {...check.field('email')} />
-          {setup && <Input label={t('optionalDisplayName')} name="displayName" maxLength={80} autoComplete="name" value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)} {...check.field('displayName')} />}
-          {tokenRequired && <Input
-            label={t('setupToken')} name="setupToken" type="password" autoComplete="off" maxLength={512}
-            description={t('setupTokenHint')} required value={setupToken}
-            onChange={(event) => setSetupToken(event.target.value)} {...check.field('setupToken')}
-          />}
-          <Input
-            label={t('password')}
-            name="password"
-            type="password"
-            autoComplete={setup ? 'new-password' : 'current-password'}
-            description={setup ? t('passwordHint') : undefined}
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            {...check.field('password')}
-          />
-          {!setup && <TotpInput value={code} onChange={(event) => setCode(event.target.value)} {...check.field('totpCode')} />}
-          <ErrorNotice error={passwordLogin.error ?? passkeyLogin.error} fields={check.shownAt} />
-          <Button type="submit" variant="primary" className="justify-center" loading={passwordLogin.isPending} disabled={passkeyLogin.isPending}>
-            {t(setup ? 'createOwner' : 'signIn')}
-          </Button>
-          {!setup && <>
-            <div className="flex items-center gap-3 text-xs text-kumo-subtle before:flex-1 before:border-t before:border-kumo-line after:flex-1 after:border-t after:border-kumo-line">{t('or')}</div>
-            <Button
-              type="button"
-              className="justify-center"
-              icon={FingerprintIcon}
-              loading={passkeyLogin.isPending}
-              disabled={!supportsPasskeys || busy}
-              title={!supportsPasskeys ? t('passkeyUnsupported') : undefined}
-              onClick={() => {
-                passwordLogin.reset();
-                passkeyLogin.mutate(email.trim());
-              }}
-            >{t('usePasskey')}</Button>
-          </>}
-        </form>}
+        ) : <div className="grid gap-4">
+          {ssoError && <Banner role="alert" variant="error" size="sm" description={t(`sso_error_${ssoError}`)} />}
+          {sso?.oidc && <Button
+            type="button" variant={sso.ssoOnly ? 'primary' : undefined} className="justify-center" icon={SignInIcon}
+            loading={redirecting} disabled={busy && !redirecting} onClick={startSso}
+          >{t(redirecting ? 'sso_redirecting' : 'sso_signInWith', { name: sso.oidc.name })}</Button>}
+          {sso?.access && <p className="text-xs text-kumo-subtle">{t('sso_accessHint')}</p>}
+          {sso?.oidc && localSignIn && <div className="flex items-center gap-3 text-xs text-kumo-subtle before:flex-1 before:border-t before:border-kumo-line after:flex-1 after:border-t after:border-kumo-line">{t('or')}</div>}
+          {!localSignIn && <Button type="button" variant="ghost" className="justify-center" aria-expanded={false} onClick={() => setOwnerSignIn(true)}>
+            {t('sso_ownerRecovery')}
+          </Button>}
+          {sso?.ssoOnly && localSignIn && <p className="text-xs text-kumo-subtle">{t('sso_ownerRecoveryHint')}</p>}
+          {localSignIn && <form className="grid gap-4" noValidate onSubmit={submit}>
+            <Input label={t('email')} name="email" type="email" autoComplete="username" required value={email}
+              onChange={(event) => setEmail(event.target.value)} {...check.field('email')} />
+            {setup && <Input label={t('optionalDisplayName')} name="displayName" maxLength={80} autoComplete="name" value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)} {...check.field('displayName')} />}
+            {tokenRequired && <Input
+              label={t('setupToken')} name="setupToken" type="password" autoComplete="off" maxLength={512}
+              description={t('setupTokenHint')} required value={setupToken}
+              onChange={(event) => setSetupToken(event.target.value)} {...check.field('setupToken')}
+            />}
+            <Input
+              label={t('password')}
+              name="password"
+              type="password"
+              autoComplete={setup ? 'new-password' : 'current-password'}
+              description={setup ? t('passwordHint') : undefined}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              {...check.field('password')}
+            />
+            {!setup && <TotpInput value={code} onChange={(event) => setCode(event.target.value)} {...check.field('totpCode')} />}
+            <ErrorNotice error={passwordLogin.error ?? passkeyLogin.error} fields={check.shownAt} />
+            <Button type="submit" variant="primary" className="justify-center" loading={passwordLogin.isPending} disabled={passkeyLogin.isPending}>
+              {t(setup ? 'createOwner' : 'signIn')}
+            </Button>
+            {!setup && <>
+              <div className="flex items-center gap-3 text-xs text-kumo-subtle before:flex-1 before:border-t before:border-kumo-line after:flex-1 after:border-t after:border-kumo-line">{t('or')}</div>
+              <Button
+                type="button"
+                className="justify-center"
+                icon={FingerprintIcon}
+                loading={passkeyLogin.isPending}
+                disabled={!supportsPasskeys || busy}
+                title={!supportsPasskeys ? t('passkeyUnsupported') : undefined}
+                onClick={() => {
+                  passwordLogin.reset();
+                  passkeyLogin.mutate(email.trim());
+                }}
+              >{t('usePasskey')}</Button>
+            </>}
+          </form>}
+        </div>}
       </div>
       <PoweredByFooter className="absolute inset-x-0 bottom-0" />
     </main>

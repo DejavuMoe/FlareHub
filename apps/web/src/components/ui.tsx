@@ -56,6 +56,7 @@ export function ErrorNotice({ error, retry, fields }: { error: unknown; retry?: 
     if (error.code === 'setup_token_required') message = 'setupTokenInvalid';
     if (error.code === 'too_many_attempts') message = 'tooManyAttempts';
     if (error.code === 'cross_origin') message = 'crossOrigin';
+    if (error.code === 'sso_only') message = 'sso_onlyRefused';
   } else if (error instanceof Error && error.message === 'passkeyFailed') {
     message = 'passkeyFailed';
   }

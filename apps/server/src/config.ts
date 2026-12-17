@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { loadSsoConfig, type SsoConfig } from './auth/sso-config';
 
 /** Days each kind of history is kept; 0 keeps it forever. */
 export interface RetentionPolicy {
@@ -38,6 +39,8 @@ export interface AppConfig {
   logFormat: 'text' | 'json';
   /** Write one line per API and MCP request. */
   logRequests: boolean;
+  /** Optional single sign-on: OpenID Connect and Cloudflare Access (see auth/sso-config.ts). */
+  sso: SsoConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -110,6 +113,7 @@ export function loadConfig(env: Env, cwd = process.cwd()): AppConfig {
   } catch {
     problems.push(`FLAREHUB_ORIGIN: must be an http(s) origin such as https://flarehub.example.com (got "${origin}")`);
   }
+  const sso = loadSsoConfig(env, problems);
   if (problems.length) throw new ConfigError(problems);
 
   const dataDir = resolve(blank(env.FLAREHUB_DATA_DIR) ?? resolve(cwd, '../../data'));
@@ -130,6 +134,7 @@ export function loadConfig(env: Env, cwd = process.cwd()): AppConfig {
     webhookAllowPrivate: values.FLAREHUB_WEBHOOK_ALLOW_PRIVATE,
     logFormat: values.FLAREHUB_LOG_FORMAT,
     logRequests: values.FLAREHUB_LOG_REQUESTS,
+    sso,
     retention: {
       auditDays: values.FLAREHUB_RETENTION_AUDIT_DAYS,
       snapshotDays: values.FLAREHUB_RETENTION_SNAPSHOT_DAYS,
@@ -153,6 +158,11 @@ export function configWarnings(current: AppConfig): string[] {
     warnings.push(
       `FLAREHUB_ORIGIN is ${current.origin}: sessions and Cloudflare credentials travel unencrypted, and browsers refuse passkeys over plain HTTP. Put HTTPS in front (see docs/DEPLOYMENT.md).`
     );
+  }
+  for (const [name, settings] of [['OIDC', current.sso.oidc], ['ACCESS', current.sso.access]] as const) {
+    if (settings?.autoProvision && !settings.allowedDomains.length) {
+      warnings.push(`FLAREHUB_${name}_AUTO_PROVISION is on without FLAREHUB_${name}_ALLOWED_DOMAINS: anyone the provider signs in gets a FlareHub account.`);
+    }
   }
   return warnings;
 }

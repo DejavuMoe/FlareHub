@@ -252,9 +252,13 @@ export function Shell({ user }: { user: Principal }) {
     // Deletes still inside their undo window are sent first: the session they need is about to end.
     mutationFn: async () => {
       await flushPendingUndo();
-      return api('/auth/logout', { method: 'POST' });
+      return api<{ ok: true; accessLogout?: string }>('/auth/logout', { method: 'POST' });
     },
-    onSuccess: () => clearSession(true),
+    onSuccess: (result) => {
+      clearSession(true);
+      // Behind Cloudflare Access the Access session ends too; otherwise the next page load signs straight back in.
+      if (result.accessLogout?.startsWith('/')) window.location.assign(result.accessLogout);
+    },
   });
   const openPalette = useCallback(() => { setHelpOpen(false); setSearchOpen(true); }, []);
   const openHelp = useCallback(() => { setSearchOpen(false); setHelpOpen(true); }, []);
