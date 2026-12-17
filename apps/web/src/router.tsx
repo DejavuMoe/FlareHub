@@ -251,6 +251,7 @@ const turnstile = createRoute({
 });
 const devices = createRoute({ getParentRoute: () => authLayout, path: '/devices', validateSearch: resourceSearch, component: lazyRouteComponent(() => import('./pages/devices'), 'DevicesPage') });
 const access = createRoute({ getParentRoute: () => authLayout, path: '/access', validateSearch: resourceSearch, component: lazyRouteComponent(() => import('./pages/access'), 'AccessPage') });
+const gateway = createRoute({ getParentRoute: () => authLayout, path: '/gateway', validateSearch: resourceSearch, component: lazyRouteComponent(() => import('./pages/gateway'), 'GatewayPage') });
 const workflows = createRoute({ getParentRoute: () => authLayout, path: '/workflows', validateSearch: resourceSearch, component: lazyRouteComponent(() => import('./pages/workflows'), 'WorkflowsPage') });
 const aiModels = createRoute({ getParentRoute: () => authLayout, path: '/ai-models', validateSearch: resourceSearch, component: lazyRouteComponent(() => import('./pages/ai-models'), 'AiModelsPage') });
 const aiGateway = createRoute({ getParentRoute: () => authLayout, path: '/ai-gateway', validateSearch: resourceSearch, component: lazyRouteComponent(() => import('./pages/ai-gateway'), 'AiGatewayPage') });
@@ -373,7 +374,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, hyperdrive, vectorize, secretsStore, images, stream, queues, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, apiTokens, members, billing, turnstile, access, devices, logpush, workflows, aiModels, aiGateway, registrar, alerts, jobs, legacyDev, legacyNetwork, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, hyperdrive, vectorize, secretsStore, images, stream, queues, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, apiTokens, members, billing, turnstile, access, devices, logpush, workflows, aiModels, aiGateway, registrar, alerts, jobs, legacyDev, legacyNetwork, drift, ...legacy, gateway,
   ]),
 ]);
 

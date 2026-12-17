@@ -18,6 +18,7 @@ import { zhCNLogpush } from './logpush';
 import { zhCNMedia } from './media';
 import { zhCNZeroTrust } from './zero-trust';
 import { zhCNAccess } from './access';
+import { zhCNGateway } from './gateway';
 import { zhCNWorkerVersions } from './worker-versions';
 import { zhCNTransfer } from './transfer';
 import { zhCNAiProducts } from './ai-products';
@@ -55,4 +56,5 @@ export default {
   ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
   ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNApiTokens, ...zhCNMembers, ...zhCNBilling, ...zhCNTurnstile, ...zhCNZeroTrust, ...zhCNMedia, ...zhCNCustomHostnames, ...zhCNLogpush, ...zhCNLoadBalancing, ...zhCNTrafficApps, ...zhCNAiProducts, ...zhCNWorkerVersions, ...zhCNWorkerBindings, ...zhCNEmailSending, ...zhCNQueues, ...zhCNCfAudit, ...zhCNRegistrar, ...zhCNAlerts, ...zhCNR2Ops, ...zhCNDevProducts, ...zhCNHttpBreakdown, ...zhCNJobs, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNTransfer, ...zhCNUx,
   ...zhCNAccess,
+  ...zhCNGateway,
 };
