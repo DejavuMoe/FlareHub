@@ -110,3 +110,4 @@ export * from './observatory';
 export * from './http-breakdown';
 export * from './web-analytics';
 export * from './audit';
+export * from './turnstile';

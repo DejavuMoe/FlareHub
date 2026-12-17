@@ -131,7 +131,7 @@ describe('MCP tokens and boundaries', () => {
     const handshake = await rpc(row.token, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
     expect(handshake.status).toBe(200);
     expect(handshake.body.result.serverInfo.name).toBe('flarehub');
-    expect((await rpc(row.token, 'tools/list', {})).body.result.tools).toHaveLength(33);
+    expect((await rpc(row.token, 'tools/list', {})).body.result.tools).toHaveLength(34);
     expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual([labs.id]);
     expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual([northwind.id]);
     // The owner's reverse search brings every zone's DNS records into the local index first.
@@ -158,6 +158,23 @@ describe('MCP tokens and boundaries', () => {
     expect((await viewer.del(`/api/mcp/tokens/${row.id}`)).status).toBe(404);
     expect((await scopedViewer.del(`/api/mcp/tokens/${row.id}`)).status).toBe(204);
     expect((await rpc(row.token, 'tools/list', {})).status).toBe(401);
+  });
+
+  test('account tools read the account in scope and nothing else', async () => {
+    const scoped = await token(operator);
+    const mark = h.calls.length;
+    const widgets = (await call(scoped.token, 'list_turnstile_widgets', { account_id: northwind.id })).structuredContent.widgets;
+    const raw = await upstream(`/accounts/${northwind.id}/challenges/widgets`);
+    expect(widgets.map((widget: any) => [widget.sitekey, widget.name, widget.mode])).toEqual(raw.map((widget: any) => [widget.sitekey, widget.name, widget.mode]));
+    expect(JSON.stringify(widgets)).not.toMatch(/secret/i);
+    expect(tokenAudits(scoped.id, 'mcp.list_turnstile_widgets')).toBe(1);
+    // A zone-scoped token reaches no account-level resources, and an unknown account is unavailable; neither asks Cloudflare.
+    const zoneOnly = await token(scopedViewer);
+    const before = h.calls.length;
+    expect((await call(zoneOnly.token, 'list_turnstile_widgets', { account_id: northwind.id })).isError).toBe(true);
+    expect((await call(scoped.token, 'list_turnstile_widgets', { account_id: aurora.accountId })).isError).toBe(true);
+    expect(h.calls.length).toBe(before);
+    expect(h.calls.slice(mark).every((c) => c.path.startsWith(`/accounts/${northwind.id}/`))).toBe(true);
   });
 
   test('reads a Free zone: plan gating decides what is asked upstream', async () => {
