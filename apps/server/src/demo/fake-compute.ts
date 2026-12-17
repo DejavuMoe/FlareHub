@@ -1,5 +1,6 @@
 import { parseMultipart } from '../services/compute';
-import type { DemoAccount } from './data';
+import { accountById, type DemoAccount } from './data';
+import type { TailConnector } from '../services/worker-tail';
 import {
   MODULE_TYPE,
   RUNTIME_STAGE_MS,
@@ -905,7 +906,102 @@ function registerPagesRoutes(): void {
   });
 }
 
+// =======================================================================================
+// Live logs (tails)
+// =======================================================================================
+
+const TAIL_HOST = 'tail.demo.flarehub.invalid';
+const tails = new Map<string, { id: string; account: string; script: string; expiresAt: string }>();
+
+function registerTailRoutes(): void {
+  route('POST', '/accounts/:accountId/workers/scripts/:scriptName/tails', (req) => {
+    const script = scriptOf(req);
+    const id = newUuid('tail');
+    const expiresAt = new Date(Date.now() + 6 * 3600_000).toISOString();
+    tails.set(id, { id, account: req.account.id, script: script.name, expiresAt });
+    return ok({ id, url: `wss://${TAIL_HOST}/${req.account.id}/${encodeURIComponent(script.name)}/${id}`, expires_at: expiresAt });
+  });
+  route('GET', '/accounts/:accountId/workers/scripts/:scriptName/tails', (req) => {
+    const script = scriptOf(req);
+    return ok([...tails.values()].filter((tail) => tail.account === req.account.id && tail.script === script.name)
+      .map((tail) => ({ id: tail.id, url: `wss://${TAIL_HOST}/${tail.account}/${encodeURIComponent(tail.script)}/${tail.id}`, expires_at: tail.expiresAt })));
+  });
+  route('DELETE', '/accounts/:accountId/workers/scripts/:scriptName/tails/:id', (req) => {
+    scriptOf(req);
+    if (!tails.delete(req.params.id ?? '')) fail(404, 10007, 'Tail not found.');
+    return ok(null);
+  });
+}
+
+/** Tails still open in the fake (tests check that a closed viewer deletes its tail). */
+export const openDemoTails = () => [...tails.values()];
+
+const PATHS = ['/', '/api/products', '/api/cart', '/api/orders/1042', '/assets/app.js', '/api/search?q=lamp', '/login', '/api/inventory'];
+const COUNTRIES = [['US', 'SJC'], ['DE', 'FRA'], ['JP', 'NRT'], ['GB', 'LHR'], ['SG', 'SIN'], ['BR', 'GRU']] as const;
+
+/**
+ * Invocations of a demo Worker, made up at a human pace: mostly fine requests to its routes, now and then a 404, a slow
+ * upstream warning or an exception; Workers with cron triggers also run on schedule.
+ */
+export const demoTailConnector: TailConnector = (url) => {
+  const [accountId = '', encoded = ''] = new URL(url).pathname.split('/').filter(Boolean);
+  const account = accountById(accountId);
+  const script = account ? stateOf(account).scripts.get(decodeURIComponent(encoded)) : undefined;
+  const hosts = account && script ? [...stateOf(account).routes.values()].flat().filter((r) => r.script === script.name)
+    .map((r) => r.pattern.replace(/\/\*?$/, '').replace(/^\*\.?/, '').split('/')[0]!).filter(Boolean) : [];
+  const host = hosts[0] ?? `${script?.name ?? 'worker'}.northwind.workers.dev`;
+  const crons = script?.schedules.map((s) => s.cron) ?? [];
+  const events: Array<(raw: unknown) => void> = [];
+  const closes: Array<(reason: string) => void> = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let closed = false;
+  let n = 0;
+  const finish = (reason: string) => {
+    if (closed) return;
+    closed = true;
+    if (timer) clearTimeout(timer);
+    for (const listener of closes) listener(reason);
+  };
+  const invocation = () => {
+    n++;
+    const now = Date.now();
+    if (crons.length && n % 9 === 0) {
+      return { outcome: 'ok', scriptName: script?.name, eventTimestamp: now, event: { cron: crons[0], scheduledTime: now },
+        logs: [{ level: 'log', timestamp: now, message: ['Report job started', { rows: 1200 + n }] }], exceptions: [] };
+    }
+    const path = PATHS[n % PATHS.length]!;
+    const [country, colo] = COUNTRIES[n % COUNTRIES.length]!;
+    const failing = n % 6 === 4;
+    const missing = n % 7 === 2;
+    const logs: Array<Record<string, unknown>> = [{ level: 'log', timestamp: now, message: [`${failing ? 'POST' : 'GET'} ${path}`] }];
+    if (n % 5 === 0) logs.push({ level: 'warn', timestamp: now + 3, message: ['Upstream slow', { ms: 840 + n }] });
+    if (failing) logs.push({ level: 'error', timestamp: now + 5, message: ['Order service unavailable'] });
+    return {
+      outcome: failing ? 'exception' : 'ok', scriptName: script?.name, eventTimestamp: now,
+      event: { request: { url: `https://${host}${path}`, method: failing ? 'POST' : 'GET', headers: { cookie: 'session=demo' }, cf: { country, colo } },
+        response: failing ? undefined : { status: missing ? 404 : 200 } },
+      logs,
+      exceptions: failing ? [{ name: 'Error', message: 'fetch to orders.internal failed: 503', timestamp: now + 6 }] : [],
+    };
+  };
+  const schedule = (delay: number) => {
+    timer = setTimeout(() => {
+      if (closed) return;
+      if (!script) return finish('error');
+      for (const listener of events) listener(invocation());
+      schedule(600 + ((n * 397) % 1400));
+    }, delay);
+  };
+  schedule(50);
+  return {
+    onEvent: (listener) => void events.push(listener),
+    onClose: (listener) => void closes.push(listener),
+    close: () => finish('stopped'),
+  };
+};
+
 export function registerComputeRoutes(): void {
   registerWorkerRoutes();
+  registerTailRoutes();
   registerPagesRoutes();
 }

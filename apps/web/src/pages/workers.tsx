@@ -185,7 +185,7 @@ function WorkersList({ accountId, query, onQuery, onOpen, creating, onCreate, on
 // Page
 // =======================================================================================
 
-const VIEWS: WorkerView[] = ['overview', 'settings', 'triggers', 'code'];
+const VIEWS: WorkerView[] = ['overview', 'settings', 'triggers', 'code', 'logs'];
 
 export function WorkersPage() {
   const { t } = useTranslation();
