@@ -27,6 +27,30 @@ export const userPasskeys = sqliteTable('user_passkeys', {
   createdAt: integer('created_at').notNull(),
 });
 
+/**
+ * Single sign-on identities linked to a user. A later sign-in finds the user by (provider, issuer, subject), never by
+ * email again, so an email address that moves to another person at the provider cannot take over this account.
+ */
+export const userSsoIdentities = sqliteTable(
+  'user_sso_identities',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(), // oidc | access
+    issuer: text('issuer').notNull(),
+    subject: text('subject').notNull(),
+    email: text('email').notNull(),
+    createdAt: integer('created_at').notNull(),
+    lastLoginAt: integer('last_login_at'),
+  },
+  (t) => [
+    uniqueIndex('idx_sso_identity_subject').on(t.provider, t.issuer, t.subject),
+    uniqueIndex('idx_sso_identity_user').on(t.userId, t.provider, t.issuer),
+  ]
+);
+
 export const roles = sqliteTable('roles', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),

@@ -9,7 +9,7 @@ import { AuthPage, useAuth, usePrincipal } from './pages/auth';
 import { can } from './lib/permissions';
 import { NoAccess } from './components/access';
 import { DEV_TABS, parseResourceSearch, parseWorkbenchTab, type ResourceSearch, type WorkbenchTab } from './lib/navigation';
-import type { Capability } from '@flarehub/shared';
+import { isSsoErrorCode, type Capability, type SsoErrorCode } from '@flarehub/shared';
 import { Suspense, lazy, type ReactNode } from 'react';
 import { safeReturnPath, setStorageUser } from './lib/user-storage';
 import { preloadTab } from './pages/workbench/tabs';
@@ -101,7 +101,10 @@ const security = createRoute({
 const setup = createRoute({ getParentRoute: () => root, path: '/setup', component: () => <AuthPage setup /> });
 const login = createRoute({
   getParentRoute: () => root, path: '/login', component: AuthPage,
-  validateSearch: (search: Record<string, unknown>): { next?: string } => ({ next: typeof search.next === 'string' && search.next ? search.next : undefined }),
+  validateSearch: (search: Record<string, unknown>): { next?: string; ssoError?: SsoErrorCode } => ({
+    next: typeof search.next === 'string' && search.next ? search.next : undefined,
+    ssoError: isSsoErrorCode(search.ssoError) ? search.ssoError : undefined,
+  }),
 });
 
 const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);

@@ -26,6 +26,7 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
   // ---- Session, assets, credentials ---------------------------------------------------------------
   const status = await ctx.get('/api/auth/status');
   ctx.check(status && status.needsBootstrap !== true, 'the instance is bootstrapped', JSON.stringify(status).slice(0, 160));
+  ctx.check(status?.sso?.oidc?.name === 'Northwind SSO', 'the sign-in page offers the demo identity provider', JSON.stringify(status?.sso));
   await ctx.get('/api/auth/passkeys');
   for (const q of ['northwind', 'shop', SHARED_IPS.lb, 'zzz-no-match']) await ctx.get(`/api/assets/search?q=${encodeURIComponent(q)}`);
 

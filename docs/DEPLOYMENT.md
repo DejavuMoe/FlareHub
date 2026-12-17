@@ -114,6 +114,66 @@ server {
 
 部署后可用 `curl -fsS https://flarehub.example.com/api/health` 检查公网入口。
 
+## 单点登录（OIDC 与 Cloudflare Access）
+
+FlareHub 可以把登录交给外部身份提供方，支持两种方式，默认都关闭，可以同时启用：
+
+- **OIDC**：任何支持标准发现文档（`/.well-known/openid-configuration`）的提供方，例如 Keycloak、Authentik、Okta、Google。登录页会出现「使用 <名称> 登录」按钮，走授权码流程并强制 PKCE（S256）。
+- **Cloudflare Access**：FlareHub 位于 Access 应用之后时，带着有效 Access 断言打开站点的人会直接登录。
+
+单点登录成功后得到的是普通 FlareHub 会话，时长同样由 `FLAREHUB_SESSION_TTL_DAYS` 决定。此时不再询问 FlareHub 自己的 TOTP，多因素认证交给身份提供方负责。
+
+### 账号如何对应
+
+- 第一次登录时，用提供方**已验证**的邮箱找到同邮箱的 FlareHub 用户，并记下提供方的 subject（用户唯一标识）。此后只按 subject 对应，不再看邮箱：提供方那边改了邮箱，登录进来的仍是原来的用户。
+- 已关联的用户被另一个 subject 用相同邮箱登录时会被拒绝，避免邮箱被回收再分配后接管旧账号。确认是同一个人（例如在提供方重建了账号）时，由管理员在「用户与角色」中解除该用户的 SSO 关联，对方下次登录会按邮箱重新关联。
+- 停用的用户一律拒绝，无论通过哪种方式。
+- 自动创建用户默认关闭。开启后，没有对应用户的人会以全局范围的默认角色（或按声明映射到的角色）创建，**永远不会得到 Owner**；把默认角色或映射目标写成 Owner 时，服务拒绝启动。角色映射只在创建用户时生效，之后的权限调整在 FlareHub 中进行。
+- 「用户与角色」列表会给已关联的用户标上 SSO 或 Access，菜单中可以解除关联（可撤销）。
+
+每次单点登录、拒绝、关联和自动创建都会写入审计日志（`auth.login`、`auth.sso`、`auth.sso.link`、`auth.sso.provision`，解除关联为 `rbac.user.sso_unlink`），其中不包含任何令牌。来自同一地址的无效回调、伪造或过期令牌与错误密码一样计入登录限速。
+
+### OIDC
+
+在身份提供方创建一个 Web 应用（OIDC 客户端），回调地址（Redirect URI）填 `<FLAREHUB_ORIGIN>/api/auth/oidc/callback`，例如 `https://flarehub.example.com/api/auth/oidc/callback`。然后在 `.env` 中配置：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `FLAREHUB_OIDC_ISSUER` | 提供方的 Issuer URL，必须与发现文档中的 `issuer` 一致，例如 `https://sso.example.com/realms/ops`。设置后即启用 OIDC |
+| `FLAREHUB_OIDC_CLIENT_ID` | 客户端 ID，必填 |
+| `FLAREHUB_OIDC_CLIENT_SECRET` | 客户端密钥。公共客户端可留空，仅靠 PKCE 保护授权码 |
+| `FLAREHUB_OIDC_SCOPES` | 请求的 scope，默认 `openid email profile`，始终包含 `openid` |
+| `FLAREHUB_OIDC_NAME` | 按钮上显示的名称，默认 `SSO`，最多 40 个字符 |
+| `FLAREHUB_OIDC_ALLOWED_DOMAINS` | 允许登录的邮箱域名，逗号分隔，例如 `example.com,example.org`。留空表示不限制；对已关联的用户同样生效 |
+| `FLAREHUB_OIDC_AUTO_PROVISION` | `true` 时为没有对应用户的人自动创建账号，默认 `false` |
+| `FLAREHUB_OIDC_DEFAULT_ROLE` | 自动创建时给的角色：`viewer`（默认）、`operator`、`admin`，或自定义角色的 ID 或名称 |
+| `FLAREHUB_OIDC_ROLE_CLAIM` | 用来挑选角色的声明，例如 `groups`，支持 `a.b` 形式的嵌套路径 |
+| `FLAREHUB_OIDC_ROLE_MAP` | `声明值=角色`，逗号分隔，按书写顺序取第一个匹配，例如 `flarehub-admins=admin,flarehub-ops=operator`；都不匹配时用默认角色 |
+
+FlareHub 会校验 state（一次有效，并与发起登录的浏览器绑定）、nonce、PKCE，以及 ID Token 的签名（使用提供方 JWKS，缓存 10 分钟，遇到未知密钥时重新获取，提供方轮换密钥无需重启）、`iss`、`aud`、`exp` 和 `iat`，只接受非对称签名算法。ID Token 不含邮箱时，会用 userinfo 端点补齐。第一次关联要求提供方给出 `email_verified: true`，不提供该声明的提供方需要在其设置中开启，否则只能由已关联的用户登录。提供方不可达、用户取消、邮箱域名不允许、用户被停用或尚未创建等情况，登录页都会给出对应的提示。
+
+### Cloudflare Access
+
+前提是 FlareHub 只能经由 Access 访问，例如通过 [Cloudflare Tunnel](#cloudflare-tunnel) 发布并在 Zero Trust 中为该主机名添加 Access 应用。在应用的概览页复制「Application Audience (AUD) Tag」，然后配置：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `FLAREHUB_ACCESS_TEAM_DOMAIN` | 团队域名，填 `myteam` 或 `myteam.cloudflareaccess.com` 均可。与 `FLAREHUB_ACCESS_AUD` 一起设置即启用 |
+| `FLAREHUB_ACCESS_AUD` | 应用的 AUD 标签，多个应用共用同一个 FlareHub 时可逗号分隔 |
+| `FLAREHUB_ACCESS_ALLOWED_DOMAINS`、`FLAREHUB_ACCESS_AUTO_PROVISION`、`FLAREHUB_ACCESS_DEFAULT_ROLE`、`FLAREHUB_ACCESS_ROLE_CLAIM`、`FLAREHUB_ACCESS_ROLE_MAP` | 含义同上表的 OIDC 对应项。Access 令牌中来自身份提供方的自定义声明位于 `custom` 下，例如 `custom.groups` |
+
+FlareHub 只信任 Access 附加在每个请求上的 `Cf-Access-Jwt-Assertion` 请求头，并用 `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` 的公钥校验签名、签发方、AUD 和有效期。`CF_Authorization` Cookie 和 `Cf-Access-Authenticated-User-Email` 请求头都不会被采信，因为绕过 Access 直接访问时任何人都能伪造它们。服务令牌（Service Token）没有邮箱，不能用来登录界面。用户在 FlareHub 中退出时，浏览器会被带到 `/cdn-cgi/access/logout` 一并结束 Access 会话，否则下次打开页面会立即重新登录。
+
+`/mcp` 使用 Bearer Token，Telegram 与飞书回调由各自平台发起，它们都无法通过交互式的 Access 登录，请按需为这些路径配置 Bypass 或服务令牌策略。
+
+### 只允许单点登录与 Owner 恢复
+
+设置 `FLAREHUB_SSO_ONLY=true` 后，除 Owner 以外的用户都不能再用密码或通行密钥登录，登录页只显示单点登录入口，并收起一个「Owner 使用密码登录」的入口。该选项要求至少配置了一种单点登录方式。
+
+Owner 的密码和通行密钥始终可用，这是身份提供方故障、配置错误或证书失效时恢复访问的途径。请把 Owner 的密码保存在密码管理器中。如果连 Owner 也无法登录，在 `.env` 中删除 `FLAREHUB_SSO_ONLY`（或改为 `false`），执行 `docker compose up -d` 让配置生效，所有用户的密码登录随即恢复；同样可以删除 `FLAREHUB_OIDC_*`、`FLAREHUB_ACCESS_*` 变量完全停用单点登录。已有的关联记录不受影响，重新启用后继续有效。
+
+单点登录相关变量同样在启动时校验：Issuer 不是 HTTPS（本机 `localhost` 除外）、只设置了 Client ID 却没有 Issuer、域名格式不对、角色映射缺少声明名等问题都会让服务列出原因并退出。
+
 ## SQLite WAL 备份和恢复
 
 最简单的备份方式是短暂停机后打包整个 `./data`。WAL 可能含有尚未写回 `flarehub.db` 的已提交事务。需要在线备份时，使用 SQLite `.backup` 生成一致的数据库副本，并同时保管对应的主密钥。参见 [SQLite WAL 说明](https://www.sqlite.org/wal.html) 和 [SQLite CLI `.backup`](https://www.sqlite.org/cli.html#special_commands_to_sqlite3_dot_commands)。

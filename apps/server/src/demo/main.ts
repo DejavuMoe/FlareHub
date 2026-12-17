@@ -1,4 +1,4 @@
-import { demoDataDir, demoOrigin, demoPort } from './env';
+import { demoDataDir, demoOrigin, demoPort, demoSsoIssuer } from './env';
 // `./env` must stay the first import: it pins the environment before config.ts is evaluated.
 // This module is loaded by index.ts, after DNS lookups were taken offline.
 import { config } from '../config';
@@ -15,10 +15,24 @@ import { answerDemoStreamUpload, DEMO_STREAM_UPLOAD_PATH } from './fake-stream';
 import { dnsLookupsOffline } from './offline';
 import { configuredLatencyMs, setLatencyEnabled } from './router';
 import { DEMO_USERS, failedSeedSteps, seedDemo } from './seed';
+import { setSsoFetch } from '../auth/sso';
+import { createFakeOidcProvider, DEMO_SSO_IDENTITIES } from './fake-oidc';
 
 /** Demo server body: installs the fakes, seeds the instance and serves it (see index.ts). */
 
 installFakeCloudflare();
+
+// The demo identity provider behind "Sign in with Northwind SSO": discovery, keys and tokens answered in-process.
+const demoSso = demoSsoIssuer
+  ? await createFakeOidcProvider({
+      issuer: demoSsoIssuer,
+      clientId: 'flarehub-demo',
+      clientSecret: 'flarehub-demo-client-secret',
+      identities: DEMO_SSO_IDENTITIES,
+    })
+  : null;
+if (demoSso) setSsoFetch(demoSso.fetch);
+const demoSsoAuthorizePath = demoSso ? `${new URL(demoSso.issuer).pathname}/authorize` : null;
 initDatabase();
 getMasterKey();
 
@@ -40,6 +54,8 @@ const server = Bun.serve({
     if (pathname === '/__demo/stats') return Response.json(demoStats());
     // Stands in for Stream's one-time upload URL, so a browser upload in the demo stays on this machine.
     if (pathname.startsWith(DEMO_STREAM_UPLOAD_PATH)) return answerDemoStreamUpload(request);
+    // The demo identity provider's sign-in page.
+    if (demoSso && pathname === demoSsoAuthorizePath) return demoSso.answerAuthorize(request);
     return app.fetch(request);
   },
 });

@@ -31,6 +31,9 @@ import {
 import { consumeChallenge, storeChallenge } from '../auth/challenge-store';
 import { hashPassword, normalizeEmail, verifyPassword } from '../auth/password';
 import { clientIp, errorMessage, fieldError, jsonBody, type AppEnv } from '../lib/http';
+import { ssoStatus } from '../auth/sso';
+import { ACCESS_ASSERTION_HEADER, ACCESS_LOGOUT_PATH } from '../auth/cf-access';
+import { accessSignIn } from './sso';
 
 function countUsers(): number {
   const row = db.select({ n: count() }).from(users).get();
@@ -45,6 +48,12 @@ function getDummyHash(): Promise<string> {
 }
 
 const TOO_MANY_ATTEMPTS = { error: 'Too many failed attempts, try again later', code: 'too_many_attempts' } as const;
+const SSO_ONLY = { error: 'Password and passkey sign-in are turned off: use single sign-on', code: 'sso_only' } as const;
+
+/** With FLAREHUB_SSO_ONLY, only the Owner keeps password and passkey sign-in: the way back in when SSO breaks. */
+function localSignInRefused(user: { isOwner: boolean }): boolean {
+  return config.sso.ssoOnly && !user.isOwner;
+}
 
 /**
  * Optional first-run guard: when FLAREHUB_SETUP_TOKEN is set, bootstrap requires the same value
@@ -97,11 +106,16 @@ export const authRoutes = new Hono<AppEnv>()
   .get('/status', async (c) => {
     const needsBootstrap = countUsers() === 0;
     const session = await lookupSession(c);
+    // Behind Cloudflare Access, a valid assertion signs the visitor in straight away.
+    const access = !session.ok && !needsBootstrap ? await accessSignIn(c) : null;
+    const user = session.ok ? serializePrincipal(session.principal) : access?.ok ? await principalPayload(access.userId) : null;
     return c.json({
       needsBootstrap,
       setupTokenRequired: needsBootstrap && setupTokenRequired(),
-      authenticated: session.ok,
-      user: session.ok ? serializePrincipal(session.principal) : undefined,
+      authenticated: Boolean(user),
+      user: user ?? undefined,
+      sso: ssoStatus(),
+      ...(access && !access.ok ? { ssoError: access.code } : {}),
     });
   })
 
@@ -190,6 +204,13 @@ export const authRoutes = new Hono<AppEnv>()
       });
       return c.json({ error: 'Invalid email or password' }, 401);
     }
+    if (localSignInRefused(user)) {
+      await recordAudit({
+        actorUserId: user.id, action: 'auth.login', targetScope: 'global',
+        summary: `Password sign-in refused for ${email}: single sign-on only`, status: 'denied', ip,
+      });
+      return c.json(SSO_ONLY, 403);
+    }
 
     if (user.totpEnabled && user.totpSecretEnc) {
       if (!body.totpCode) {
@@ -236,6 +257,8 @@ export const authRoutes = new Hono<AppEnv>()
         ip: clientIp(c),
       });
     }
+    // Behind Access the next page load would sign the user in again: their Access session has to end too.
+    if (config.sso.access && c.req.header(ACCESS_ASSERTION_HEADER)) return c.json({ ok: true, accessLogout: ACCESS_LOGOUT_PATH });
     return c.json({ ok: true });
   })
 
@@ -486,6 +509,13 @@ export const authRoutes = new Hono<AppEnv>()
     if (!verification.verified) {
       noteAuthFailure({ email: user.email, ip });
       return c.json({ error: 'Passkey authentication failed' }, 401);
+    }
+    if (localSignInRefused(user)) {
+      await recordAudit({
+        actorUserId: user.id, action: 'auth.login', targetScope: 'global',
+        summary: `Passkey sign-in refused for ${user.email}: single sign-on only`, status: 'denied', ip,
+      });
+      return c.json(SSO_ONLY, 403);
     }
 
     await db

@@ -14,6 +14,7 @@ import { zhCNTrafficApps } from './traffic-apps';
 import { zhCNTurnstile } from './turnstile';
 import { zhCNRulePacks } from './rule-packs';
 import { zhCNAccessTokens } from './access-tokens';
+import { zhCNSso } from './sso';
 import { zhCNLoadBalancing } from './load-balancing';
 import { zhCNCustomHostnames } from './custom-hostnames';
 import { zhCNLogpush } from './logpush';
@@ -56,7 +57,7 @@ import { zhCNV4 } from './v4';
 
 export default {
   ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNApiTokens, ...zhCNMembers, ...zhCNBilling, ...zhCNTurnstile, ...zhCNZeroTrust, ...zhCNMedia, ...zhCNCustomHostnames, ...zhCNLogpush, ...zhCNLoadBalancing, ...zhCNTrafficApps, ...zhCNAiProducts, ...zhCNWorkerVersions, ...zhCNWorkerBindings, ...zhCNEmailSending, ...zhCNQueues, ...zhCNCfAudit, ...zhCNRegistrar, ...zhCNAlerts, ...zhCNR2Ops, ...zhCNDevProducts, ...zhCNHttpBreakdown, ...zhCNJobs, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNTransfer, ...zhCNUx, ...zhCNRulePacks, ...zhCNAccessTokens,
+  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNApiTokens, ...zhCNMembers, ...zhCNBilling, ...zhCNTurnstile, ...zhCNZeroTrust, ...zhCNMedia, ...zhCNCustomHostnames, ...zhCNLogpush, ...zhCNLoadBalancing, ...zhCNTrafficApps, ...zhCNAiProducts, ...zhCNWorkerVersions, ...zhCNWorkerBindings, ...zhCNEmailSending, ...zhCNQueues, ...zhCNCfAudit, ...zhCNRegistrar, ...zhCNAlerts, ...zhCNR2Ops, ...zhCNDevProducts, ...zhCNHttpBreakdown, ...zhCNJobs, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNTransfer, ...zhCNUx, ...zhCNRulePacks, ...zhCNAccessTokens, ...zhCNSso,
   ...zhCNAccess,
   ...zhCNGateway,
 };
