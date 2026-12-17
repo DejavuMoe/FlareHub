@@ -4,7 +4,7 @@ import { accountsQuery, findZoneByCfId, zonesQuery, type Account } from './api';
 import { readUserItem, writeUserItem } from './user-storage';
 
 /** Pages that work on one account at a time. Links to them carry `?account=`, so the account follows the person. */
-export const ACCOUNT_PAGES: readonly string[] = ['/workers', '/pages', '/kv', '/d1', '/r2', '/tunnels', '/lists', '/bulk-redirects', '/account-waf', '/web-analytics'];
+export const ACCOUNT_PAGES: readonly string[] = ['/workers', '/pages', '/kv', '/d1', '/r2', '/tunnels', '/lists', '/bulk-redirects', '/account-waf', '/web-analytics', '/turnstile'];
 export const isAccountPage = (pathname: string) => ACCOUNT_PAGES.includes(pathname);
 
 const KEY = 'account';

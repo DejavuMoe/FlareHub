@@ -317,6 +317,29 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
       if (rule?.id) await ctx.send('DELETE', `${rum}/sites/${apex.siteTag}/rules/${rule.id}`, undefined, { expect: 204 });
     }
   }
+  // Turnstile: every account lists its widgets without secrets; on Northwind a widget is created (its secret shown
+  // once), edited, its secret rotated and revealed, and deleted; Enterprise-only options are refused on Aurora.
+  for (const account of ctx.accounts) {
+    const ts = `/api/accounts/${account.cfAccountId}/turnstile`;
+    const listed = await ctx.get(ts);
+    ctx.check(Array.isArray(listed?.widgets) && !JSON.stringify(listed).includes('"secret"'), `${account.name}: Turnstile widgets, without secrets`, JSON.stringify(listed).slice(0, 160));
+    if (account.name === 'Aurora Studio') {
+      await ctx.send('POST', `${ts}/widgets`, { name: 'verify', domains: ['aurora-studio.example'], mode: 'managed', offlabel: true }, { expect: 502 });
+      continue;
+    }
+    if (account.name !== 'Northwind Trading') continue;
+    await ctx.send('POST', `${ts}/widgets`, { name: 'verify', domains: ['not a host'], mode: 'managed' }, { expect: 400 });
+    const created = await ctx.send('POST', `${ts}/widgets`, { name: 'verify widget', domains: ['verify.northwind.example'], mode: 'invisible' }, { expect: 201 });
+    const sitekey = created?.widget?.sitekey;
+    ctx.check(sitekey && created.secret, 'a Turnstile widget is created with its secret', JSON.stringify(created?.widget).slice(0, 160));
+    if (!sitekey) continue;
+    const edited = await ctx.send('PUT', `${ts}/widgets/${sitekey}`, { name: 'verify widget', domains: ['verify.northwind.example'], mode: 'managed' });
+    ctx.check(edited?.widget?.mode === 'managed', 'a Turnstile widget is edited', JSON.stringify(edited).slice(0, 160));
+    const rotated = await ctx.send('POST', `${ts}/widgets/${sitekey}/rotate`, { invalidateImmediately: true });
+    const shown = await ctx.send('POST', `${ts}/widgets/${sitekey}/secret`);
+    ctx.check(rotated?.secret && rotated.secret !== created.secret && shown?.secret === rotated.secret, 'a rotated Turnstile secret replaces the old one', '');
+    await ctx.send('DELETE', `${ts}/widgets/${sitekey}`, undefined, { expect: 204 });
+  }
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);

@@ -73,6 +73,7 @@ export const zhCNForm = {
   fv_quota: "已达到套餐上限",
   fv_webUrl: "请输入以 http:// 或 https:// 开头的网址",
   fv_hostname: "请输入主机名，例如 www.example.org",
+  fv_widgetDomain: "请输入主机名或 IP 地址，例如 example.org 或 203.0.113.10",
   fv_rulePath: "请使用 * 或以 / 开头的路径",
   fv_pageAddress: "请输入页面地址，例如 example.com/pricing",
   fv_outsideZone: "只能测试此域名及其子域名下的页面",

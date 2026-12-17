@@ -71,6 +71,7 @@ export const enForm = {
   fv_quota: "The plan limit is reached",
   fv_webUrl: "Enter a URL starting with http:// or https://",
   fv_hostname: "Enter a hostname, such as www.example.org",
+  fv_widgetDomain: "Enter a hostname or an IP address, such as example.org or 203.0.113.10",
   fv_rulePath: "Use * or a path starting with /",
   fv_pageAddress: "Enter a page address, such as example.com/pricing",
   fv_outsideZone: "Only pages of this domain and its subdomains can be tested",
