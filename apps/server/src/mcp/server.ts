@@ -33,6 +33,7 @@ import {
 } from '../services/client-security';
 import { API_SHIELD_LIMITS, serializeDiscovered, serializeOperation, serializeSchema } from '../services/api-shield';
 import { pageShieldState, variantsState } from '../services/zone-resources';
+import { SPEED_PATH, serializeAvailability, serializePage } from '../services/observatory';
 import { findDnsRecords, guardOperation, guardRead, resolveZone, type Operation } from './guardrails';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
@@ -558,6 +559,24 @@ export function createMcpServer(identity: McpIdentity) {
       }),
     ]);
     return { zone: zone.name, plan, limits: API_SHIELD_LIMITS[plan], operations, discovery, schemas, validation, sessionIdentifiers };
+  }));
+  server.registerTool('get_speed_tests', {
+    description: 'Read the zone\'s Observatory speed tests: the pages tested (address without scheme, test region, and DAILY or WEEKLY while on a schedule) with their latest Lighthouse run for mobile and desktop (performance score 0-100; FCP, LCP, TBT, Speed Index, TTI and TTFB in milliseconds; CLS unitless; a failed run carries its error code), the tests and schedules left in the plan\'s quota, and the test regions with whether the plan includes each.',
+    inputSchema: zoneId,
+  }, ({ zone_id }) => reply(async () => {
+    const zone = resolveZone(zone_id);
+    const plan = normalizePlan(zone.planId);
+    const tool = 'get_speed_tests';
+    const read = async (path: string) => (await guardOperation(identity, operationForZone(zone, {
+      kind: 'zone_read', tool, method: 'GET', path: `/zones/${zone_id}${SPEED_PATH}${path}`,
+    }))).result;
+    const [availability, pages] = await Promise.all([read('/availabilities'), read('/pages')]);
+    return {
+      zone: zone.name,
+      plan,
+      ...serializeAvailability(availability, plan),
+      pages: (Array.isArray(pages) ? pages : []).map(serializePage).filter(Boolean),
+    };
   }));
   server.registerTool('get_cache_performance', {
     description: 'Read the zone\'s cache add-ons: Cache Reserve (on or off, and the latest clear of everything it holds), Regional Tiered Cache (Enterprise), Argo Smart Routing (a paid add-on; editable false means the zone does not have it) and cache variants (Enterprise: for each file extension, the image types Cloudflare may serve instead). A feature the zone does not have is available false, with reason plan (and the plan it needs) or not_entitled.',

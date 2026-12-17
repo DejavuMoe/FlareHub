@@ -12,6 +12,7 @@ import { auditRoutes } from './routes/audit';
 import { snapshotRoutes, zoneSnapshotRoutes } from './routes/snapshots';
 import { dnsRoutes, zoneDnsRoutes } from './routes/dns';
 import { analyticsRoutes, cacheRoutes, sslRoutes } from './routes/zone-ops';
+import { observatoryRoutes } from './routes/observatory';
 import { certificateRoutes } from './routes/certificates';
 import { originCaRoutes } from './routes/origin-ca';
 import { customCertificateRoutes } from './routes/custom-certificates';
@@ -175,6 +176,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/client-certificates', clientCertificateRoutes)
     .route('/api/zones/:zoneId/dns-settings', dnsSettingsRoutes)
     .route('/api/zones/:zoneId/cache', cacheRoutes)
+    .route('/api/zones/:zoneId/speed', observatoryRoutes)
     .route('/api/zones/:zoneId/rulesets', rulesetRoutes)
     .route('/api/zones/:zoneId/waf', wafRoutes)
     .route('/api/zones/:zoneId/ddos', ddosRoutes)
