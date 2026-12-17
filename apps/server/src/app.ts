@@ -32,6 +32,7 @@ import { bulkRedirectRoutes } from './routes/bulk-redirects';
 import { accountWafRoutes } from './routes/account-waf';
 import { webAnalyticsRoutes } from './routes/web-analytics';
 import { turnstileRoutes } from './routes/turnstile';
+import { rulePackRoutes, zoneRulePackRoutes } from './routes/rule-packs';
 import { accountLoadBalancingRoutes, healthCheckRoutes, zoneLoadBalancingRoutes } from './routes/load-balancing';
 import { customHostnameRoutes } from './routes/custom-hostnames';
 import { accountLogpushRoutes, zoneLogpushRoutes } from './routes/logpush';
@@ -229,6 +230,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
     .route('/api/zones/:zoneId/logpush', zoneLogpushRoutes)
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
+    .route('/api/zones/:zoneId/rule-packs', zoneRulePackRoutes)
     .route('/api/zones/:zoneId/settings', zoneSettingRoutes)
     .route('/api/zones/:zoneId/snapshots', zoneSnapshotRoutes)
     .route('/api/zones/:zoneId/plan', zonePlanRoutes)
@@ -279,6 +281,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)
+    .route('/api/rule-packs', rulePackRoutes)
     .route('/api/bulk-jobs', bulkJobRoutes)
     .route('/api/events', liveEventRoutes)
     .route('/api/openapi', openapiRoutes)

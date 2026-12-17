@@ -148,6 +148,24 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    name: 'imported rule packs',
+    up(sqlite) {
+      // One row per imported pack (built-in packs live in the code); `id` is the pack's own id from its file.
+      sqlite.exec(`
+        CREATE TABLE rule_packs (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          version TEXT NOT NULL,
+          pack_json TEXT NOT NULL,
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {

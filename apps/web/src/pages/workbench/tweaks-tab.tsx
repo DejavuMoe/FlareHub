@@ -12,6 +12,7 @@ import { optimistic } from '../../lib/optimistic';
 import { notify } from '../../lib/toast';
 import { notifyWithUndo } from '../../lib/undo';
 import { useCan } from '../../components/access';
+import { RulePacksPanel } from './rule-packs-panel';
 
 const tweaksKey = (zoneId: string) => ['zone', zoneId, 'tweaks'] as const;
 type TweakList = Awaited<ReturnType<typeof tweaksApi.list>>;
@@ -144,6 +145,7 @@ export function TweaksTab({ zoneId }: { zoneId: string }) {
         {(['available', 'api_only', 'pro_required', 'enterprise_required'] as const).map((value) => <AvailabilityBadge key={value} value={value} />)}
       </div>
     </Panel>
+    <RulePacksPanel zoneId={zoneId} plan={zone.plan} />
     {groups.map(([category, items]) => <Panel key={category} title={t('cat_' + category, { defaultValue: category })}>
       <ul className="divide-y divide-kumo-line">
         {items.map((tweak) => <TweakRow key={tweak.id} tweak={tweak} canWrite={canWrite} busy={apply.isPending} onApply={onApply} />)}
