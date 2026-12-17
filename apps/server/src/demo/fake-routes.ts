@@ -14,6 +14,7 @@ import { registerBillingRoutes } from './fake-billing';
 import { registerAuditLogRoutes } from './fake-audit-logs';
 import { registerMemberRoutes } from './fake-members';
 import { registerQueueRoutes } from './fake-queues';
+import { registerEmailSendingRoutes } from './fake-email-sending';
 import { registerZoneRoutes } from './fake-zone';
 
 let registered = false;
@@ -35,6 +36,7 @@ export function registerFakeRoutes(): void {
   registerAuditLogRoutes();
   registerMemberRoutes();
   registerQueueRoutes();
+  registerEmailSendingRoutes();
   registerFirewallToolRoutes();
   registerZoneProtectionRoutes();
   registerClientSecurityRoutes();

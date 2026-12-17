@@ -111,6 +111,7 @@ export * from './http-breakdown';
 export * from './web-analytics';
 export * from './audit';
 export * from './turnstile';
+export * from './email-sending';
 export * from './worker-tail';
 export * from './registrar';
 export * from './alerts';

@@ -150,7 +150,7 @@ export function optionalFormatted(name: PatternName) {
 export type IssueKey = 'required' | 'ipv4' | 'ipv6' | 'mismatch' | 'json' | 'nothingToUpdate' | 'httpsUrl' | 'scopeRequired'
   | 'samePassword' | 'wrongPassword' | 'taken' | 'duplicate' | 'noSuchList' | 'notRedirectList' | 'tooBig' | 'quota' | 'webUrl'
   | 'pageAddress' | 'outsideZone' | 'regionNotInPlan' | 'hostname' | 'rulePath' | 'widgetDomain' | 'noDestination' | 'endAfterStart'
-  | 'oneValue' | 'notOffered' | 'tokenPermissions' | 'tokenExpiry' | 'tokenScope';
+  | 'oneValue' | 'notOffered' | 'tokenPermissions' | 'tokenExpiry' | 'tokenScope' | 'notInZone';
 
 export function keyed(key: IssueKey) {
   return { params: { key } };
