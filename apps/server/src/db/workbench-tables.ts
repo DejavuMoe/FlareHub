@@ -1,7 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import seed from '../data/openapi-seed.json';
-import { initOpenApiCategories, replaceOpenApiIndex, type OpenApiSeedFile } from '../services/openapi-index';
+import { BUNDLED_SCHEMA_SHA, initOpenApiCategories, loadBundledIndex, replaceOpenApiIndex } from '../services/openapi-index';
 
 // ---------------------------------------------------------------------------------------
 // Drizzle table definitions (SPEC §6 groups 3–5)
@@ -299,10 +298,16 @@ export function retireBuiltinBlueprints(sqlite: Database): void {
   sqlite.run(`DELETE FROM blueprints WHERE is_builtin = 1`);
 }
 
-/** Loads the bundled OpenAPI snapshot so the explorer works offline on first start. */
+/**
+ * Loads the OpenAPI index bundled with the release, so the explorer and MCP raw calls cover the whole API offline.
+ * A bundled index from an older release is replaced by this one; an index the user synced from GitHub is kept.
+ */
 export function seedOpenApiIfEmpty(sqlite: Database): void {
-  const row = sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM openapi_operations').get();
-  if ((row?.n ?? 0) > 0) return;
-  const file = seed as unknown as OpenApiSeedFile;
+  const count = sqlite.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM openapi_operations').get()?.n ?? 0;
+  const meta = sqlite.query<{ source: string; sha: string | null }, []>(
+    "SELECT source, schema_commit_sha AS sha FROM openapi_meta WHERE id = 'current'"
+  ).get();
+  if (count > 0 && (meta?.source !== 'seed' || meta.sha === BUNDLED_SCHEMA_SHA)) return;
+  const file = loadBundledIndex();
   replaceOpenApiIndex(sqlite, file.operations, { source: 'seed', schemaCommitSha: file.schemaCommitSha ?? null });
 }

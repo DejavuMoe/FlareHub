@@ -1,0 +1,77 @@
+{
+ "note": "Operations merged into the bundled OpenAPI index that the REST schema does not list on their own: per-setting aliases of PATCH/GET /zones/{zone_id}/settings/{setting_id} (so the explorer finds them by name), and the GraphQL Analytics API.",
+ "operations": [
+  {
+   "operationId": "zone-settings-get-ech-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/settings/ech",
+   "tag": "Zone Settings",
+   "summary": "Get Encrypted ClientHello (ECH) setting",
+   "description": "Get Encrypted ClientHello (ECH) setting (Cloudflare API v4: GET /zones/{zone_id}/settings/ech)."
+  },
+  {
+   "operationId": "zone-settings-change-ech-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/ech",
+   "tag": "Zone Settings",
+   "summary": "Change Encrypted ClientHello (ECH) setting",
+   "description": "Change Encrypted ClientHello (ECH) setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/ech)."
+  },
+  {
+   "operationId": "zone-settings-get-http3-setting",
+   "method": "GET",
+   "path": "/zones/{zone_id}/settings/http3",
+   "tag": "Zone Settings",
+   "summary": "Get HTTP/3 setting",
+   "description": "Get HTTP/3 setting (Cloudflare API v4: GET /zones/{zone_id}/settings/http3)."
+  },
+  {
+   "operationId": "zone-settings-change-http3-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/http3",
+   "tag": "Zone Settings",
+   "summary": "Change HTTP/3 setting",
+   "description": "Change HTTP/3 setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/http3)."
+  },
+  {
+   "operationId": "zone-settings-change-early-hints-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/early_hints",
+   "tag": "Zone Settings",
+   "summary": "Change Early Hints setting",
+   "description": "Change Early Hints setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/early_hints)."
+  },
+  {
+   "operationId": "zone-settings-change-0-rtt-session-resumption-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/0rtt",
+   "tag": "Zone Settings",
+   "summary": "Change 0-RTT session resumption setting",
+   "description": "Change 0-RTT session resumption setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/0rtt)."
+  },
+  {
+   "operationId": "zone-settings-change-rocket-loader-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/rocket_loader",
+   "tag": "Zone Settings",
+   "summary": "Change Rocket Loader setting",
+   "description": "Change Rocket Loader setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/rocket_loader)."
+  },
+  {
+   "operationId": "zone-settings-change-development-mode-setting",
+   "method": "PATCH",
+   "path": "/zones/{zone_id}/settings/development_mode",
+   "tag": "Zone Settings",
+   "summary": "Change Development Mode setting",
+   "description": "Change Development Mode setting (Cloudflare API v4: PATCH /zones/{zone_id}/settings/development_mode)."
+  },
+  {
+   "operationId": "graphql-analytics-query",
+   "method": "POST",
+   "path": "/graphql",
+   "tag": "Analytics",
+   "summary": "GraphQL Analytics query (HTTP, DNS, Firewall datasets)",
+   "description": "GraphQL Analytics query (HTTP, DNS, Firewall datasets) (Cloudflare API v4: POST /graphql)."
+  }
+ ]
+}
