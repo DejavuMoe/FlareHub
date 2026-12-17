@@ -1224,28 +1224,6 @@ function registerExplorerRoutes(): void {
   for (const path of ['custom_hostnames', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'logpush/jobs', 'snippets']) {
     route('GET', `/zones/:zoneId/${path}`, (req) => page([], req.query));
   }
-  route('GET', '/zones/:zoneId/subscription', (req) => ({
-    id: hex(`subscription:${req.zone.id}`),
-    state: 'Paid',
-    price: { free: 0, pro: 25, business: 250, enterprise: 0 }[req.zone.plan],
-    currency: 'USD',
-    frequency: 'monthly',
-    rate_plan: { id: req.zone.plan, public_name: `${req.zone.plan[0]?.toUpperCase()}${req.zone.plan.slice(1)} Plan`, currency: 'USD', scope: 'zone', externally_managed: req.zone.plan === 'enterprise' },
-    current_period_start: daysAgo(12),
-    current_period_end: new Date(Date.now() + 18 * 86_400_000).toISOString(),
-  }));
-  route('GET', '/zones/:zoneId/available_plans', (req) =>
-    (['free', 'pro', 'business', 'enterprise'] as const).map((plan) => ({
-      id: hex(`plan:${plan}`),
-      name: `${plan[0]?.toUpperCase()}${plan.slice(1)} Website`,
-      legacy_id: plan,
-      price: { free: 0, pro: 25, business: 250, enterprise: 0 }[plan],
-      currency: 'USD',
-      frequency: 'monthly',
-      is_subscribed: plan === req.zone.plan,
-      can_subscribe: plan !== 'enterprise',
-    }))
-  );
   route('GET', '/accounts/:accountId/members', (req) => {
     const account = accountById(req.account.id);
     const domain = account?.zones[0]?.name ?? 'demo.example';

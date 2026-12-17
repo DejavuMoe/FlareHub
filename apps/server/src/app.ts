@@ -34,6 +34,7 @@ import { webAnalyticsRoutes } from './routes/web-analytics';
 import { turnstileRoutes } from './routes/turnstile';
 import { registrarRoutes } from './routes/registrar';
 import { alertRoutes } from './routes/alerts';
+import { billingRoutes, zonePlanRoutes } from './routes/billing';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { liveEventRoutes } from './routes/live-events';
@@ -205,6 +206,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
     .route('/api/zones/:zoneId/settings', zoneSettingRoutes)
     .route('/api/zones/:zoneId/snapshots', zoneSnapshotRoutes)
+    .route('/api/zones/:zoneId/plan', zonePlanRoutes)
     // V2 Developer Platform & Network (zone scoped)
     .route('/api/zones/:zoneId/workers', zoneWorkerRoutes)
     .route('/api/zones/:zoneId/email-routing', zoneEmailRoutingRoutes)
@@ -221,6 +223,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/turnstile', turnstileRoutes)
     .route('/api/accounts/:accountId/registrar', registrarRoutes)
     .route('/api/accounts/:accountId/alerts', alertRoutes)
+    .route('/api/accounts/:accountId/billing', billingRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)

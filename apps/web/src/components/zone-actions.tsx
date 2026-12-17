@@ -2,7 +2,7 @@ import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import {
-  ArrowSquareOutIcon, ArrowsClockwiseIcon, CheckCircleIcon, PauseIcon, PlayIcon, PlusIcon, TrashIcon,
+  ArrowSquareOutIcon, ArrowsClockwiseIcon, ArrowsDownUpIcon, CheckCircleIcon, PauseIcon, PlayIcon, PlusIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -15,6 +15,7 @@ import { changeWithUndo, notifyWithUndo } from '../lib/undo';
 import { RowActions, TypedConfirm, type RowAction } from './layout';
 import { ErrorNotice, Modal, Select } from './ui';
 import { CopyButton } from './workbench-ui';
+import { ChangePlanDialog } from './zone-plan';
 import { can } from '../lib/permissions';
 import { usePrincipal } from '../pages/auth';
 
@@ -94,18 +95,19 @@ export function AddZoneDialog({ onClose, defaultAccount }: { onClose: () => void
 }
 
 /**
- * Row / header actions for a zone: open in Cloudflare, pause or resume, re-run the activation check, delete.
+ * Row / header actions for a zone: open in Cloudflare, change its plan, pause or resume, re-run the activation check, delete.
  * Returns the kebab menu plus the confirmation dialog it owns.
  *
  * Pause and resume do not ask first. Pausing takes the site out of Cloudflare, so the list shows it paused
  * at once but the request waits for the undo window: Undo means nothing ever happened. Resuming is the safe
  * direction and is sent immediately, with Undo running the inverse. Deleting a zone cannot be taken back, so
- * it keeps the typed confirmation.
+ * it keeps the typed confirmation, and so does a plan change, which is billed at once.
  */
 export function useZoneActions({ onDeleted }: { onDeleted?: () => void } = {}) {
   const { t } = useTranslation();
   const user = usePrincipal();
   const [deleting, setDeleting] = useState<Zone | null>(null);
+  const [changingPlan, setChangingPlan] = useState<Zone | null>(null);
   type ZoneList = { zones: Zone[] };
   const withPaused = (zoneId: string, paused: boolean) => (data: ZoneList): ZoneList => ({
     ...data, zones: data.zones.map((item) => item.cfZoneId === zoneId ? { ...item, paused } : item),
@@ -144,6 +146,7 @@ export function useZoneActions({ onDeleted }: { onDeleted?: () => void } = {}) {
     const canManage = can(user, 'zone:manage', { accountId: zone.cfAccountId, zoneId: zone.cfZoneId });
     return [
       { label: t('openInCloudflare'), icon: ArrowSquareOutIcon, onSelect: () => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer') },
+      canManage && { label: t('bill_changePlan'), icon: ArrowsDownUpIcon, onSelect: () => setChangingPlan(zone) },
       canManage && zone.status === 'pending' && { label: t('zn_recheck'), icon: CheckCircleIcon, onSelect: () => check.mutate(zone) },
       canManage && (zone.paused
         ? { label: t('zn_resume'), icon: PlayIcon, onSelect: () => resume.mutate({ zone, paused: false }) }
@@ -155,11 +158,12 @@ export function useZoneActions({ onDeleted }: { onDeleted?: () => void } = {}) {
   /** `size="base"` for the page header, where the menu sits next to 36px buttons. */
   const menu = (zone: Zone, size: 'sm' | 'base' = 'sm') => <RowActions size={size} actions={actionsFor(zone)} />;
 
-  const dialogs = deleting && <TypedConfirm title={t('zn_deleteTitle')} name={deleting.name} action={t('zn_delete')}
+  const dialogs = <>{deleting && <TypedConfirm title={t('zn_deleteTitle')} name={deleting.name} action={t('zn_delete')}
     description={<p>{t('zn_deletePrompt', { name: deleting.name })}</p>}
-    busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />;
+    busy={remove.isPending} error={remove.error} onClose={() => setDeleting(null)} onConfirm={() => remove.mutate(deleting)} />}
+    {changingPlan && <ChangePlanDialog zone={changingPlan} onClose={() => setChangingPlan(null)} />}</>;
 
-  return { menu, dialogs, check };
+  return { menu, dialogs, check, changePlan: setChangingPlan };
 }
 
 /** Banner for zones that are not active yet: shows the name servers to set and a re-check button. */

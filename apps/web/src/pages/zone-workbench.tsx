@@ -1,7 +1,7 @@
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
 import { Button } from '@cloudflare/kumo/components/button';
-import { ArrowSquareOutIcon, CopyIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, ArrowsDownUpIcon, CopyIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { Suspense, lazy, useEffect, type ComponentType, type LazyExoticComponent } from 'react';
@@ -52,7 +52,7 @@ export function ZoneWorkbenchPage() {
   const zone = findZoneByCfId(zones.data?.zones, zoneId);
   const scope = { accountId: zone?.cfAccountId, zoneId };
   const canManage = can(user, 'zone:manage', scope);
-  const { menu, dialogs } = useZoneActions({ onDeleted: () => void navigate({ to: '/', search: {} }) });
+  const { menu, dialogs, changePlan } = useZoneActions({ onDeleted: () => void navigate({ to: '/', search: {} }) });
   const Panel = panels[tab];
   const zoneName = zone?.name;
 
@@ -91,6 +91,8 @@ export function ZoneWorkbenchPage() {
       run: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'security', view: 'tools', tool: 'hold' }, replace: true }) },
     { id: 'zone.copyId', title: t('ux_copyZoneId'), icon: CopyIcon, keywords: 'copy id zone 复制',
       run: () => void navigator.clipboard.writeText(zoneId).then(() => notify.success(t('ux_copied', { name: zoneId }))) },
+    zone && canManage && { id: 'zone.plan', title: t('bill_changePlan'), icon: ArrowsDownUpIcon, keywords: 'plan upgrade downgrade subscription pro business 套餐 升级 降级 订阅',
+      run: () => changePlan(zone) },
     zone && { id: 'zone.dashboard', title: t('openInCloudflare'), icon: ArrowSquareOutIcon, keywords: 'dashboard cloudflare 官方',
       run: () => window.open(dashboardUrl(zone), '_blank', 'noopener,noreferrer') },
   ]);
@@ -100,7 +102,12 @@ export function ZoneWorkbenchPage() {
       back={{ label: t('backToZones'), to: '/', search: {} }}
       title={<span className="inline-block" style={{ viewTransitionName: zoneTransitionName(zoneId) }}>{zone?.name ?? zoneId}</span>}
       meta={zone && <>
-        <PlanBadge id={zone.planId} name={zone.planName} />
+        {canManage
+          ? <button type="button" className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-brand"
+            title={t('bill_changePlan')} aria-label={t('bill_changePlanOf', { plan: zone.planName })} onClick={() => changePlan(zone)}>
+            <PlanBadge id={zone.planId} name={zone.planName} />
+          </button>
+          : <PlanBadge id={zone.planId} name={zone.planName} />}
         <StatusBadge kind="zone" value={zone.paused ? 'paused' : zone.status} />
         <ReadOnlyHint needs={TAB_WRITES[tab]} />
       </>}
