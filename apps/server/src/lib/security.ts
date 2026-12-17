@@ -5,16 +5,19 @@ import { config } from '../config';
 /**
  * Content-Security-Policy of the web UI. Everything the app loads comes from its own origin; the only inline
  * script is the theme bootstrap in index.html, which is allowed by hash rather than by opening up `script-src`.
- * Inline styles stay allowed: the component library positions popovers through `style` attributes.
+ * Inline styles stay allowed: the component library positions popovers through `style` attributes. Cloudflare Stream
+ * is the one outside origin: video thumbnails and the player come from the account's `customer-<code>` subdomain,
+ * and a browser upload goes straight to Stream's one-time upload URL.
  */
 export function spaContentSecurityPolicy(inlineScriptHashes: string[] = []): string {
   return [
     "default-src 'self'",
     `script-src 'self'${inlineScriptHashes.map((hash) => ` '${hash}'`).join('')}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://*.cloudflarestream.com https://videodelivery.net",
     "font-src 'self' data:",
-    "connect-src 'self'",
+    "connect-src 'self' https://*.cloudflarestream.com https://upload.videodelivery.net",
+    "frame-src https://*.cloudflarestream.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

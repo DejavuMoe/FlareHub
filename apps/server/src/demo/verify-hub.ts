@@ -2,6 +2,7 @@ import { EGRESS_IP, OWNER, SHARED_IPS } from './data';
 import { createVerifyContext, type VerifyContext } from './verify-lib';
 import { verifyDevProducts } from './verify-dev-products';
 import { verifyAiProducts } from './verify-ai-products';
+import { verifyMedia } from './verify-media';
 
 /** One JSON-RPC call against the MCP endpoint, like an external agent would make it. */
 async function mcp(ctx: VerifyContext, token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: any }> {
@@ -515,6 +516,8 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
   }
   // Hyperdrive, Vectorize and Secrets Store.
   await verifyDevProducts(ctx);
+  // Cloudflare Images and Stream.
+  await verifyMedia(ctx);
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);

@@ -30,6 +30,8 @@ import { registerDurableObjectRoutes } from './fake-durable-objects';
 import { registerSpectrumRoutes } from './fake-spectrum';
 import { registerWaitingRoomRoutes } from './fake-waiting-room';
 import { registerZarazRoutes } from './fake-zaraz';
+import { registerImagesRoutes } from './fake-images';
+import { registerStreamRoutes } from './fake-stream';
 
 let registered = false;
 
@@ -58,6 +60,8 @@ export function registerFakeRoutes(): void {
   registerHyperdriveRoutes();
   registerVectorizeRoutes();
   registerSecretsStoreRoutes();
+  registerImagesRoutes();
+  registerStreamRoutes();
   registerFirewallToolRoutes();
   registerZoneProtectionRoutes();
   registerClientSecurityRoutes();
