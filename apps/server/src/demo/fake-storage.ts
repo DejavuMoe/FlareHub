@@ -28,6 +28,8 @@ interface KvNamespace {
   id: string;
   title: string;
   keys: Map<string, KvEntry>;
+  /** Set at creation only; namespaces without one keep the classic shape. */
+  jurisdiction?: string;
 }
 
 const kvStates = new Map<string, Map<string, KvNamespace>>();
@@ -61,7 +63,12 @@ function namespaceOf(req: FakeRequest): KvNamespace {
   return ns;
 }
 
-const namespaceObject = (ns: KvNamespace) => ({ id: ns.id, title: ns.title, supports_url_encoding: true });
+const namespaceObject = (ns: KvNamespace) => ({
+  id: ns.id,
+  title: ns.title,
+  supports_url_encoding: true,
+  ...(ns.jurisdiction ? { jurisdiction: ns.jurisdiction } : {}),
+});
 
 function registerKvRoutes(): void {
   const base = '/accounts/:accountId/storage/kv/namespaces';
@@ -73,7 +80,8 @@ function registerKvRoutes(): void {
     const title = String(req.body?.title ?? '').trim();
     if (!title) fail(400, 10019, 'A namespace title is required.');
     if ([...state.values()].some((ns) => ns.title === title)) fail(400, 10014, 'a namespace with this account ID and title already exists');
-    const ns: KvNamespace = { id: newId(`kv:${title}`), title, keys: new Map() };
+    const jurisdiction = typeof req.body?.jurisdiction === 'string' ? (req.body.jurisdiction as string) : undefined;
+    const ns: KvNamespace = { id: newId(`kv:${title}`), title, keys: new Map(), ...(jurisdiction ? { jurisdiction } : {}) };
     state.set(ns.id, ns);
     return namespaceObject(ns);
   });

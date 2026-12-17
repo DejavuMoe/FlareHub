@@ -1,117 +1,56 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { BUILTIN_ROLE_IDS } from '@flarehub/shared';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { demoHarness, type UpstreamCall } from './harness';
 
-const dataDir = mkdtempSync(join(tmpdir(), 'flarehub-sev-'));
-const origin = 'http://localhost:3460';
-process.env.FLAREHUB_DATA_DIR = dataDir;
-process.env.FLAREHUB_ORIGIN = origin;
-process.env.FLAREHUB_WEB_DIST = join(dataDir, 'no-web-dist');
-delete process.env.FLAREHUB_DB_PATH;
-delete process.env.FLAREHUB_MASTER_KEY;
-delete process.env.FLAREHUB_MASTER_KEY_FILE;
-
-const { config } = await import('../config');
-config.dataDir = dataDir;
-config.dbPath = join(dataDir, 'flarehub.db');
-config.masterKeyPath = join(dataDir, 'master.key');
-config.webDistDir = join(dataDir, 'no-web-dist');
-
-const database = await import('../db');
-const { createApp } = await import('../app');
-const { setCloudflareFetch } = await import('../cloudflare/client');
-const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
+// Security events against the demo's fake GraphQL API, which answers the queries for real (filters, dimensions,
+// order, limits): Northwind's Business shop (grouped dataset), its Free labs zone (sampled events only) and Aurora's
+// flaky zone (upstream failure fixture). Zone limits the fake never reports (a narrower window, the datasets turned
+// off) are injected for the Pro CDN and docs zones.
+const h = await demoHarness('security-events');
+const { zoneByName } = await import('../demo/data');
 const { clearSecurityEventLimits } = await import('../services/security-events');
-// The demo's fake GraphQL API answers the queries for real: filters, dimensions, order, limits.
-const { answerSecurityEvents } = await import('../demo/fake-security-events');
-type DemoZone = import('../demo/data').DemoZone;
+const BIZ = zoneByName('northwind-shop.example');
+const FREE = zoneByName('northwind-labs.example');
+const NARROW = zoneByName('northwind-cdn.example');
+const OFF = zoneByName('northwind-docs.example');
+const BROKEN = zoneByName('flaky.example');
+const url = (zoneId: string, query = '') => `/api/zones/${zoneId}/security-events${query}`;
 
-let app: ReturnType<typeof createApp>;
-const FREE = 'zone-sev-free';
-const BIZ = 'zone-sev-biz';
-const NARROW = 'zone-sev-narrow';
-const OFF = 'zone-sev-off';
-const BROKEN = 'zone-sev-broken';
-const PLANS: Record<string, 'free' | 'business' | 'enterprise'> = { [FREE]: 'free', [BIZ]: 'business', [NARROW]: 'business', [OFF]: 'free', [BROKEN]: 'enterprise' };
-const url = (zone: string, query = '') => `/api/zones/${zone}/security-events${query}`;
-
-class Client {
-  private cookie = '';
-
-  async request(method: string, path: string, body?: unknown) {
-    const headers = new Headers({ cookie: this.cookie });
-    if (body !== undefined) headers.set('content-type', 'application/json');
-    const response = await app.request(origin + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    this.cookie = response.headers.getSetCookie()[0]?.split(';')[0] ?? this.cookie;
-    return { status: response.status, json: await response.json() as any };
-  }
-}
-
-const owner = new Client();
-const reader = new Client();
-const queries: Array<{ zone: string; query: string; variables: Record<string, unknown> }> = [];
-const envelope = (result: unknown) => Response.json({ success: true, result, errors: [], messages: [] });
-
-const demoZone = (id: string): DemoZone => ({ id, name: `${id}.example`, accountKey: 'northwind', plan: PLANS[id]!, status: 'active', paused: false, flaky: false } as DemoZone);
 const DAY_S = 86_400;
 const limits = (enabled: boolean, maxDuration = 30 * DAY_S) => ({ enabled, maxDuration, maxPageSize: 10_000, notOlderThan: 31 * DAY_S, availableFields: [] });
-
-beforeAll(async () => {
-  database.openDatabase(config.dbPath);
-  database.initDatabase();
-  app = createApp();
-  cfRateLimiter.reset();
-  setCloudflareFetch(async (input, init) => {
-    const path = new URL(input).pathname.replace(/^\/client\/v4/, '');
-    const method = init?.method ?? 'GET';
-    if (method === 'GET' && path === '/user/tokens/verify') return envelope({ id: 'token', status: 'active' });
-    if (method === 'GET' && path === '/accounts') return envelope([{ id: 'acc-sev', name: 'Events account' }]);
-    if (method === 'GET' && path === '/zones') {
-      return envelope(Object.entries(PLANS).map(([id, plan]) => ({ id, name: `${id}.example`, status: 'active', account: { id: 'acc-sev' }, plan: { legacy_id: plan } })));
-    }
-    if (method !== 'POST' || path !== '/graphql') return Response.json({ success: false, errors: [{ code: 1001, message: 'no route' }] }, { status: 404 });
-    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
-    const zone = String(variables.zoneTag);
-    queries.push({ zone, query, variables });
-    if (query.includes('settings {')) {
-      if (zone === NARROW) return Response.json({ data: { viewer: { zones: [{ settings: { firewallEventsAdaptive: limits(true, 3 * DAY_S), firewallEventsAdaptiveGroups: limits(true, 3 * DAY_S) } }] } } });
-      if (zone === OFF) return Response.json({ data: { viewer: { zones: [{ settings: { firewallEventsAdaptive: limits(false), firewallEventsAdaptiveGroups: limits(false) } }] } } });
-    }
-    if (zone === BROKEN && !query.includes('settings {')) return Response.json({ data: null, errors: [{ message: 'query cost exceeded' }] });
-    return Response.json(answerSecurityEvents(demoZone(zone), query, variables));
-  });
-
-  const password = 'test-password-sev-1';
-  expect((await owner.request('POST', '/api/auth/bootstrap', { email: 'owner@example.com', password })).status).toBe(201);
-  expect((await owner.request('POST', '/api/credentials', { name: 'Test', authType: 'user_token', secret: 'cf-sev-test-token' })).status).toBe(201);
-  expect((await owner.request('POST', '/api/rbac/users', {
-    email: 'reader@example.com', password, bindings: [{ roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType: 'zone', scopeId: BIZ }],
-  })).status).toBe(201);
-  expect((await reader.request('POST', '/api/auth/login', { email: 'reader@example.com', password })).status).toBe(200);
+const settingsAnswer = (enabled: boolean, maxDuration?: number) => Response.json({
+  data: { viewer: { zones: [{ settings: { firewallEventsAdaptive: limits(enabled, maxDuration), firewallEventsAdaptiveGroups: limits(enabled, maxDuration) } }] } },
+  errors: null,
+});
+const isSettings = (call: UpstreamCall) => String(call.body?.query).includes('settings {');
+h.override('POST', /^\/graphql$/, (call) => {
+  if (!isSettings(call)) return undefined;
+  if (call.body.variables?.zoneTag === NARROW.id) return settingsAnswer(true, 3 * DAY_S);
+  if (call.body.variables?.zoneTag === OFF.id) return settingsAnswer(false);
+  return undefined;
 });
 
+/** GraphQL queries sent upstream, oldest first. */
+const queries = () => h.calls.filter((call) => call.method === 'POST' && call.path === '/graphql')
+  .map((call) => ({ zone: String(call.body.variables?.zoneTag), query: String(call.body.query), variables: call.body.variables as Record<string, unknown> }));
+
+// Zone limits are cached per zone for the whole process; start (and leave) with none.
+clearSecurityEventLimits();
+const owner = await h.owner('northwind', 'aurora');
+const reader = await h.user('viewer', { zone: BIZ.id });
+
 afterAll(() => {
-  setCloudflareFetch();
-  cfRateLimiter.reset();
   clearSecurityEventLimits();
-  database.sqlite.close();
-  try {
-    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  } catch {
-    // Windows may hold SQLite WAL handles briefly (EBUSY); the temp dir is harmless.
-  }
+  h.cleanup();
 });
 
 const sum = (series: Array<{ block: number; challenge: number; other: number }>) => series.reduce((total, point) => total + point.block + point.challenge + point.other, 0);
 
 describe('security events', () => {
   test('exact counts: the total, the series and the top lists agree, and events are listed newest first', async () => {
-    const res = await owner.request('GET', url(BIZ, '?range=24h'));
+    const res = await owner.get(url(BIZ.id, '?range=24h'));
     expect(res.status).toBe(200);
-    const data = res.json;
-    expect(data).toMatchObject({ zone: { cfZoneId: BIZ, plan: 'business' }, available: true, basis: 'groups', range: '24h', bucket: 'hour', clamped: false });
+    const data = res.body;
+    expect(data).toMatchObject({ zone: { cfZoneId: BIZ.id, plan: 'business' }, available: true, basis: 'groups', range: '24h', bucket: 'hour', clamped: false });
     expect(data.total).toBeGreaterThan(0);
     expect(sum(data.series)).toBe(data.total);
     expect(data.top.actions.reduce((total: number, entry: { count: number }) => total + entry.count, 0)).toBe(data.total);
@@ -125,68 +64,77 @@ describe('security events', () => {
   });
 
   test('filters narrow every part and travel as variables, never inside the query text', async () => {
-    const before = queries.length;
-    const res = await owner.request('GET', url(BIZ, '?range=7d&action=block&country=us&asn=AS24940'));
+    const before = queries().length;
+    const res = await owner.get(url(BIZ.id, '?range=7d&action=block&country=us&asn=AS24940'));
     expect(res.status).toBe(200);
-    expect(res.json.filters).toEqual({ action: 'block', country: 'US', asn: '24940' });
-    expect(res.json.events.length).toBeGreaterThan(0);
-    for (const event of res.json.events) expect(event).toMatchObject({ action: 'block', country: 'US', asn: '24940' });
-    expect(res.json.top.actions).toEqual([{ value: 'block', count: res.json.total }]);
-    const sent = queries.slice(before).find((entry) => !entry.query.includes('settings {'))!;
+    expect(res.body.filters).toEqual({ action: 'block', country: 'US', asn: '24940' });
+    expect(res.body.events.length).toBeGreaterThan(0);
+    for (const event of res.body.events) expect(event).toMatchObject({ action: 'block', country: 'US', asn: '24940' });
+    expect(res.body.top.actions).toEqual([{ value: 'block', count: res.body.total }]);
+    const sent = queries().slice(before).find((entry) => !entry.query.includes('settings {'))!;
     expect(sent.variables).toMatchObject({ f_action: 'block', f_country: 'US', f_asn: '24940' });
     expect(sent.query).not.toContain('"US"');
     expect(sent.query).toContain('clientCountryName: $f_country');
   });
 
   test('the zone\'s limits are read once and the window stays inside them', async () => {
-    const before = queries.filter((entry) => entry.zone === NARROW && entry.query.includes('settings {')).length;
-    const res = await owner.request('GET', url(NARROW, '?range=7d'));
+    const settingsReads = () => queries().filter((entry) => entry.zone === NARROW.id && entry.query.includes('settings {')).length;
+    const before = settingsReads();
+    const res = await owner.get(url(NARROW.id, '?range=7d'));
     expect(res.status).toBe(200);
-    expect(res.json).toMatchObject({ clamped: true, maxRangeMs: 3 * DAY_S * 1000 });
-    expect(Date.parse(res.json.until) - Date.parse(res.json.since)).toBe(3 * DAY_S * 1000);
-    expect((await owner.request('GET', url(NARROW, '?range=1h'))).json).toMatchObject({ clamped: false, bucket: 'minute' });
-    expect(queries.filter((entry) => entry.zone === NARROW && entry.query.includes('settings {')).length).toBe(before + 1);
+    expect(res.body).toMatchObject({ clamped: true, maxRangeMs: 3 * DAY_S * 1000 });
+    expect(Date.parse(res.body.until) - Date.parse(res.body.since)).toBe(3 * DAY_S * 1000);
+    expect((await owner.get(url(NARROW.id, '?range=1h'))).body).toMatchObject({ clamped: false, bucket: 'minute' });
+    expect(settingsReads()).toBe(before + 1);
   });
 
   test('without the grouped dataset, counts are estimated from sampled events', async () => {
-    const res = await owner.request('GET', url(FREE, '?range=24h'));
+    const res = await owner.get(url(FREE.id, '?range=24h'));
     expect(res.status).toBe(200);
-    const data = res.json;
+    const data = res.body;
     expect(data).toMatchObject({ basis: 'sample', available: true });
     expect(data.sampleSize).toBeGreaterThan(0);
     expect(data.sampleSize).toBeLessThanOrEqual(100);
     expect(sum(data.series)).toBe(data.total);
     const weights = data.top.sources.reduce((total: number, entry: { count: number }) => total + entry.count, 0);
     expect(weights).toBe(data.total);
-    expect(queries.some((entry) => entry.zone === FREE && entry.query.includes('firewallEventsAdaptiveGroups') && !entry.query.includes('settings {'))).toBe(false);
+    expect(queries().some((entry) => entry.zone === FREE.id && entry.query.includes('firewallEventsAdaptiveGroups') && !entry.query.includes('settings {'))).toBe(false);
   });
 
   test('a zone without security events says so without querying them', async () => {
-    const before = queries.length;
-    const res = await owner.request('GET', url(OFF));
+    const before = queries().length;
+    const res = await owner.get(url(OFF.id));
     expect(res.status).toBe(200);
-    expect(res.json).toMatchObject({ available: false, total: 0, events: [] });
-    expect(queries.slice(before).every((entry) => entry.query.includes('settings {'))).toBe(true);
+    expect(res.body).toMatchObject({ available: false, total: 0, events: [] });
+    expect(queries().length).toBeGreaterThan(before);
+    expect(queries().slice(before).every((entry) => entry.query.includes('settings {'))).toBe(true);
   });
 
   test('invalid filters are refused before reaching Cloudflare', async () => {
-    const before = queries.length;
-    const res = await owner.request('GET', url(BIZ, '?range=2d&ip=10.0.0&country=USA&path=admin&ray=xyz&extra=1'));
+    const before = queries().length;
+    const res = await owner.get(url(BIZ.id, '?range=2d&ip=10.0.0&country=USA&path=admin&ray=xyz&extra=1'));
     expect(res.status).toBe(400);
-    const paths = res.json.issues.map((issue: { path: string }) => issue.path);
+    const paths = res.body.issues.map((issue: { path: string }) => issue.path);
     expect(paths).toEqual(expect.arrayContaining(['range', 'ip', 'country', 'path', 'ray']));
-    expect(queries.length).toBe(before);
-    const ray = await owner.request('GET', url(BIZ, '?ray=8D4B2C1E9F3A7B21-SJC'));
+    expect(queries().length).toBe(before);
+    const ray = await owner.get(url(BIZ.id, '?ray=8D4B2C1E9F3A7B21-SJC'));
     expect(ray.status).toBe(200);
-    expect(ray.json.filters).toEqual({ ray: '8d4b2c1e9f3a7b21' });
-    expect(ray.json.total).toBe(0);
+    expect(ray.body.filters).toEqual({ ray: '8d4b2c1e9f3a7b21' });
+    expect(ray.body.total).toBe(0);
   });
 
   test('upstream errors surface as errors; access follows zone scope', async () => {
-    const broken = await owner.request('GET', url(BROKEN));
+    const broken = await owner.get(url(BROKEN.id));
     expect(broken.status).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(broken.json)).toContain('query cost exceeded');
-    expect((await reader.request('GET', url(BIZ))).status).toBe(200);
-    expect([403, 404]).toContain((await reader.request('GET', url(FREE))).status);
+    expect(JSON.stringify(broken.body)).toContain('simulated upstream failure');
+    // A GraphQL error on the events query itself (the limits read fine).
+    h.override('POST', /^\/graphql$/, (call) => isSettings(call) ? undefined : Response.json({ data: null, errors: [{ message: 'query cost exceeded' }] }), { once: true });
+    const costly = await owner.get(url(zoneByName('northwind.example').id));
+    expect(costly.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(costly.body)).toContain('query cost exceeded');
+
+    expect((await h.anonymous().get(url(BIZ.id))).status).toBe(401);
+    expect((await reader.get(url(BIZ.id))).status).toBe(200);
+    expect([403, 404]).toContain((await reader.get(url(FREE.id))).status);
   });
 });

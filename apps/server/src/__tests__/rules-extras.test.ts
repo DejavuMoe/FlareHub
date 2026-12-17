@@ -1,125 +1,52 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
+import { afterAll, describe, expect, mock, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { BUILTIN_ROLE_IDS } from '@flarehub/shared';
 import { categoryForOperation, initOpenApiCategories, OPENAPI_CATEGORIES } from '../services/openapi-index';
 import { evaluateRulesetDryRun, explainExpression, probeLiveUrl } from '../services/rule-evaluator';
+import { demoHarness } from './harness';
 
-const dataDir = mkdtempSync(join(tmpdir(), 'flarehub-rules-extras-'));
-const origin = 'http://localhost:3456';
-process.env.FLAREHUB_DATA_DIR = dataDir;
-process.env.FLAREHUB_ORIGIN = origin;
-process.env.FLAREHUB_WEB_DIST = join(dataDir, 'no-web-dist');
-delete process.env.FLAREHUB_DB_PATH;
-delete process.env.FLAREHUB_MASTER_KEY;
-delete process.env.FLAREHUB_MASTER_KEY_FILE;
-
-const { config } = await import('../config');
-config.dataDir = dataDir;
-config.dbPath = join(dataDir, 'flarehub.db');
-config.masterKeyPath = join(dataDir, 'master.key');
-config.webDistDir = join(dataDir, 'no-web-dist');
-
-const database = await import('../db');
-const { createApp } = await import('../app');
-const { setCloudflareFetch } = await import('../cloudflare/client');
-const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
+// Rule previews, the live URL probe and zone / account extras against the demo's fake Cloudflare: Northwind's Free
+// labs zone (DNSSEC off; a custom rule this file adds in front of its seeded, disabled one) and its shop zone, which
+// stays outside the zone-scoped reader's reach.
+const h = await demoHarness('rules-extras');
+const { accountByKey, zoneByName } = await import('../demo/data');
+const { dispatch } = await import('../demo/router');
 const { auditZoneRulesets } = await import('../services/rule-templates');
-
-let app: ReturnType<typeof createApp>;
-const zone = '/api/zones/zone-a';
-const lists = '/api/accounts/acc-a/rules/lists';
-const token = 'cf-rules-extras-test-token';
+const northwind = accountByKey('northwind');
+const labs = zoneByName('northwind-labs.example');
+const shop = zoneByName('northwind-shop.example');
+const zone = `/api/zones/${labs.id}`;
+const lists = `/api/accounts/${northwind.id}/rules/lists`;
+const WAF = 'http_request_firewall_custom';
 const storedExpression = 'starts_with(http.request.uri.path, "/admin/") and not cf.client.bot';
 const mockRequest = { url: 'https://example.com/admin/entry?next=home', verifiedBot: false };
 
-class Client {
-  private cookie = '';
-
-  async request(method: string, path: string, body?: unknown) {
-    const headers = new Headers({ cookie: this.cookie });
-    if (body !== undefined) headers.set('content-type', 'application/json');
-    const response = await app.request(origin + path, { method, headers, body: JSON.stringify(body) });
-    this.cookie = response.headers.getSetCookie()[0]?.split(';')[0] ?? this.cookie;
-    const json = await response.json() as any;
-    return { status: response.status, json };
-  }
-}
-
-const owner = new Client();
-const reader = new Client();
-const anon = new Client();
-const calls: string[] = [];
-let dnssec: Record<string, unknown> = { status: 'disabled' };
-const envelope = (result: unknown, result_info?: { total_pages: number }) =>
-  Response.json({ success: true, result, result_info, errors: [], messages: [] });
-
-beforeAll(async () => {
-  database.openDatabase(config.dbPath);
-  database.initDatabase();
-  app = createApp();
-  cfRateLimiter.reset();
-  setCloudflareFetch(async (input, init) => {
-    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + token);
-    const url = new URL(input);
-    const path = url.pathname.replace(/^\/client\/v4/, '');
-    const method = init?.method ?? 'GET';
-    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    calls.push(method + ' ' + path);
-    switch (method + ' ' + path) {
-      case 'GET /user/tokens/verify':
-        return envelope({ id: 'token', status: 'active' });
-      case 'GET /accounts':
-        return envelope([{ id: 'acc-a', name: 'Example account' }]);
-      case 'GET /zones':
-        return envelope([
-          { id: 'zone-a', name: 'example.com', status: 'active', account: { id: 'acc-a' }, plan: { legacy_id: 'free' } },
-          { id: 'zone-b', name: 'example.net', status: 'active', account: { id: 'acc-a' }, plan: { legacy_id: 'free' } },
-        ]);
-      case 'GET /zones/zone-a/dnssec':
-        return envelope(dnssec);
-      case 'PATCH /zones/zone-a/dnssec':
-        dnssec = { ...dnssec, ...body };
-        return envelope(dnssec);
-      case 'GET /accounts/acc-a/rules/lists':
-        return envelope([{ id: 'list-1', name: 'site_moves', kind: 'redirect' }]);
-      case 'GET /zones/zone-a/rulesets/phases/http_request_firewall_custom/entrypoint':
-        return envelope({ id: 'waf', rules: [{ id: 'admin', action: 'block', expression: storedExpression }] });
-      default:
-        return Response.json({ success: false, errors: [{ code: 1001, message: 'Not found' }] }, { status: 404 });
-    }
+/** Talks to the fake past FlareHub (not recorded in `h.calls`). */
+async function upstream(method: string, path: string, body?: unknown) {
+  const res = await dispatch(`https://api.cloudflare.com/client/v4${path}`, {
+    method, headers: { authorization: `Bearer ${northwind.credential.secret}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-
-  const password = 'test-password-rules-1';
-  expect((await owner.request('POST', '/api/auth/bootstrap', { email: 'owner@example.com', password })).status).toBe(201);
-  const credential = await owner.request('POST', '/api/credentials', { name: 'Test', authType: 'user_token', secret: token });
-  expect(credential.status).toBe(201);
-  expect(credential.json.sync).toMatchObject({ zones: 2, accounts: 1 });
-  const email = 'reader@example.com';
-  expect((await owner.request('POST', '/api/rbac/users', {
-    email, password, bindings: [{ roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType: 'zone', scopeId: 'zone-a' }],
-  })).status).toBe(201);
-  expect((await reader.request('POST', '/api/auth/login', { email, password })).status).toBe(200);
-});
-
-afterAll(() => {
-  setCloudflareFetch();
-  cfRateLimiter.reset();
-  database.sqlite.close();
-  try {
-    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  } catch {
-    // Windows may hold SQLite WAL handles briefly (EBUSY); the temp dir is harmless.
-  }
-});
-
-function auditEntries(action: string) {
-  return database.sqlite.query<{ status: string; target_scope: string }, [string]>(
-    'SELECT status, target_scope FROM audit_logs WHERE action = ?'
-  ).all(action);
+  return (await res.json()) as { success: boolean; result: any };
 }
+
+const owner = await h.owner('northwind');
+const reader = await h.user('viewer', { zone: labs.id });
+const anon = h.anonymous();
+const dnssecBefore = (await upstream('GET', `/zones/${labs.id}/dnssec`)).result;
+const waf = (await upstream('GET', `/zones/${labs.id}/rulesets/phases/${WAF}/entrypoint`)).result as { id: string; rules: any[] };
+// The stored rule the dry run stops at, in front of the seeded ones.
+const added = await upstream('POST', `/zones/${labs.id}/rulesets/${waf.id}/rules`, {
+  description: 'Admin area', expression: storedExpression, action: 'block', position: { index: 1 },
+});
+const adminRule = added.result.rules[0] as { id: string; expression: string };
+const storedRules = added.result.rules as unknown[];
+
+afterAll(async () => {
+  // The fake is shared by every test file of the run: put the zone back as it was.
+  await upstream('DELETE', `/zones/${labs.id}/rulesets/${waf.id}/rules/${adminRule.id}`);
+  await upstream('PATCH', `/zones/${labs.id}/dnssec`, { status: dnssecBefore.status, dnssec_use_nsec3: dnssecBefore.dnssec_use_nsec3 });
+  h.cleanup();
+});
 
 describe('Wirefilter previews', () => {
   test('explains grouping, negation and raw literals in both languages', () => {
@@ -192,25 +119,26 @@ describe('Wirefilter previews', () => {
   });
 
   test('retrieves user templates, explains, and evaluates stored or draft rules through the scoped API', async () => {
-    expect((await anon.request('GET', '/api/rules/templates')).status).toBe(401);
+    expect(adminRule.expression).toBe(storedExpression);
+    expect((await anon.get('/api/rules/templates')).status).toBe(401);
     // Templates are user-managed: a fresh installation ships none.
-    expect((await reader.request('GET', '/api/rules/templates')).json).toEqual({ templates: [] });
-    const explanation = await reader.request('POST', '/api/rules/explain', { expression: 'ssl' });
-    expect(explanation.json).toEqual({ zh: '使用 HTTPS', en: 'Uses HTTPS', clauses: ['ssl'] });
-    expect((await reader.request('POST', '/api/rules/explain', { expression: 'ssl and' })).status).toBe(400);
+    expect((await reader.get('/api/rules/templates')).body).toEqual({ templates: [] });
+    const explanation = await reader.post('/api/rules/explain', { expression: 'ssl' });
+    expect(explanation.body).toEqual({ zh: '使用 HTTPS', en: 'Uses HTTPS', clauses: ['ssl'] });
+    expect((await reader.post('/api/rules/explain', { expression: 'ssl and' })).status).toBe(400);
 
-    const stored = await reader.request('POST', zone + '/rulesets/dry-run', { request: mockRequest });
-    expect(stored.json).toMatchObject({ finalAction: 'block', stoppedAtRuleId: 'admin' });
-    const audited = await reader.request('GET', zone + '/rulesets?phase=http_request_firewall_custom');
-    expect(audited.json.audit).toMatchObject({ quota: [{ phase: 'http_request_firewall_custom', used: 1, limit: 5 }] });
-    expect(audited.json.audit.recommendations).toBeUndefined();
-    const mark = calls.length;
-    const draft = await reader.request('POST', zone + '/rulesets/dry-run', {
+    const stored = await reader.post(zone + '/rulesets/dry-run', { request: mockRequest });
+    expect(stored.body).toMatchObject({ finalAction: 'block', stoppedAtRuleId: adminRule.id });
+    const audited = await reader.get(zone + `/rulesets?phase=${WAF}`);
+    expect(audited.body.audit).toMatchObject({ quota: [{ phase: WAF, used: storedRules.length, limit: 5 }] });
+    expect(audited.body.audit.recommendations).toBeUndefined();
+    const mark = h.calls.length;
+    const draft = await reader.post(zone + '/rulesets/dry-run', {
       phase: 'http_request_dynamic_redirect', rules: [{ expression: 'ssl', action: 'redirect' }], request: mockRequest,
     });
-    expect(draft.json.finalAction).toBe('redirect');
-    expect((await reader.request('POST', '/api/zones/zone-b/rulesets/dry-run', { request: mockRequest })).status).toBe(404);
-    expect(calls).toHaveLength(mark);
+    expect(draft.body.finalAction).toBe('redirect');
+    expect((await reader.post(`/api/zones/${shop.id}/rulesets/dry-run`, { request: mockRequest })).status).toBe(404);
+    expect(h.calls).toHaveLength(mark);
   });
 
   test('audits quotas, disabled rules and duplicates without hardcoded baseline recommendations', () => {
@@ -276,31 +204,44 @@ describe('live URL probe', () => {
 
   test('requires zone access at the probe route', async () => {
     const data = { url: 'http://localhost/' };
-    expect((await anon.request('POST', zone + '/rulesets/probe', data)).status).toBe(401);
-    expect((await reader.request('POST', '/api/zones/zone-b/rulesets/probe', data)).status).toBe(404);
-    expect((await reader.request('POST', zone + '/rulesets/probe', data)).status).toBe(400);
+    expect((await anon.post(zone + '/rulesets/probe', data)).status).toBe(401);
+    expect((await reader.post(`/api/zones/${shop.id}/rulesets/probe`, data)).status).toBe(404);
+    expect((await reader.post(zone + '/rulesets/probe', data)).status).toBe(400);
   });
 });
 
 describe('Cloudflare zone and account extras', () => {
   test('reads and updates DNSSEC with scoped RBAC and a write audit', async () => {
     const path = zone + '/dnssec';
-    expect((await reader.request('GET', path)).json).toEqual({ dnssec: { status: 'disabled' } });
-    expect((await reader.request('GET', '/api/zones/zone-b/dnssec')).status).toBe(404);
-    const mark = calls.length;
-    expect((await reader.request('PATCH', path, { status: 'active' })).status).toBe(403);
-    expect((await owner.request('PATCH', path, { status: 'pending' })).status).toBe(400);
-    expect(calls).toHaveLength(mark);
-    expect((await owner.request('PATCH', path, { status: 'active', dnssec_use_nsec3: true })).json).toEqual({
-      dnssec: { status: 'active', dnssec_use_nsec3: true },
-    });
-    expect((await reader.request('GET', path)).json.dnssec.status).toBe('active');
-    expect(auditEntries('dnssec.update')).toEqual([{ status: 'ok', target_scope: 'zone:zone-a' }]);
+    expect(dnssecBefore.status).toBe('disabled');
+    expect((await reader.get(path)).body).toEqual({ dnssec: dnssecBefore });
+    expect((await reader.get(`/api/zones/${shop.id}/dnssec`)).status).toBe(404);
+    const mark = h.writes('/dnssec').length;
+    expect((await reader.patch(path, { status: 'active' })).status).toBe(403);
+    expect((await owner.patch(path, { status: 'pending' })).status).toBe(400);
+    expect(h.writes('/dnssec')).toHaveLength(mark);
+    const enabled = await owner.patch(path, { status: 'active', dnssec_use_nsec3: true });
+    expect(enabled.status).toBe(200);
+    // Signing starts at once; Cloudflare reports pending until the DS record is published at the registrar.
+    expect(enabled.body.dnssec).toMatchObject({ status: 'pending', dnssec_use_nsec3: true, ds: expect.any(String) });
+    expect(h.writes('/dnssec').at(-1)).toMatchObject({ method: 'PATCH', path: `/zones/${labs.id}/dnssec`, body: { status: 'active', dnssec_use_nsec3: true } });
+    expect((await reader.get(path)).body.dnssec.status).toBe('pending');
+    expect(h.audits('dnssec.update')).toEqual([expect.objectContaining({ status: 'ok', targetScope: `zone:${labs.id}` })]);
+
+    h.override('PATCH', /\/dnssec$/, () => h.cfError(400, 1004, 'DNSSEC cannot be disabled while the DS record is published'), { once: true });
+    const refused = await owner.patch(path, { status: 'disabled' });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.body).toMatchObject({ cfStatus: 400 });
+    expect(h.audits('dnssec.update').at(-1)).toMatchObject({ status: 'error' });
   });
 
   test('lists bulk redirects for an account and rejects a zone-only binding', async () => {
-    expect((await reader.request('GET', lists)).status).toBe(404);
-    expect((await owner.request('GET', lists)).json.lists).toEqual([{ id: 'list-1', name: 'site_moves', kind: 'redirect' }]);
+    expect((await reader.get(lists)).status).toBe(404);
+    const expected = (await upstream('GET', `/accounts/${northwind.id}/rules/lists`)).result as Array<{ id: string; name: string; kind: string }>;
+    expect(expected.some((list) => list.kind === 'redirect')).toBe(true);
+    const res = await owner.get(lists);
+    expect(res.status).toBe(200);
+    expect(res.body.lists.map((list: any) => [list.id, list.name, list.kind])).toEqual(expected.map((list) => [list.id, list.name, list.kind]));
   });
 });
 
@@ -327,20 +268,20 @@ describe('OpenAPI catalog', () => {
   });
 
   test('counts seed operations and combines category with pagination, method and FTS filters', async () => {
-    const meta = await owner.request('GET', '/api/openapi/meta');
+    const meta = await owner.get('/api/openapi/meta');
     expect(meta.status).toBe(200);
-    expect(meta.json.categories.map(({ id }: { id: string }) => id)).toEqual([...OPENAPI_CATEGORIES]);
-    expect(meta.json.categories.reduce((sum: number, { count }: { count: number }) => sum + count, 0)).toBe(meta.json.operationCount);
-    expect(meta.json.categories.every(({ count }: { count: number }) => count > 0)).toBe(true);
+    expect(meta.body.categories.map(({ id }: { id: string }) => id)).toEqual([...OPENAPI_CATEGORIES]);
+    expect(meta.body.categories.reduce((sum: number, { count }: { count: number }) => sum + count, 0)).toBe(meta.body.operationCount);
+    expect(meta.body.categories.every(({ count }: { count: number }) => count > 0)).toBe(true);
 
     const path = '/api/openapi/search?category=dns&method=GET';
-    const all = await owner.request('GET', path);
-    const page = await owner.request('GET', path + '&offset=1&limit=1');
-    expect(all.json.total).toBeGreaterThan(1);
-    expect(page.json).toMatchObject({ total: all.json.total, category: 'dns', results: [all.json.results[1]] });
-    const fts = await owner.request('GET', path + '&q=dnssec');
-    expect(fts.json.results).toEqual([expect.objectContaining({ method: 'GET', category: 'dns', path: '/zones/{zone_id}/dnssec' })]);
-    expect((await owner.request('GET', '/api/openapi/search?category=ssl_tls&q=dnssec')).json.total).toBe(0);
-    expect((await owner.request('GET', '/api/openapi/search?category=unknown')).status).toBe(400);
+    const all = await owner.get(path);
+    const page = await owner.get(path + '&offset=1&limit=1');
+    expect(all.body.total).toBeGreaterThan(1);
+    expect(page.body).toMatchObject({ total: all.body.total, category: 'dns', results: [all.body.results[1]] });
+    const fts = await owner.get(path + '&q=dnssec');
+    expect(fts.body.results[0]).toEqual(expect.objectContaining({ method: 'GET', category: 'dns', path: '/zones/{zone_id}/dnssec' }));
+    expect((await owner.get('/api/openapi/search?category=ssl_tls&q=dnssec')).body.total).toBe(0);
+    expect((await owner.get('/api/openapi/search?category=unknown')).status).toBe(400);
   });
 });

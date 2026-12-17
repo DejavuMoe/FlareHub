@@ -1,207 +1,148 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { BUILTIN_ROLE_IDS } from '@flarehub/shared';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { demoHarness } from './harness';
 
-const dataDir = mkdtempSync(join(tmpdir(), 'flarehub-bots-'));
-const origin = 'http://localhost:3459';
-process.env.FLAREHUB_DATA_DIR = dataDir;
-process.env.FLAREHUB_ORIGIN = origin;
-process.env.FLAREHUB_WEB_DIST = join(dataDir, 'no-web-dist');
-delete process.env.FLAREHUB_DB_PATH;
-delete process.env.FLAREHUB_MASTER_KEY;
-delete process.env.FLAREHUB_MASTER_KEY_FILE;
+// Bot protection against the demo's fake Cloudflare: Northwind's Free labs zone (Bot Fight Mode, with a Super Bot
+// Fight Mode setting left over from its Pro days), its Pro CDN zone (Super Bot Fight Mode for Pro), the Business shop
+// (Super Bot Fight Mode for Business) and northwind.example (Bot Management).
+const h = await demoHarness('bots');
+const { accountByKey, zoneByName } = await import('../demo/data');
+const { dispatch } = await import('../demo/router');
+const free = zoneByName('northwind-labs.example');
+const pro = zoneByName('northwind-cdn.example');
+const biz = zoneByName('northwind-shop.example');
+const ent = zoneByName('northwind.example');
+const base = (zoneId: string) => `/api/zones/${zoneId}/bots`;
+const botWrites = () => h.writes('/bot_management');
 
-const { config } = await import('../config');
-config.dataDir = dataDir;
-config.dbPath = join(dataDir, 'flarehub.db');
-config.masterKeyPath = join(dataDir, 'master.key');
-config.webDistDir = join(dataDir, 'no-web-dist');
-
-const database = await import('../db');
-const { createApp } = await import('../app');
-const { setCloudflareFetch } = await import('../cloudflare/client');
-const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
-
-let app: ReturnType<typeof createApp>;
-const token = 'cf-bots-test-token';
-const FREE_ZONE = 'zone-bot-free';
-const PRO_ZONE = 'zone-bot-pro';
-const ENT_ZONE = 'zone-bot-ent';
-const base = (zone: string) => `/api/zones/${zone}/bots`;
-
-class Client {
-  private cookie = '';
-
-  async request(method: string, path: string, body?: unknown) {
-    const headers = new Headers({ cookie: this.cookie });
-    if (body !== undefined) headers.set('content-type', 'application/json');
-    const response = await app.request(origin + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    this.cookie = response.headers.getSetCookie()[0]?.split(';')[0] ?? this.cookie;
-    return { status: response.status, json: await response.json() as any };
-  }
-}
-
-const owner = new Client();
-const reader = new Client();
-
-// ---- Fake Cloudflare: one bot configuration per zone, shaped by its product -------------------------
-
-const COMMON = { enable_js: true, ai_bots_protection: 'block', crawler_protection: 'disabled', is_robots_txt_managed: false, ai_training: 'disabled', using_latest_model: true };
-const PRODUCT_FIELDS: Record<string, string[]> = {
-  [FREE_ZONE]: ['fight_mode'],
-  [PRO_ZONE]: ['sbfm_definitely_automated', 'sbfm_verified_bots', 'sbfm_static_resource_protection', 'optimize_wordpress'],
-  [ENT_ZONE]: ['auto_update_model', 'bm_cookie_enabled', 'suppress_session_score'],
-};
-const configs = new Map<string, Record<string, unknown>>();
-const calls: Array<{ method: string; path: string; body?: any }> = [];
-
-function seed() {
-  configs.set(FREE_ZONE, { ...COMMON, fight_mode: true, stale_zone_configuration: { sbfm_definitely_automated: 'block', sbfm_likely_automated: null } });
-  configs.set(PRO_ZONE, { ...COMMON, sbfm_definitely_automated: 'managed_challenge', sbfm_verified_bots: 'allow', sbfm_static_resource_protection: false, optimize_wordpress: false });
-  configs.set(ENT_ZONE, { ...COMMON, auto_update_model: true, bm_cookie_enabled: true, suppress_session_score: false, ai_agents: { openai_agent: 'disabled' } });
-}
-
-const envelope = (result: unknown) => Response.json({ success: true, result, errors: [], messages: [] });
-const failure = (status: number, code: number, message: string) =>
-  Response.json({ success: false, result: null, errors: [{ code, message }], messages: [] }, { status });
-
-beforeAll(async () => {
-  database.openDatabase(config.dbPath);
-  database.initDatabase();
-  app = createApp();
-  cfRateLimiter.reset();
-  seed();
-  setCloudflareFetch(async (input, init) => {
-    const url = new URL(input);
-    const path = url.pathname.replace(/^\/client\/v4/, '');
-    const method = init?.method ?? 'GET';
-    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    calls.push({ method, path, body });
-    if (method === 'GET' && path === '/user/tokens/verify') return envelope({ id: 'token', status: 'active' });
-    if (method === 'GET' && path === '/accounts') return envelope([{ id: 'acc-bots', name: 'Bots account' }]);
-    if (method === 'GET' && path === '/zones') {
-      return envelope([
-        { id: FREE_ZONE, name: 'blog.example', status: 'active', account: { id: 'acc-bots' }, plan: { legacy_id: 'free' } },
-        { id: PRO_ZONE, name: 'shop.example', status: 'active', account: { id: 'acc-bots' }, plan: { legacy_id: 'pro' } },
-        { id: ENT_ZONE, name: 'bank.example', status: 'active', account: { id: 'acc-bots' }, plan: { legacy_id: 'enterprise' } },
-      ]);
-    }
-    const zone = /^\/zones\/(zone-bot-[a-z]+)\/bot_management$/.exec(path)?.[1];
-    if (!zone) return failure(404, 1001, `No route for ${method} ${path}`);
-    const current = configs.get(zone)!;
-    if (method === 'PUT') {
-      const allowed = new Set([...Object.keys(COMMON), 'jsd_api_results_enabled', 'content_bots_protection', 'ai_agents', ...PRODUCT_FIELDS[zone]!]);
-      const foreign = Object.keys(body).filter((key) => !allowed.has(key));
-      if (foreign.length) return failure(400, 1004, `invalid fields: ${foreign.join(', ')}`);
-      Object.assign(current, body);
-    }
-    return envelope({ ...current });
+/** The fake's own bot configuration of a zone, read past FlareHub (not recorded in `h.calls`). */
+async function upstream(zoneId: string, method = 'GET', body?: unknown): Promise<Record<string, any>> {
+  const res = await dispatch(`https://api.cloudflare.com/client/v4/zones/${zoneId}/bot_management`, {
+    method, headers: { authorization: `Bearer ${accountByKey('northwind').credential.secret}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-
-  const password = 'test-password-bots-1';
-  expect((await owner.request('POST', '/api/auth/bootstrap', { email: 'owner@example.com', password })).status).toBe(201);
-  expect((await owner.request('POST', '/api/credentials', { name: 'Test', authType: 'user_token', secret: token })).status).toBe(201);
-  expect((await owner.request('POST', '/api/rbac/users', {
-    email: 'reader@example.com', password, bindings: [{ roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType: 'zone', scopeId: PRO_ZONE }],
-  })).status).toBe(201);
-  expect((await reader.request('POST', '/api/auth/login', { email: 'reader@example.com', password })).status).toBe(200);
-});
-
-afterAll(() => {
-  setCloudflareFetch();
-  cfRateLimiter.reset();
-  database.sqlite.close();
-  try {
-    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  } catch {
-    // Windows may hold SQLite WAL handles briefly (EBUSY); the temp dir is harmless.
-  }
-});
-
-function audits(action: string) {
-  return database.sqlite.query<{ status: string; summary: string }, [string]>(
-    'SELECT status, summary FROM audit_logs WHERE action = ? ORDER BY created_at'
-  ).all(action);
+  return ((await res.json()) as { result: Record<string, any> }).result;
 }
+/** What Cloudflare reports but does not accept back. */
+const writable = ({ using_latest_model: _latest, stale_zone_configuration: _stale, ...rest }: Record<string, any>) => rest;
 
-const writes = (mark: number) => calls.slice(mark).filter((call) => call.method !== 'GET');
+const owner = await h.owner('northwind');
+const viewer = await h.user('viewer', { zone: pro.id });
+const original = new Map<string, Record<string, any>>();
+for (const zone of [free, pro, biz, ent]) original.set(zone.id, await upstream(zone.id));
+
+afterAll(async () => {
+  // The fake is shared by every test file of the run: put the configurations back.
+  for (const [zoneId, state] of original) await upstream(zoneId, 'PUT', writable(state));
+  h.cleanup();
+});
 
 describe('bot protection', () => {
   test('reads each zone\'s product with only its settings, and what an earlier plan left active', async () => {
-    const free = await owner.request('GET', base(FREE_ZONE));
-    expect(free.status).toBe(200);
-    expect(free.json).toMatchObject({ zone: { plan: 'free' }, variant: 'fight_mode', usingLatestModel: true, stale: { sbfm_definitely_automated: 'block' } });
-    expect(free.json.settings).toEqual({ fight_mode: true, enable_js: true, ai_bots_protection: 'block', crawler_protection: 'disabled', is_robots_txt_managed: false, ai_training: 'disabled' });
-    expect((await owner.request('GET', base(PRO_ZONE))).json).toMatchObject({ variant: 'sbfm_pro', stale: null, settings: { sbfm_definitely_automated: 'managed_challenge' } });
-    const ent = await owner.request('GET', base(ENT_ZONE));
-    expect(ent.json).toMatchObject({ variant: 'enterprise', settings: { auto_update_model: true, ai_agents: { openai_agent: 'disabled' } } });
-    expect(ent.json.settings).not.toHaveProperty('fight_mode');
+    const labs = await owner.get(base(free.id));
+    expect(labs.status).toBe(200);
+    expect(labs.body).toMatchObject({
+      zone: { plan: 'free' }, variant: 'fight_mode', usingLatestModel: true, stale: original.get(free.id)!.stale_zone_configuration,
+    });
+    expect(labs.body.stale).toEqual({ sbfm_definitely_automated: expect.any(String) });
+    // Everything Cloudflare reports except the read-only fields.
+    expect(labs.body.settings).toEqual(writable(original.get(free.id)!));
+    expect(labs.body.settings).toHaveProperty('fight_mode');
+
+    const cdn = await owner.get(base(pro.id));
+    expect(cdn.body).toMatchObject({
+      variant: 'sbfm_pro', stale: null, settings: { sbfm_definitely_automated: original.get(pro.id)!.sbfm_definitely_automated },
+    });
+    expect(cdn.body.settings).not.toHaveProperty('sbfm_likely_automated');
+    expect((await owner.get(base(biz.id))).body).toMatchObject({
+      variant: 'sbfm_biz', settings: { sbfm_likely_automated: original.get(biz.id)!.sbfm_likely_automated },
+    });
+    const bm = await owner.get(base(ent.id));
+    expect(bm.body).toMatchObject({ variant: 'enterprise', settings: { auto_update_model: true, ai_agents: original.get(ent.id)!.ai_agents } });
+    expect(bm.body.settings).not.toHaveProperty('fight_mode');
+    expect(bm.body.settings).not.toHaveProperty('sbfm_definitely_automated');
   });
 
   test('a change goes through a snapshot-tracked PUT of the whole configuration; the same values change nothing', async () => {
-    const mark = calls.length;
-    const res = await owner.request('PATCH', base(PRO_ZONE), { sbfm_definitely_automated: 'block', ai_bots_protection: 'disabled' });
+    const before = original.get(pro.id)!;
+    expect(before).toMatchObject({ sbfm_definitely_automated: 'managed_challenge', ai_bots_protection: 'block' });
+    const mark = botWrites().length;
+    const res = await owner.patch(base(pro.id), { sbfm_definitely_automated: 'block', ai_bots_protection: 'disabled' });
     expect(res.status).toBe(200);
-    expect(res.json).toMatchObject({ changed: true, overview: { settings: { sbfm_definitely_automated: 'block', ai_bots_protection: 'disabled' } } });
-    const [put] = writes(mark);
-    expect(put).toMatchObject({ method: 'PUT', path: `/zones/${PRO_ZONE}/bot_management` });
+    expect(res.body).toMatchObject({ changed: true, overview: { settings: { sbfm_definitely_automated: 'block', ai_bots_protection: 'disabled' } } });
+    const [put] = botWrites().slice(mark);
+    expect(put).toMatchObject({ method: 'PUT', path: `/zones/${pro.id}/bot_management` });
     // Read-only fields stay out; the settings not changed are sent as they were.
-    expect(put!.body).toEqual({
-      enable_js: true, ai_bots_protection: 'disabled', crawler_protection: 'disabled', is_robots_txt_managed: false, ai_training: 'disabled',
-      sbfm_definitely_automated: 'block', sbfm_verified_bots: 'allow', sbfm_static_resource_protection: false, optimize_wordpress: false,
-    });
-    expect(audits('bots.update')).toEqual([expect.objectContaining({
+    expect(put!.body).toEqual({ ...writable(before), sbfm_definitely_automated: 'block', ai_bots_protection: 'disabled' });
+    expect(await upstream(pro.id)).toMatchObject({ sbfm_definitely_automated: 'block', ai_bots_protection: 'disabled' });
+    expect(h.audits('bots.update')).toEqual([expect.objectContaining({
       status: 'ok', summary: expect.stringContaining('Update bot protection: sbfm_definitely_automated managed_challenge → block; ai_bots_protection block → disabled'),
     })]);
-    const again = await owner.request('PATCH', base(PRO_ZONE), { sbfm_definitely_automated: 'block' });
-    expect(again.json).toMatchObject({ changed: false, snapshotId: null });
-    expect(writes(mark)).toHaveLength(1);
+    const again = await owner.patch(base(pro.id), { sbfm_definitely_automated: 'block' });
+    expect(again.body).toMatchObject({ changed: false, snapshotId: null });
+    expect(botWrites()).toHaveLength(mark + 1);
   });
 
   test('settings of another product are refused before Cloudflare', async () => {
-    const mark = calls.length;
+    const mark = botWrites().length;
     for (const [zone, body] of [
-      [PRO_ZONE, { fight_mode: false }],
-      [PRO_ZONE, { sbfm_likely_automated: 'block' }],
-      [FREE_ZONE, { sbfm_verified_bots: 'block' }],
-      [FREE_ZONE, { auto_update_model: false }],
-      [ENT_ZONE, { sbfm_definitely_automated: 'block' }],
+      [pro, { fight_mode: false }],
+      [pro, { sbfm_likely_automated: 'block' }],
+      [free, { sbfm_verified_bots: 'block' }],
+      [free, { auto_update_model: false }],
+      [biz, { fight_mode: true }],
+      [ent, { sbfm_definitely_automated: 'block' }],
     ] as const) {
-      const res = await owner.request('PATCH', base(zone), body);
+      const res = await owner.patch(base(zone.id), body);
       expect(res.status).toBe(422);
-      expect(res.json.issues[0]).toMatchObject({ code: 'plan_required', path: [Object.keys(body)[0]] });
+      expect(res.body.issues[0]).toMatchObject({ code: 'plan_required', path: [Object.keys(body)[0]] });
     }
-    expect(writes(mark)).toEqual([]);
+    expect(botWrites()).toHaveLength(mark);
   });
 
   test('validates values', async () => {
-    expect((await owner.request('PATCH', base(FREE_ZONE), { ai_training: 'maybe' })).status).toBe(400);
-    expect((await owner.request('PATCH', base(FREE_ZONE), { fight_mode: 'yes' })).status).toBe(400);
-    expect((await owner.request('PATCH', base(FREE_ZONE), { using_latest_model: false })).status).toBe(400);
-    expect((await owner.request('PATCH', base(FREE_ZONE), {})).status).toBe(400);
-    expect((await owner.request('PATCH', base(ENT_ZONE), { ai_agents: { 'Not An Agent': 'block' } })).status).toBe(400);
-    expect((await owner.request('PATCH', base(ENT_ZONE), { ai_agents: { openai_agent: 'block', anthropic_agent: 'only_on_ad_pages' } })).status).toBe(200);
-    expect(configs.get(ENT_ZONE)!.ai_agents).toEqual({ openai_agent: 'block', anthropic_agent: 'only_on_ad_pages' });
+    const mark = botWrites().length;
+    expect((await owner.patch(base(free.id), { ai_training: 'maybe' })).status).toBe(400);
+    expect((await owner.patch(base(free.id), { fight_mode: 'yes' })).status).toBe(400);
+    expect((await owner.patch(base(free.id), { using_latest_model: false })).status).toBe(400);
+    expect((await owner.patch(base(free.id), {})).status).toBe(400);
+    expect((await owner.patch(base(ent.id), { ai_agents: { 'Not An Agent': 'block' } })).status).toBe(400);
+    expect(botWrites()).toHaveLength(mark);
+    const agents = { openai_agent: 'block', anthropic_agent: 'only_on_ad_pages' };
+    expect((await owner.patch(base(ent.id), { ai_agents: agents })).status).toBe(200);
+    expect((await upstream(ent.id)).ai_agents).toEqual(agents);
   });
 
   test('viewers read but cannot change bot protection', async () => {
-    expect((await reader.request('GET', base(PRO_ZONE))).status).toBe(200);
-    expect((await reader.request('PATCH', base(PRO_ZONE), { enable_js: false })).status).toBe(403);
+    expect((await viewer.get(base(pro.id))).status).toBe(200);
+    expect((await viewer.patch(base(pro.id), { enable_js: false })).status).toBe(403);
+    // Outside the viewer's zone, the zone does not exist.
+    expect((await viewer.get(base(free.id))).status).toBe(404);
+  });
+
+  test('a Cloudflare refusal is returned and audited', async () => {
+    h.override('PUT', /\/bot_management$/, () => h.cfError(403, 10000, 'Authentication error'), { once: true });
+    const refused = await owner.patch(base(biz.id), { optimize_wordpress: !original.get(biz.id)!.optimize_wordpress });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.body).toMatchObject({ cfStatus: 403 });
+    expect(h.audits('bots.update').at(-1)).toMatchObject({ status: 'error' });
+    expect((await upstream(biz.id)).optimize_wordpress).toBe(original.get(biz.id)!.optimize_wordpress);
   });
 
   test('rolling back the snapshot restores the earlier settings', async () => {
-    const res = await owner.request('PATCH', base(FREE_ZONE), { fight_mode: false, is_robots_txt_managed: true });
-    expect(res.json.changed).toBe(true);
-    expect((await owner.request('POST', `/api/snapshots/${res.json.snapshotId}/rollback`)).status).toBe(200);
-    expect((await owner.request('GET', base(FREE_ZONE))).json.settings).toMatchObject({ fight_mode: true, is_robots_txt_managed: false });
+    const { fight_mode, is_robots_txt_managed } = original.get(free.id)!;
+    const res = await owner.patch(base(free.id), { fight_mode: !fight_mode, is_robots_txt_managed: !is_robots_txt_managed });
+    expect(res.body.changed).toBe(true);
+    expect(await upstream(free.id)).toMatchObject({ fight_mode: !fight_mode, is_robots_txt_managed: !is_robots_txt_managed });
+    expect((await owner.post(`/api/snapshots/${res.body.snapshotId}/rollback`)).status).toBe(200);
+    expect((await owner.get(base(free.id))).body.settings).toMatchObject({ fight_mode, is_robots_txt_managed });
   });
 
   test('the residual JavaScript tweak leaves fight_mode out on a Super Bot Fight Mode zone', async () => {
-    const mark = calls.length;
-    const res = await owner.request('POST', `/api/zones/${PRO_ZONE}/tweaks/enable_js/apply`, {});
+    expect(original.get(pro.id)!.enable_js).toBe(true);
+    const mark = botWrites().length;
+    const res = await owner.post(`/api/zones/${pro.id}/tweaks/enable_js/apply`, {});
     expect(res.status).toBe(200);
-    expect(writes(mark)[0]?.body).toEqual({ enable_js: false });
+    expect(botWrites()[mark]?.body).toEqual({ enable_js: false });
+    expect((await upstream(pro.id)).enable_js).toBe(false);
   });
 });

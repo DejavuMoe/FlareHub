@@ -1,182 +1,82 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { demoHarness } from './harness';
 
-// Isolated environment (see dev-network.test.ts for why config/db are re-pointed explicitly).
-const dataDir = mkdtempSync(join(tmpdir(), 'flarehub-aop-'));
-process.env.FLAREHUB_DATA_DIR = dataDir;
-process.env.FLAREHUB_ORIGIN = 'http://localhost:3456';
-process.env.FLAREHUB_WEB_DIST = join(dataDir, 'no-web-dist');
-delete process.env.FLAREHUB_DB_PATH;
-delete process.env.FLAREHUB_MASTER_KEY;
-delete process.env.FLAREHUB_MASTER_KEY_FILE;
-
-const { config } = await import('../config');
-config.dataDir = dataDir;
-config.dbPath = join(dataDir, 'flarehub.db');
-config.masterKeyPath = join(dataDir, 'master.key');
-config.webDistDir = join(dataDir, 'no-web-dist');
-
-const dbModule = await import('../db');
-dbModule.openDatabase(config.dbPath);
-dbModule.initDatabase();
-
-const { createApp } = await import('../app');
-const { setCloudflareFetch } = await import('../cloudflare/client');
-const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
-const { BUILTIN_ROLE_IDS } = await import('@flarehub/shared');
-
-cfRateLimiter.reset();
-const app = createApp();
-
-class Client {
-  private cookies = new Map<string, string>();
-
-  async request(method: string, path: string, body?: unknown) {
-    const headers: Record<string, string> = {};
-    if (this.cookies.size) headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await app.request(`http://localhost:3456${path}`, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    for (const sc of res.headers.getSetCookie()) {
-      const [pair] = sc.split(';');
-      const idx = pair!.indexOf('=');
-      const name = pair!.slice(0, idx).trim();
-      const value = pair!.slice(idx + 1).trim();
-      if (!value || /max-age=0/i.test(sc)) this.cookies.delete(name);
-      else this.cookies.set(name, value);
-    }
-    const text = await res.text();
-    let json: any = null;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = text;
-    }
-    return { status: res.status, body: json };
-  }
-
-  get = (path: string) => this.request('GET', path);
-  post = (path: string, body?: unknown) => this.request('POST', path, body ?? {});
-  put = (path: string, body?: unknown) => this.request('PUT', path, body ?? {});
-  patch = (path: string, body: unknown) => this.request('PATCH', path, body);
-  del = (path: string) => this.request('DELETE', path);
-}
-
+// Authenticated Origin Pulls with the zone's own certificates, against the demo's fake Cloudflare: Northwind's
+// Enterprise zone has zone-level pulls on with one certificate, and one per-hostname certificate tied to two hostnames.
+const h = await demoHarness('aop');
+const { accountByKey, zoneByName } = await import('../demo/data');
+const { dispatch } = await import('../demo/router');
 const { selfSignedCertificate } = await import('../demo/self-signed');
-
-// ---------------------------------------------------------------------------------------
-// Fake Cloudflare: one zone with zone-level and per-hostname origin pull certificates
-// ---------------------------------------------------------------------------------------
-const TOKEN = 'cf-aop-token-1234567890abcdef';
-const KEY = '-----BEGIN PRIVATE KEY-----\nSTORED-KEY\n-----END PRIVATE KEY-----';
-const calls: Array<{ method: string; path: string; query: string; body: any }> = [];
-let zoneLevel = true;
-const zoneCerts = [{ id: 'zc-1', issuer: 'Own CA', serial_number: '01', status: 'active', expires_on: '2027-06-01T00:00:00Z', certificate: 'PEM', private_key: KEY }];
-const hostCerts = [
-  { id: 'hc-1', issuer: 'Own CA', status: 'active', expires_on: '2027-06-01T00:00:00Z', certificate: 'PEM', private_key: KEY },
-  { id: 'hc-2', issuer: 'Own CA', status: 'active', expires_on: '2027-07-01T00:00:00Z', certificate: 'PEM', private_key: KEY },
-];
-type Association = { hostname: string; cert_id: string; enabled: boolean | null; status: string };
-let associations: Association[] = [
-  { hostname: 'api.alpha.com', cert_id: 'hc-1', enabled: true, status: 'active' },
-  { hostname: 'old.alpha.com', cert_id: 'hc-1', enabled: null, status: 'deleted' },
-];
-
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const ok = (result: unknown, extra: Record<string, unknown> = {}) => json({ success: true, errors: [], messages: [], result, ...extra });
-const fail = (status: number, code: number, message: string) => json({ success: false, errors: [{ code, message }], messages: [], result: null }, status);
-const page = (r: unknown[]) => ok(r, { result_info: { page: 1, per_page: 50, total_pages: 1, count: r.length, total_count: r.length } });
-const zone = {
-  id: 'zone-1', name: 'alpha.com', status: 'active', paused: false, type: 'full', account: { id: 'acc-A', name: 'Account A' },
-  plan: { id: 'free', legacy_id: 'free', name: 'Free' }, name_servers: [], created_on: '2026-01-01T00:00:00Z',
+const zone = zoneByName('northwind.example');
+const base = `/api/zones/${zone.id}/origin-pulls`;
+const cfBase = `/zones/${zone.id}/origin_tls_client_auth`;
+const writes = () => h.writes('/origin_tls_client_auth');
+/** Reads the fake directly, as Cloudflare answers it (not recorded in `h.calls`). */
+const upstream = async (path: string, method = 'GET', body?: unknown) => {
+  const response = await dispatch(`https://api.cloudflare.com/client/v4${path}`, {
+    method, headers: { authorization: `Bearer ${accountByKey('northwind').credential.secret}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return ((await response.json()) as { result: any }).result;
 };
 
-async function fakeCloudflare(input: string, init?: RequestInit): Promise<Response> {
-  const url = new URL(input);
-  const path = url.pathname.replace(/^\/client\/v4/, '');
-  const method = (init?.method ?? 'GET').toUpperCase();
-  const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-  calls.push({ method, path, query: url.search, body });
-  if (new Headers(init?.headers).get('authorization') !== `Bearer ${TOKEN}`) return fail(401, 1000, 'Invalid API Token');
-  if (path === '/user/tokens/verify') return ok({ id: 'tok', status: 'active' });
-  if (path === '/accounts') return page([{ id: 'acc-A', name: 'Account A' }]);
-  if (path === '/zones') return page([zone]);
-  if (path === '/zones/zone-1/settings/tls_client_auth') return ok({ id: 'tls_client_auth', value: 'on' });
-  const base = '/zones/zone-1/origin_tls_client_auth';
-  if (path === `${base}/settings`) {
-    if (method === 'PUT') zoneLevel = body.enabled;
-    return ok({ enabled: zoneLevel });
-  }
-  if (path === base && method === 'GET') return page(zoneCerts);
-  if (path === base && method === 'POST') return ok({ id: 'zc-2', issuer: 'alpha.com', status: 'pending_deployment', certificate: body.certificate, private_key: body.private_key });
-  if (path === `${base}/zc-1` && method === 'DELETE') return ok({ id: 'zc-1', status: 'pending_deletion' });
-  if (path === `${base}/hostnames/certificates` && method === 'GET') return page(hostCerts);
-  if (path === `${base}/hostnames/certificates` && method === 'POST') return ok({ id: 'hc-3', issuer: 'alpha.com', status: 'pending_deployment', private_key: body.private_key });
-  const hostCert = new RegExp(`^${base}/hostnames/certificates/([^/]+)$`).exec(path);
-  if (hostCert && method === 'DELETE') return ok({ id: hostCert[1], status: 'pending_deletion' });
-  if (path === `${base}/hostnames` && method === 'GET') {
-    const status = url.searchParams.get('status') ?? 'active';
-    return page(associations.filter((a) => status === 'all' || a.status === status).map((a) => ({ ...a, private_key: KEY })));
-  }
-  if (path === `${base}/hostnames` && method === 'PUT') {
-    for (const entry of body.config) {
-      associations = associations.filter((a) => a.hostname !== entry.hostname);
-      if (entry.enabled !== null) associations.push({ hostname: entry.hostname, cert_id: entry.cert_id, enabled: entry.enabled, status: 'active' });
-    }
-    return ok(body.config.map((entry: any) => ({ ...entry, status: 'pending_deployment', private_key: KEY })));
-  }
-  return fail(404, 7003, `No route for ${method} ${path}`);
-}
-setCloudflareFetch(fakeCloudflare);
+const owner = await h.owner('northwind');
+const viewer = await h.user('viewer', { zone: zone.id });
+const stranger = h.anonymous();
+const www = `www.${zone.name}`;
+let zoneCert: any;
+let seededHostCert: any;
+let uploadedZoneCert = '';
+let uploadedHostCert = '';
+// The fake's state outlives this file (Bun shares modules across test files): put back what the tests change.
+const original = {
+  enabled: (await upstream(`${cfBase}/settings`)).enabled as boolean,
+  zone: (await upstream(cfBase)).map((cert: any) => cert.id) as string[],
+  host: (await upstream(`${cfBase}/hostnames/certificates`)).map((cert: any) => cert.id) as string[],
+  associations: (await upstream(`${cfBase}/hostnames?status=all`)).map((item: any) => item.hostname) as string[],
+};
 
-const owner = new Client();
-const viewer = new Client();
-const base = '/api/zones/zone-1/origin-pulls';
-const audit = (action: string) => dbModule.sqlite
-  .query<{ status: string; summary: string }, [string]>('SELECT status, summary FROM audit_logs WHERE action = ? ORDER BY created_at')
-  .all(action);
-const writes = () => calls.filter((c) => c.method !== 'GET' && c.path.includes('/origin_tls_client_auth'));
-
-afterAll(() => {
-  setCloudflareFetch();
-  try {
-    dbModule.sqlite.close();
-  } catch {
-    // ignore
+afterAll(async () => {
+  await upstream(`${cfBase}/settings`, 'PUT', { enabled: original.enabled });
+  const added = (await upstream(`${cfBase}/hostnames?status=all`)).filter((item: any) => !original.associations.includes(item.hostname));
+  if (added.length) await upstream(`${cfBase}/hostnames`, 'PUT', { config: added.map((item: any) => ({ hostname: item.hostname, cert_id: item.cert_id, enabled: null })) });
+  for (const cert of await upstream(`${cfBase}/hostnames/certificates`)) {
+    if (!original.host.includes(cert.id)) await upstream(`${cfBase}/hostnames/certificates/${cert.id}`, 'DELETE');
   }
-  try {
-    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  } catch {
-    // Windows may keep WAL handles briefly.
+  for (const cert of await upstream(cfBase)) {
+    if (!original.zone.includes(cert.id)) await upstream(`${cfBase}/${cert.id}`, 'DELETE');
   }
+  h.cleanup();
 });
 
 describe('authenticated origin pulls with own certificates', () => {
-  test('setup: owner, credential and a read-only user', async () => {
-    expect((await owner.post('/api/auth/bootstrap', { email: 'aop-owner@example.com', password: 'owner-password-123' })).status).toBe(201);
-    expect((await owner.post('/api/credentials', { name: 'Main', authType: 'user_token', secret: TOKEN })).status).toBe(201);
-    const user = await owner.post('/api/rbac/users', {
-      email: 'aop-viewer@example.com', password: 'viewer-password-1',
-      bindings: [{ roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType: 'zone', scopeId: 'zone-1' }],
-    });
-    expect(user.status).toBe(201);
-    expect((await viewer.post('/api/auth/login', { email: 'aop-viewer@example.com', password: 'viewer-password-1' })).status).toBe(200);
-  });
-
   test('reads every layer without ever passing key material on', async () => {
+    expect((await stranger.get(base)).status).toBe(401);
+    const rawZone = await upstream(cfBase);
+    const rawHost = await upstream(`${cfBase}/hostnames/certificates`);
+    const rawAssociations = await upstream(`${cfBase}/hostnames?status=all`);
+    [zoneCert] = rawZone;
+    [seededHostCert] = rawHost;
+    // Cloudflare hands the key back on every read: the fake does too.
+    expect(zoneCert.private_key).toContain('PRIVATE KEY');
+
+    // One association Cloudflare is done deleting; FlareHub drops it.
+    h.override('GET', /\/origin_tls_client_auth\/hostnames$/, () => h.cfOk([
+      ...rawAssociations, { ...rawAssociations[0], hostname: `old.${zone.name}`, enabled: null, status: 'deleted' },
+    ]), { once: true });
     const res = await viewer.get(base);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ global: 'on', zoneLevel: { enabled: true } });
-    expect(res.body.zoneCertificates).toEqual([expect.objectContaining({ id: 'zc-1', issuer: 'Own CA', serialNumber: '01', status: 'active' })]);
-    expect(res.body.hostnameCertificates.map((cert: any) => cert.id)).toEqual(['hc-1', 'hc-2']);
+    expect(res.body.zoneCertificates).toEqual(rawZone.map((cert: any) =>
+      expect.objectContaining({ id: cert.id, issuer: cert.issuer, serialNumber: cert.serial_number, status: cert.status })));
+    expect(res.body.hostnameCertificates.map((cert: any) => cert.id)).toEqual(rawHost.map((cert: any) => cert.id));
     // Deleted associations are dropped; Cloudflare had to be asked for every status to see pending ones.
-    expect(res.body.associations).toEqual([expect.objectContaining({ hostname: 'api.alpha.com', certificateId: 'hc-1', enabled: true })]);
-    expect(calls.find((c) => c.path.endsWith('/origin_tls_client_auth/hostnames'))?.query).toContain('status=all');
+    const live = rawAssociations.map((association: any) => association.hostname).sort();
+    expect(res.body.associations.map((association: any) => association.hostname)).toEqual(live);
+    expect(res.body.associations[0]).toMatchObject({ hostname: `api.${zone.name}`, certificateId: seededHostCert.id, enabled: true });
+    expect(h.calls.find((call) => call.path === `${cfBase}/hostnames`)?.search).toContain('status=all');
     expect(JSON.stringify(res.body)).not.toContain('PRIVATE KEY');
-    expect(JSON.stringify(res.body)).not.toContain('PEM');
+    expect(JSON.stringify(res.body)).not.toContain('BEGIN');
   });
 
   test('switching zone-level origin pulls off needs confirmation', async () => {
@@ -187,10 +87,12 @@ describe('authenticated origin pulls with own certificates', () => {
     expect(unconfirmed.body.requiresConfirmation).toBe(true);
     expect(writes()).toHaveLength(before);
     expect((await owner.put(`${base}/zone-level?confirm=true`, { enabled: false })).body).toEqual({ zoneLevel: { enabled: false } });
-    expect(zoneLevel).toBe(false);
+    expect(writes().at(-1)).toMatchObject({ method: 'PUT', path: `${cfBase}/settings`, body: { enabled: false } });
+    expect(await upstream(`${cfBase}/settings`)).toEqual({ enabled: false });
     // Switching on carries no risk.
     expect((await owner.put(`${base}/zone-level`, { enabled: true })).status).toBe(200);
-    expect(audit('origin_pulls.zone_level').map((row) => row.summary)).toEqual([
+    expect(await upstream(`${cfBase}/settings`)).toEqual({ enabled: true });
+    expect(h.audits('origin_pulls.zone_level').map((row) => row.summary)).toEqual([
       'Disabled zone-level Authenticated Origin Pulls', 'Enabled zone-level Authenticated Origin Pulls',
     ]);
   });
@@ -205,50 +107,78 @@ describe('authenticated origin pulls with own certificates', () => {
     expect((await owner.post(`${base}/hostname-certificates`, expired)).body).toMatchObject({ code: 'certificate_expired' });
     expect(writes()).toHaveLength(before);
 
-    const zoneCert = await owner.post(`${base}/zone-certificates`, pair);
-    expect(zoneCert.status).toBe(201);
-    expect(zoneCert.body.certificate).toMatchObject({ id: 'zc-2', status: 'pending_deployment' });
-    expect(writes().at(-1)).toMatchObject({ method: 'POST', body: { certificate: pair.certificate.trim(), private_key: pair.privateKey.trim() } });
+    const uploadedZone = await owner.post(`${base}/zone-certificates`, pair);
+    expect(uploadedZone.status).toBe(201);
+    expect(uploadedZone.body.certificate).toMatchObject({ issuer: 'origin-client.internal', status: 'pending_deployment' });
+    expect(writes().at(-1)).toMatchObject({ method: 'POST', path: cfBase, body: { certificate: pair.certificate.trim(), private_key: pair.privateKey.trim() } });
+    uploadedZoneCert = uploadedZone.body.certificate.id;
+    expect((await upstream(cfBase)).map((cert: any) => cert.id)).toContain(uploadedZoneCert);
     const hostCert = await owner.post(`${base}/hostname-certificates`, pair);
     expect(hostCert.status).toBe(201);
-    expect(JSON.stringify([zoneCert.body, hostCert.body])).not.toContain('PRIVATE KEY');
-    expect(audit('origin_pulls.zone_certificate.upload')).toHaveLength(1);
-    expect(audit('origin_pulls.hostname_certificate.upload')[0]!.summary).not.toContain('PRIVATE');
+    expect(writes().at(-1)).toMatchObject({ method: 'POST', path: `${cfBase}/hostnames/certificates` });
+    uploadedHostCert = hostCert.body.certificate.id;
+    expect(JSON.stringify([uploadedZone.body, hostCert.body])).not.toContain('PRIVATE KEY');
+    expect(h.audits('origin_pulls.zone_certificate.upload')).toHaveLength(1);
+    expect(h.audits('origin_pulls.hostname_certificate.upload')[0]!.summary).not.toContain('PRIVATE');
+
+    // Cloudflare refusals are audited as errors.
+    h.override('POST', /\/origin_tls_client_auth$/, () => h.cfError(400, 1402, 'Certificate already exists'), { once: true });
+    expect((await owner.post(`${base}/zone-certificates`, pair)).status).toBeGreaterThanOrEqual(400);
+    expect(h.audits('origin_pulls.zone_certificate.upload').at(-1)).toMatchObject({ status: 'error' });
   });
 
   test('associates hostnames of the zone only, and asks before a hostname stops presenting its certificate', async () => {
     const put = (body: unknown, confirm = false) => owner.put(`${base}/hostnames${confirm ? '?confirm=true' : ''}`, body);
-    expect((await viewer.put(`${base}/hostnames`, { config: [{ hostname: 'www.alpha.com', certificateId: 'hc-2', enabled: true }] })).status).toBe(403);
-    expect((await put({ config: [{ hostname: 'www.beta.org', certificateId: 'hc-2', enabled: true }] })).body).toMatchObject({ code: 'hostname_foreign' });
-    expect((await put({ config: [{ hostname: '*.alpha.com', certificateId: 'hc-2', enabled: true }] })).body).toMatchObject({ code: 'hostname_wildcard' });
-    expect((await put({ config: [{ hostname: 'a.alpha.com', certificateId: 'hc-2', enabled: true }, { hostname: 'a.alpha.com', certificateId: 'hc-1', enabled: true }] })).status).toBe(400);
+    const cert = uploadedHostCert;
+    const before = writes().length;
+    expect((await viewer.put(`${base}/hostnames`, { config: [{ hostname: www, certificateId: cert, enabled: true }] })).status).toBe(403);
+    expect((await put({ config: [{ hostname: 'www.beta.org', certificateId: cert, enabled: true }] })).body).toMatchObject({ code: 'hostname_foreign' });
+    expect((await put({ config: [{ hostname: `*.${zone.name}`, certificateId: cert, enabled: true }] })).body).toMatchObject({ code: 'hostname_wildcard' });
+    expect((await put({ config: [{ hostname: `a.${zone.name}`, certificateId: cert, enabled: true }, { hostname: `a.${zone.name}`, certificateId: seededHostCert.id, enabled: true }] })).status).toBe(400);
+    expect(writes()).toHaveLength(before);
 
-    const added = await put({ config: [{ hostname: 'WWW.alpha.com', certificateId: 'hc-2', enabled: true }] });
+    const added = await put({ config: [{ hostname: www.toUpperCase(), certificateId: cert, enabled: true }] });
     expect(added.status).toBe(200);
-    expect(writes().at(-1)!.body).toEqual({ config: [{ hostname: 'www.alpha.com', cert_id: 'hc-2', enabled: true }] });
+    expect(writes().at(-1)).toMatchObject({ method: 'PUT', path: `${cfBase}/hostnames` });
+    expect(writes().at(-1)!.body).toEqual({ config: [{ hostname: www, cert_id: cert, enabled: true }] });
+    expect(added.body.associations).toEqual([expect.objectContaining({ hostname: www, certificateId: cert, enabled: true })]);
     expect(JSON.stringify(added.body)).not.toContain('PRIVATE KEY');
 
-    const off = { config: [{ hostname: 'www.alpha.com', certificateId: 'hc-2', enabled: false }] };
+    const off = { config: [{ hostname: www, certificateId: cert, enabled: false }] };
+    const writesBefore = writes().length;
     const unconfirmed = await put(off);
     expect(unconfirmed.status).toBe(409);
-    expect(unconfirmed.body).toMatchObject({ requiresConfirmation: true, hostnames: ['www.alpha.com'] });
+    expect(unconfirmed.body).toMatchObject({ requiresConfirmation: true, hostnames: [www] });
+    expect(writes()).toHaveLength(writesBefore);
     expect((await put(off, true)).status).toBe(200);
-    expect((await put({ config: [{ hostname: 'www.alpha.com', certificateId: 'hc-2', enabled: null }] }, true)).status).toBe(200);
-    expect(associations.some((a) => a.hostname === 'www.alpha.com')).toBe(false);
-    expect(audit('origin_pulls.hostnames').map((row) => row.summary).at(-1)).toBe('Per-hostname origin pulls: www.alpha.com removed');
+    expect((await upstream(`${cfBase}/hostnames/${www}`)).enabled).toBe(false);
+    expect((await put({ config: [{ hostname: www, certificateId: cert, enabled: null }] }, true)).status).toBe(200);
+    expect((await upstream(`${cfBase}/hostnames?status=all`)).some((association: any) => association.hostname === www)).toBe(false);
+    expect(h.audits('origin_pulls.hostnames').map((row) => row.summary).at(-1)).toBe(`Per-hostname origin pulls: ${www} removed`);
   });
 
   test('a certificate in use is not deleted; others only after confirmation', async () => {
-    const inUse = await owner.del(`${base}/hostname-certificates/hc-1?confirm=true`);
+    const before = writes().filter((call) => call.method === 'DELETE').length;
+    const usedFor = (await upstream(`${cfBase}/hostnames?status=all`))
+      .filter((association: any) => association.cert_id === seededHostCert.id).map((association: any) => association.hostname);
+    expect(usedFor.length).toBeGreaterThan(0);
+    const inUse = await owner.del(`${base}/hostname-certificates/${seededHostCert.id}?confirm=true`);
     expect(inUse.status).toBe(409);
-    expect(inUse.body).toMatchObject({ code: 'certificate_in_use', hostnames: ['api.alpha.com'] });
-    expect((await owner.del(`${base}/hostname-certificates/hc-2`)).body.requiresConfirmation).toBe(true);
-    expect((await viewer.del(`${base}/hostname-certificates/hc-2?confirm=true`)).status).toBe(403);
-    expect((await owner.del(`${base}/hostname-certificates/hc-2?confirm=true`)).status).toBe(200);
-    expect((await owner.del(`${base}/zone-certificates/zc-1`)).status).toBe(409);
-    expect((await owner.del(`${base}/zone-certificates/zc-1?confirm=true`)).status).toBe(200);
-    expect(writes().filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
-      '/zones/zone-1/origin_tls_client_auth/hostnames/certificates/hc-2', '/zones/zone-1/origin_tls_client_auth/zc-1',
+    expect(inUse.body).toMatchObject({ code: 'certificate_in_use', hostnames: usedFor });
+    expect((await owner.del(`${base}/hostname-certificates/${uploadedHostCert}`)).body.requiresConfirmation).toBe(true);
+    expect((await viewer.del(`${base}/hostname-certificates/${uploadedHostCert}?confirm=true`)).status).toBe(403);
+    expect((await owner.del(`${base}/hostname-certificates/${uploadedHostCert}?confirm=true`)).status).toBe(200);
+    expect((await owner.del(`${base}/zone-certificates/${uploadedZoneCert}`)).status).toBe(409);
+    expect((await viewer.del(`${base}/zone-certificates/${uploadedZoneCert}?confirm=true`)).status).toBe(403);
+    expect((await owner.del(`${base}/zone-certificates/${uploadedZoneCert}?confirm=true`)).status).toBe(200);
+    expect(writes().filter((call) => call.method === 'DELETE').slice(before).map((call) => call.path)).toEqual([
+      `${cfBase}/hostnames/certificates/${uploadedHostCert}`, `${cfBase}/${uploadedZoneCert}`,
     ]);
+    const zoneCerts = (await upstream(cfBase)).map((cert: any) => cert.id);
+    expect(zoneCerts).not.toContain(uploadedZoneCert);
+    expect(zoneCerts).toContain(zoneCert.id);
+    expect((await upstream(`${cfBase}/hostnames/certificates`)).map((cert: any) => cert.id)).not.toContain(uploadedHostCert);
+    expect(h.audits('origin_pulls.hostname_certificate.delete').at(-1)).toMatchObject({ status: 'ok' });
+    expect(h.audits('origin_pulls.zone_certificate.delete').at(-1)).toMatchObject({ status: 'ok' });
   });
 });
