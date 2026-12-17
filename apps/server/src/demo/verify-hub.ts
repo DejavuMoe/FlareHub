@@ -354,6 +354,41 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(on?.registration?.autoRenew === true && on.pending === false, 'Registrar auto-renew is turned on', JSON.stringify(on).slice(0, 160));
     await ctx.send('PATCH', `${registrar}/domains/northwind-labs.example`, { autoRenew: false });
   }
+  // Cloudflare alerts: every account reads its policies, destinations and history without webhook secrets; on
+  // Northwind a webhook and a policy are created, the policy switched off and on, tested, silenced, and both deleted.
+  for (const account of ctx.accounts) {
+    const al = `/api/accounts/${account.cfAccountId}/alerts`;
+    const overview = await ctx.get(al);
+    ctx.check(Array.isArray(overview?.policies) && overview.catalogue?.length > 0 && !JSON.stringify(overview).includes('"secret"'),
+      `${account.name}: Cloudflare alert policies and catalogue, without secrets`, JSON.stringify(overview).slice(0, 160));
+    const history = await ctx.get(`${al}/history?range=30d`);
+    ctx.check(Array.isArray(history?.entries) && typeof history.totalCount === 'number', `${account.name}: Cloudflare alert history`, JSON.stringify(history).slice(0, 160));
+    if (account.name !== 'Northwind Trading') continue;
+    ctx.check(overview.policies.length >= 5 && history.totalCount > 0, 'Northwind has alert policies and a month of alert history', `${overview.policies.length} / ${history.totalCount}`);
+    await ctx.send('POST', `${al}/webhooks`, { name: 'verify', url: 'http://verify.northwind.example/hook' }, { expect: 400 });
+    const hook = (await ctx.send('POST', `${al}/webhooks`, { name: 'verify hook', url: 'https://verify.northwind.example/hooks/cf', secret: 'verify-secret' }, { expect: 201 }))?.webhook;
+    ctx.check(hook?.id && !JSON.stringify(hook).includes('verify-secret'), 'an alert webhook is created without echoing its secret', JSON.stringify(hook).slice(0, 160));
+    const zone = ctx.zones.find((z) => z.name === 'northwind.example');
+    const created = (await ctx.send('POST', `${al}/policies`, {
+      name: 'verify policy', alertType: 'universal_ssl_event_type', filters: { zones: [zone?.cfZoneId] }, mechanisms: { email: ['verify@northwind.example'], webhooks: hook?.id ? [hook.id] : [] },
+    }, { expect: 201 }))?.policy;
+    ctx.check(created?.id && created.enabled === true, 'an alert policy is created', JSON.stringify(created).slice(0, 160));
+    if (created?.id) {
+      const off = await ctx.send('PATCH', `${al}/policies/${created.id}`, { enabled: false });
+      ctx.check(off?.policy?.enabled === false, 'an alert policy is switched off', JSON.stringify(off).slice(0, 160));
+      await ctx.send('PATCH', `${al}/policies/${created.id}`, { enabled: true });
+      const tested = await ctx.send('POST', `${al}/policies/${created.id}/test`);
+      ctx.check(tested?.destinations === 2, 'a test alert goes to both destinations', JSON.stringify(tested));
+      const silenced = await ctx.send('POST', `${al}/silences`, {
+        policyId: created.id, startTime: new Date().toISOString(), endTime: new Date(Date.now() + 3_600_000).toISOString(),
+      }, { expect: 201 });
+      const silence = (silenced?.silences ?? []).find((s: any) => s.policyId === created.id);
+      ctx.check(silence?.id, 'an alert policy is silenced for an hour', JSON.stringify(silenced).slice(0, 160));
+      if (silence?.id) await ctx.send('DELETE', `${al}/silences/${silence.id}`, undefined, { expect: 204 });
+      await ctx.send('DELETE', `${al}/policies/${created.id}`, undefined, { expect: 204 });
+    }
+    if (hook?.id) await ctx.send('DELETE', `${al}/webhooks/${hook.id}`, undefined, { expect: 204 });
+  }
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);
