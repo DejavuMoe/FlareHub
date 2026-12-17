@@ -247,6 +247,13 @@ export function onUpstreamCall(hook: () => void): void {
   hooks.push(hook);
 }
 
+const writeHooks: Array<(req: FakeRequest, status: number) => void> = [];
+
+/** Registers a callback that runs after every write a handler answered, with its HTTP status (the audit log). */
+export function onFakeWrite(hook: (req: FakeRequest, status: number) => void): void {
+  writeHooks.push(hook);
+}
+
 function accountForHeaders(headers: Headers): DemoAccount | null {
   const bearer = /^Bearer\s+(.+)$/i.exec(headers.get('authorization') ?? '')?.[1]?.trim();
   const key = headers.get('x-auth-key')?.trim();
@@ -285,6 +292,7 @@ export const dispatch: FetchLike = async (input, init) => {
   const method = (init?.method ?? 'GET').toUpperCase();
   const path = url.pathname.replace(/^\/client\/v4/, '') || '/';
   const headers = new Headers(init?.headers);
+  let handled: FakeRequest | undefined;
 
   try {
     const account = accountForHeaders(headers);
@@ -347,14 +355,18 @@ export const dispatch: FetchLike = async (input, init) => {
       formData: () => new Response(bytes as unknown as BodyInit, { headers: { 'Content-Type': contentType } }).formData(),
     };
 
+    handled = req;
     const result = await match.route.handler(req);
     await delay();
-    return result instanceof Response ? result : ok(result);
+    const response = result instanceof Response ? result : ok(result);
+    if (method !== 'GET') for (const hook of writeHooks) hook(req, response.status);
+    return response;
   } catch (err) {
     if (err instanceof FakeError) {
       // The deliberate failure fixture answers at once: FlareHub retries a failed settings list
       // setting by setting, and dozens of delayed errors would hide the error state for seconds.
       if (!err.instant) await delay();
+      if (handled && method !== 'GET') for (const hook of writeHooks) hook(handled, err.status);
       return errorResponse(err.status, err.code, err.message);
     }
     const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
