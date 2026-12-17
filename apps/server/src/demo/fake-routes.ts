@@ -15,6 +15,9 @@ import { registerAuditLogRoutes } from './fake-audit-logs';
 import { registerMemberRoutes } from './fake-members';
 import { registerQueueRoutes } from './fake-queues';
 import { registerEmailSendingRoutes } from './fake-email-sending';
+import { registerHyperdriveRoutes } from './fake-hyperdrive';
+import { registerVectorizeRoutes } from './fake-vectorize';
+import { registerSecretsStoreRoutes } from './fake-secrets-store';
 import { registerZoneRoutes } from './fake-zone';
 import { registerWorkerVersionRoutes } from './fake-worker-versions';
 
@@ -38,6 +41,9 @@ export function registerFakeRoutes(): void {
   registerMemberRoutes();
   registerQueueRoutes();
   registerEmailSendingRoutes();
+  registerHyperdriveRoutes();
+  registerVectorizeRoutes();
+  registerSecretsStoreRoutes();
   registerFirewallToolRoutes();
   registerZoneProtectionRoutes();
   registerClientSecurityRoutes();

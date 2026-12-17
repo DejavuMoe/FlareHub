@@ -338,7 +338,7 @@ function MemberDetail({ accountId, member, canWrite, onEdit, onRemove }: {
     </Panel>
     <Panel title={member.kind === 'roles' ? t('mem_roles') : t('mem_kind_policies')} description={t('mem_kindHint_' + member.kind)}
       actions={editable && <Button size="sm" icon={PencilSimpleIcon} onClick={onEdit}>{t('mem_edit')}</Button>}>
-      <div className="px-4 pb-4"><AccessView accountId={accountId} member={member} /></div>
+      <div className="p-4"><AccessView accountId={accountId} member={member} /></div>
     </Panel>
   </>;
 }

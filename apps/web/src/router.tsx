@@ -279,6 +279,24 @@ const apiTokens = createRoute({
   validateSearch: resourceSearch,
   component: lazyRouteComponent(() => import('./pages/api-tokens'), 'ApiTokensPage'),
 });
+const hyperdrive = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/hyperdrive',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/hyperdrive'), 'HyperdrivePage'),
+});
+const vectorize = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/vectorize',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/vectorize'), 'VectorizePage'),
+});
+const secretsStore = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/secrets-store',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/secrets-store'), 'SecretsStorePage'),
+});
 const tunnels = createRoute({
   getParentRoute: () => authLayout,
   path: '/tunnels',
@@ -332,7 +350,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, queues, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, apiTokens, members, billing, turnstile, registrar, alerts, jobs, legacyDev, legacyNetwork, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, hyperdrive, vectorize, secretsStore, queues, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, apiTokens, members, billing, turnstile, registrar, alerts, jobs, legacyDev, legacyNetwork, drift, ...legacy,
   ]),
 ]);
 

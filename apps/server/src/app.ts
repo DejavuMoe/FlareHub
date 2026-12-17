@@ -41,6 +41,9 @@ import { memberRoutes } from './routes/members';
 import { apiTokenRoutes } from './routes/api-tokens';
 import { queueRoutes } from './routes/queues';
 import { emailSendingAccountRoutes, zoneEmailSendingRoutes } from './routes/email-sending';
+import { hyperdriveRoutes } from './routes/hyperdrive';
+import { vectorizeRoutes } from './routes/vectorize';
+import { secretsStoreRoutes } from './routes/secrets-store';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { liveEventRoutes } from './routes/live-events';
@@ -237,6 +240,9 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/api-tokens', apiTokenRoutes)
     .route('/api/accounts/:accountId/queues', queueRoutes)
     .route('/api/accounts/:accountId/email-sending', emailSendingAccountRoutes)
+    .route('/api/accounts/:accountId/hyperdrive', hyperdriveRoutes)
+    .route('/api/accounts/:accountId/vectorize', vectorizeRoutes)
+    .route('/api/accounts/:accountId/secrets-store', secretsStoreRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)

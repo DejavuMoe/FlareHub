@@ -1,5 +1,6 @@
 import { EGRESS_IP, OWNER, SHARED_IPS } from './data';
 import { createVerifyContext, type VerifyContext } from './verify-lib';
+import { verifyDevProducts } from './verify-dev-products';
 
 /** One JSON-RPC call against the MCP endpoint, like an external agent would make it. */
 async function mcp(ctx: VerifyContext, token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: any }> {
@@ -456,6 +457,8 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(moved?.member?.kind === 'roles' && moved.member.roles?.[0]?.id === role.id, 'a member is moved from a policy to a role', JSON.stringify(moved).slice(0, 160));
     await ctx.send('DELETE', `${members}/${id}`, undefined, { expect: 204 });
   }
+  // Hyperdrive, Vectorize and Secrets Store.
+  await verifyDevProducts(ctx);
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);
