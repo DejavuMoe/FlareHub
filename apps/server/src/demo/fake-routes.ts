@@ -5,6 +5,7 @@ import { registerFirewallToolRoutes } from './fake-firewall-tools';
 import { registerZoneProtectionRoutes } from './fake-zone-protection';
 import { registerNetworkRoutes } from './fake-network';
 import { registerStorageRoutes } from './fake-storage';
+import { registerStorageTransferRoutes } from './fake-storage-transfer';
 import { registerObservatoryRoutes } from './fake-observatory';
 import { registerWebAnalyticsRoutes } from './fake-web-analytics';
 import { registerTurnstileRoutes } from './fake-turnstile';
@@ -52,6 +53,7 @@ export function registerFakeRoutes(): void {
   registerWorkerVersionRoutes();
   registerStorageRoutes();
   registerR2ExtrasRoutes();
+  registerStorageTransferRoutes();
   registerNetworkRoutes();
   registerApiTokenRoutes();
 }

@@ -25,6 +25,7 @@ import {
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
 import { deferWithUndo, deleteWithUndo } from '../../lib/undo';
+import { DeployButton } from './pages-git';
 import { PagesSettingsTab } from './pages-settings';
 import { DataTable, PageFooter } from '../../components/data-table';
 
@@ -166,7 +167,10 @@ function DeploymentsTab({ accountId, project }: { accountId: string; project: Pa
     { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
   ];
   return <Panel>
-    <Toolbar end={<Button size="sm" icon={ArrowsClockwiseIcon} loading={deployments.isFetching} onClick={() => void deployments.refetch()}>{t('refresh')}</Button>}>
+    <Toolbar end={<>
+      <Button size="sm" icon={ArrowsClockwiseIcon} loading={deployments.isFetching} onClick={() => void deployments.refetch()}>{t('refresh')}</Button>
+      <DeployButton accountId={accountId} project={project} />
+    </>}>
       <Segmented label={t('environment')} value={env} onChange={(next) => { setEnv(next); setPage(1); }} options={[
         { value: 'all', label: t('cmp_envAll') },
         { value: 'production', label: t('cmp_envProduction') },

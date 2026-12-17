@@ -727,10 +727,14 @@ function summarizeSource(raw: unknown) {
     productionDeploymentsEnabled: bool(config.production_deployments_enabled),
     previewDeploymentSetting: str(config.preview_deployment_setting),
     prCommentsEnabled: bool(config.pr_comments_enabled),
+    previewBranchIncludes: strArray(config.preview_branch_includes),
+    previewBranchExcludes: strArray(config.preview_branch_excludes),
+    pathIncludes: strArray(config.path_includes),
+    pathExcludes: strArray(config.path_excludes),
   };
 }
 
-function summarizeDeployment(raw: unknown) {
+export function summarizeDeployment(raw: unknown) {
   const d = obj(raw);
   const trigger = obj(d.deployment_trigger);
   const meta = obj(trigger.metadata);
@@ -808,7 +812,7 @@ function summarizeDeploymentConfig(raw: unknown) {
 }
 
 /** Full project detail; build analytics tokens and secret values are withheld. */
-function summarizeProjectDetail(raw: unknown) {
+export function summarizeProjectDetail(raw: unknown) {
   const p = obj(raw);
   const configs = obj(p.deployment_configs);
   const build = obj(p.build_config);
