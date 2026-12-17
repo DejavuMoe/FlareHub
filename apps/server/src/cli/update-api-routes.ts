@@ -1,17 +1,25 @@
 /**
- * Refreshes `src/data/cloudflare-api-routes.json`: every method and path of Cloudflare's public REST API, from the
- * `openapi.json` of github.com/cloudflare/api-schemas. A test checks every route of the demo's fake Cloudflare (and
- * the curated operations of the API explorer) against it, so the fake cannot answer a call Cloudflare would reject.
+ * Refreshes the two files built from the `openapi.json` of github.com/cloudflare/api-schemas, both at one commit:
+ *
+ * - `src/data/cloudflare-api-routes.json`: every method and path of Cloudflare's public REST API. A test checks every
+ *   route of the demo's fake Cloudflare against it, so the fake cannot answer a call Cloudflare would reject.
+ * - `src/data/openapi-index.json.gz` (+ `.meta.json`): the API explorer's full operation index (summaries, parameters,
+ *   request bodies, permission groups), loaded on start so the explorer and MCP raw calls cover the whole API offline.
  *
  *   bun run api:routes                                 latest schema from GitHub
  *   bun run api:routes ./openapi.json [--commit <sha>] a copy downloaded earlier
  */
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import extras from '../data/openapi-extras.json';
+import { extractOperations, type OpenApiOperation } from '../services/openapi-index';
 
 const REPO = 'cloudflare/api-schemas';
 const METHODS = ['get', 'put', 'post', 'patch', 'delete', 'head'] as const;
 const target = fileURLToPath(new URL('../data/cloudflare-api-routes.json', import.meta.url));
+const indexTarget = fileURLToPath(new URL('../data/openapi-index.json.gz', import.meta.url));
+const indexMetaTarget = fileURLToPath(new URL('../data/openapi-index.meta.json', import.meta.url));
 
 const args = process.argv.slice(2);
 const commitFlag = args.indexOf('--commit');
@@ -45,3 +53,16 @@ const output = { source: `github.com/${REPO} openapi.json`, commit, operations, 
 // One path per line keeps refreshes reviewable as a diff.
 await writeFile(target, JSON.stringify(output, null, 1) + '\n');
 console.log(`${operations} operations on ${Object.keys(paths).length} paths${commit ? ` @ ${commit.slice(0, 12)}` : ''} → ${target}`);
+
+// Gzip output carries no timestamp, so the same schema always produces the same bytes.
+const extracted = extractOperations(document as Record<string, unknown>);
+// Hand-kept additions (`openapi-extras.json`): per-setting aliases and GraphQL, unless the schema now has them.
+const known = new Set(extracted.map((operation) => `${operation.method} ${operation.path}`));
+const ids = new Set(extracted.map((operation) => operation.operationId));
+const added = (extras.operations as OpenApiOperation[]).filter((operation) => !known.has(`${operation.method} ${operation.path}`) && !ids.has(operation.operationId));
+const indexed = [...extracted, ...added];
+const index = { generatedFrom: `github.com/${REPO} openapi.json`, schemaCommitSha: commit, operations: indexed };
+await writeFile(indexTarget, gzipSync(JSON.stringify(index), { level: 9 }));
+// Read on every start to decide whether the stored index is the bundled one, without unpacking the index.
+await writeFile(indexMetaTarget, JSON.stringify({ schemaCommitSha: commit, operations: indexed.length }, null, 1) + '\n');
+console.log(`${indexed.length} indexed operations (${added.length} from openapi-extras.json) → ${indexTarget}`);

@@ -120,8 +120,14 @@ export function searchOperations(opts: {
   if (opts.q && !match) return { total: 0, results: [] as OperationSummary[] };
 
   if (match) {
+    // With the whole API indexed, plain BM25 lets the hundreds of Radar statistics endpoints crowd out the resource
+    // the words name. Two tie-breakers come first: the words joined as a path resource ("dns records" → dns_records),
+    // and Radar only when asked for.
+    const words: string[] = opts.q!.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const resource = words.length > 1 ? `%${words.join('_')}%` : null;
+    const wantsRadar = words.includes('radar') ? 1 : 0;
     const rows = sqlite
-      .query<OpRow & { rank: number }, [string, string | null, string | null, OpenApiCategory | null]>(
+      .query<OpRow & { rank: number }, [string, string | null, string | null, OpenApiCategory | null, string | null, number]>(
         `SELECT o.*, bm25(openapi_operations_fts, 4.0, 1.0, 2.0, 2.0, 6.0, 1.0) AS rank
            FROM openapi_operations_fts f
            JOIN openapi_operations o ON o.operation_id = f.operation_id
@@ -129,9 +135,11 @@ export function searchOperations(opts: {
             AND (?2 IS NULL OR o.tag = ?2 COLLATE NOCASE)
             AND (?3 IS NULL OR o.method = ?3)
             AND (?4 IS NULL OR o.category = ?4)
-          ORDER BY rank`
+          ORDER BY CASE WHEN ?5 IS NOT NULL AND o.path LIKE ?5 THEN 0 ELSE 1 END,
+                   CASE WHEN ?6 = 0 AND o.path LIKE '/radar/%' THEN 1 ELSE 0 END,
+                   rank`
       )
-      .all(match, tag, method, category);
+      .all(match, tag, method, category, resource, wantsRadar);
     return { total: rows.length, results: rows.slice(offset, offset + limit).map(toSummary) };
   }
 
