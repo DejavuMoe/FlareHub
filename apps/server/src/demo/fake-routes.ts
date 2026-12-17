@@ -10,6 +10,7 @@ import { registerObservatoryRoutes } from './fake-observatory';
 import { registerWebAnalyticsRoutes } from './fake-web-analytics';
 import { registerTurnstileRoutes } from './fake-turnstile';
 import { registerAiProductRoutes } from './fake-ai-products';
+import { registerLoadBalancingRoutes } from './fake-load-balancing';
 import { registerRegistrarRoutes } from './fake-registrar';
 import { registerAlertRoutes } from './fake-alerts';
 import { registerBillingRoutes } from './fake-billing';
@@ -24,6 +25,9 @@ import { registerR2ExtrasRoutes } from './fake-r2-extras';
 import { registerZoneRoutes } from './fake-zone';
 import { registerWorkerVersionRoutes } from './fake-worker-versions';
 import { registerDurableObjectRoutes } from './fake-durable-objects';
+import { registerSpectrumRoutes } from './fake-spectrum';
+import { registerWaitingRoomRoutes } from './fake-waiting-room';
+import { registerZarazRoutes } from './fake-zaraz';
 
 let registered = false;
 
@@ -39,6 +43,7 @@ export function registerFakeRoutes(): void {
   registerWebAnalyticsRoutes();
   registerTurnstileRoutes();
   registerAiProductRoutes();
+  registerLoadBalancingRoutes();
   registerRegistrarRoutes();
   registerAlertRoutes();
   registerBillingRoutes();
@@ -60,4 +65,7 @@ export function registerFakeRoutes(): void {
   registerStorageTransferRoutes();
   registerNetworkRoutes();
   registerApiTokenRoutes();
+  registerWaitingRoomRoutes();
+  registerSpectrumRoutes();
+  registerZarazRoutes();
 }

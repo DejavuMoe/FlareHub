@@ -32,6 +32,7 @@ import { bulkRedirectRoutes } from './routes/bulk-redirects';
 import { accountWafRoutes } from './routes/account-waf';
 import { webAnalyticsRoutes } from './routes/web-analytics';
 import { turnstileRoutes } from './routes/turnstile';
+import { accountLoadBalancingRoutes, healthCheckRoutes, zoneLoadBalancingRoutes } from './routes/load-balancing';
 import { workerVersionRoutes } from './routes/worker-versions';
 import { aiProductRoutes } from './routes/ai-products';
 import { registrarRoutes } from './routes/registrar';
@@ -46,6 +47,7 @@ import { hyperdriveRoutes } from './routes/hyperdrive';
 import { vectorizeRoutes } from './routes/vectorize';
 import { secretsStoreRoutes } from './routes/secrets-store';
 import { zoneExtrasRoutes } from './routes/zone-extras';
+import { spectrumRoutes, waitingRoomRoutes, zarazRoutes } from './routes/traffic-apps';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { liveEventRoutes } from './routes/live-events';
 import { openapiRoutes } from './routes/openapi';
@@ -225,6 +227,11 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/workers', zoneWorkerRoutes)
     .route('/api/zones/:zoneId/email-routing', zoneEmailRoutingRoutes)
     .route('/api/zones/:zoneId/email-sending', zoneEmailSendingRoutes)
+    .route('/api/zones/:zoneId/load-balancing', zoneLoadBalancingRoutes)
+    .route('/api/zones/:zoneId/health-checks', healthCheckRoutes)
+    .route('/api/zones/:zoneId/waiting-rooms', waitingRoomRoutes)
+    .route('/api/zones/:zoneId/spectrum', spectrumRoutes)
+    .route('/api/zones/:zoneId/zaraz', zarazRoutes)
     // V2 Developer Platform & Network (account scoped)
     .route('/api/accounts/:accountId', computeAccountRoutes)
     .route('/api/accounts/:accountId', workerBindingRoutes)
@@ -240,6 +247,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/rules/waf', accountWafRoutes)
     .route('/api/accounts/:accountId/web-analytics', webAnalyticsRoutes)
     .route('/api/accounts/:accountId/turnstile', turnstileRoutes)
+    .route('/api/accounts/:accountId/load-balancing', accountLoadBalancingRoutes)
     .route('/api/accounts/:accountId/registrar', registrarRoutes)
     .route('/api/accounts/:accountId/alerts', alertRoutes)
     .route('/api/accounts/:accountId/billing', billingRoutes)

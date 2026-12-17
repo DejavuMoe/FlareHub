@@ -51,6 +51,8 @@ export const FORMATS = {
   assetName: /^[A-Za-z0-9_]+$/,
   /** A hostname list entry (lower case): a host name, optionally starting with `*.`. */
   listHostname: /^(?:\*\.)?(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/,
+  /** Load balancing pool and origin names, health check names. */
+  lbName: /^[A-Za-z0-9_-]+$/,
 } as const;
 
 export type PatternName = keyof typeof FORMATS;
@@ -86,6 +88,7 @@ export const FORMAT_HINTS: Record<FormatName, string> = {
   listName: 'Use lowercase letters, digits and "_"',
   listHostname: 'Enter a hostname such as example.com or *.example.com',
   assetName: 'Use letters, digits and "_"',
+  lbName: 'Use letters, digits, "-" and "_"',
   cidr: 'Enter a network in CIDR notation, e.g. 10.0.0.0/8, 192.168.1.10/32 or 2001:db8::/32',
   ipOrCidr: 'Enter an IP address or a network, e.g. 192.0.2.1, 10.0.0.0/8 or 2001:db8::/32',
   redirectSource: 'Enter a URL such as example.com/old-path (the scheme is optional)',
@@ -150,7 +153,9 @@ export function optionalFormatted(name: PatternName) {
 export type IssueKey = 'required' | 'ipv4' | 'ipv6' | 'mismatch' | 'json' | 'nothingToUpdate' | 'httpsUrl' | 'scopeRequired'
   | 'samePassword' | 'wrongPassword' | 'taken' | 'duplicate' | 'noSuchList' | 'notRedirectList' | 'tooBig' | 'quota' | 'webUrl'
   | 'pageAddress' | 'outsideZone' | 'regionNotInPlan' | 'hostname' | 'rulePath' | 'widgetDomain' | 'noDestination' | 'endAfterStart'
-  | 'oneValue' | 'notOffered' | 'tokenPermissions' | 'tokenExpiry' | 'tokenScope' | 'notInZone' | 'splitTotal';
+  | 'oneValue' | 'notOffered' | 'tokenPermissions' | 'tokenExpiry' | 'tokenScope' | 'notInZone' | 'splitTotal'
+  | 'lbPath' | 'lbExpectedCodes' | 'lbInterval' | 'lbMinimumOrigins' | 'roomPath' | 'cookieSuffixNeeded' | 'prequeueBeforeStart'
+  | 'needsPrequeue' | 'bothOrNeither' | 'portRange' | 'rangeSize' | 'wrongTransport';
 
 export function keyed(key: IssueKey) {
   return { params: { key } };
