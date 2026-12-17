@@ -1,4 +1,4 @@
-import { CacheVariantsSchema, UpdateCachePerformanceSchema } from '@flarehub/shared';
+import { CacheVariantsSchema, HttpBreakdownQuerySchema, UpdateCachePerformanceSchema } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
@@ -20,6 +20,7 @@ import {
   setVariants,
   startReserveClear,
 } from '../services/cache-performance';
+import { getHttpBreakdown } from '../services/http-breakdown';
 import { applyResourceChange } from '../services/snapshots';
 import { actorFrom, zoneFromRequest, type Actor, type ZoneContext } from '../services/zone-context';
 import { readAllZoneSettings, readResource, type ResourceRef } from '../services/zone-resources';
@@ -354,6 +355,12 @@ export const analyticsRoutes = new Hono<AppEnv>()
   .get('/', queryParams(AnalyticsQuery), async (c) => {
     const ctx = await zoneFromRequest(c);
     return c.json(await getZoneAnalytics(ctx, c.req.valid('query').range));
+  })
+
+  .get('/breakdown', queryParams(HttpBreakdownQuerySchema), async (c) => {
+    const ctx = await zoneFromRequest(c);
+    const { range, filter } = c.req.valid('query');
+    return c.json(await getHttpBreakdown(ctx, range, filter ?? null));
   })
 
   .get('/archive-policy', async (c) => {

@@ -13,6 +13,7 @@ import { notify } from '../../lib/toast';
 import { useCan } from '../../components/access';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { SpeedView } from './speed-view';
+import { TrafficBreakdown } from './traffic-breakdown';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const VIEWS = ['traffic', 'speed'] as const;
@@ -25,7 +26,7 @@ export function AnalyticsTab({ zoneId }: { zoneId: string }) {
   const navigate = useNavigate();
   const view: View = search.view === 'speed' ? 'speed' : 'traffic';
   const setView = (next: View) => void navigate({
-    to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'analytics' as const, view: next === 'traffic' ? undefined : next, item: undefined }),
+    to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'analytics' as const, view: next === 'traffic' ? undefined : next, item: undefined, q: undefined }),
     replace: true,
   });
   return <div className="grid gap-4">
@@ -224,6 +225,7 @@ function TrafficView({ zoneId }: { zoneId: string }) {
           </div>
         </Panel>}
       </div>}
+    {range !== 'archive' && <TrafficBreakdown zoneId={zoneId} range={range === '24h' ? '24h' : '7d'} />}
     <ArchivePanel zoneId={zoneId} canWrite={canWrite} />
   </div>;
 }

@@ -179,6 +179,109 @@ function dnsSeries(zone: DemoZone, since: number, until: number): unknown[] {
   return out;
 }
 
+// ---------------------------------------------------------------------------------------
+// HTTP breakdowns (`httpRequestsAdaptiveGroups`): the window's totals from the same hourly model, spread over each
+// dimension with fixed per-zone shares. A filter keeps its value's share of the traffic and assumes the other
+// dimensions split it the same way.
+// ---------------------------------------------------------------------------------------
+
+type Shares = Array<[value: string | number, share: number]>;
+
+const COUNTRY_SHARES: Shares = [
+  ['US', 0.31], ['DE', 0.09], ['GB', 0.08], ['CN', 0.07], ['JP', 0.06], ['FR', 0.05], ['IN', 0.05], ['BR', 0.04],
+  ['CA', 0.04], ['NL', 0.03], ['SG', 0.03], ['AU', 0.025], ['KR', 0.02], ['SE', 0.015], ['PL', 0.015], ['T1', 0.01],
+];
+const COLO_SHARES: Shares = [
+  ['SJC', 0.14], ['IAD', 0.12], ['FRA', 0.1], ['LHR', 0.09], ['NRT', 0.07], ['ORD', 0.07], ['AMS', 0.06], ['SIN', 0.06],
+  ['CDG', 0.05], ['HKG', 0.05], ['BOM', 0.04], ['GRU', 0.04], ['SYD', 0.03], ['YYZ', 0.03], ['ICN', 0.02],
+];
+
+function hostShares(zone: DemoZone): Shares {
+  const cdn = zone.name.includes('cdn');
+  return cdn
+    ? [[zone.name, 0.08], [`static.${zone.name}`, 0.56], [`img.${zone.name}`, 0.36]]
+    : [[`www.${zone.name}`, 0.52], [zone.name, 0.21], [`api.${zone.name}`, 0.17], [`static.${zone.name}`, 0.08], [`status.${zone.name}`, 0.02]];
+}
+
+const PATH_SHARES: Shares = [
+  ['/', 0.16], ['/assets/app.js', 0.11], ['/assets/app.css', 0.09], ['/api/v1/session', 0.07], ['/favicon.ico', 0.06],
+  ['/api/v1/items', 0.05], ['/pricing', 0.04], ['/blog/', 0.035], ['/images/hero.webp', 0.03], ['/robots.txt', 0.02],
+  ['/docs/getting-started', 0.018], ['/wp-login.php', 0.012], ['/.env', 0.006], ['/sitemap.xml', 0.005],
+];
+
+function cacheShares(cacheRatio: number): Shares {
+  const rest = 1 - cacheRatio;
+  return [['hit', cacheRatio], ['dynamic', rest * 0.58], ['miss', rest * 0.3], ['expired', rest * 0.05], ['revalidated', rest * 0.04], ['bypass', rest * 0.03]];
+}
+
+const BREAKDOWN_FIELDS: Record<string, string> = {
+  clientCountryName: 'country', clientRequestHTTPHost: 'host', clientRequestPath: 'path', edgeResponseStatus: 'status', cacheStatus: 'cache', coloCode: 'colo',
+};
+
+function answerHttpBreakdown(zone: DemoZone, query: string, variables: Record<string, unknown>) {
+  const filter = (variables.filter ?? {}) as Record<string, unknown>;
+  const now = Date.now();
+  const since = parseTime(filter.datetime_geq, now - DAY);
+  const until = Math.min(parseTime(filter.datetime_lt, now), now);
+  const profile = profileOf(zone);
+  const sum: HttpSum = { requests: 0, cachedRequests: 0, bytes: 0, cachedBytes: 0, threats: 0, status: {} };
+  if (profile.dailyRequests) {
+    // Whole hours, the partial ones by their covered share.
+    for (let t = Math.floor(since / HOUR) * HOUR; t < until; t += HOUR) {
+      const covered = (Math.min(t + HOUR, until) - Math.max(t, since)) / HOUR;
+      if (covered <= 0) continue;
+      const hour = httpHour(zone, profile, t);
+      sum.requests += hour.requests * covered;
+      sum.bytes += hour.bytes * covered;
+      sum.cachedRequests += hour.cachedRequests * covered;
+      for (const [code, count] of Object.entries(hour.status)) sum.status[Number(code)] = (sum.status[Number(code)] ?? 0) + count * covered;
+    }
+  }
+  const shares: Record<string, Shares> = {
+    country: COUNTRY_SHARES,
+    host: hostShares(zone),
+    path: PATH_SHARES,
+    status: Object.entries(sum.status).map(([code, count]) => [Number(code), sum.requests ? count / sum.requests : 0]),
+    cache: cacheShares(sum.requests ? sum.cachedRequests / sum.requests : 0),
+    colo: COLO_SHARES,
+  };
+  // The filtered value's share of the traffic; the same dimension then holds that value alone.
+  let scale = 1;
+  let only: { dimension: string; value: string } | null = null;
+  for (const [field, dimension] of Object.entries(BREAKDOWN_FIELDS)) {
+    if (filter[field] === undefined) continue;
+    const value = String(filter[field]);
+    const share = shares[dimension]!.find(([candidate]) => String(candidate) === value)?.[1] ?? 0;
+    scale *= share;
+    only = { dimension, value };
+  }
+  const bytesPerRequest = sum.requests ? sum.bytes / sum.requests : 0;
+  const group = (requests: number, dimensions?: Record<string, unknown>) => {
+    const count = Math.round(requests);
+    return { count, sum: { edgeResponseBytes: Math.round(count * bytesPerRequest), visits: Math.round(count * 0.21) }, ...(dimensions ? { dimensions } : {}) };
+  };
+  const total = sum.requests * scale;
+  const zoneData: Record<string, unknown[]> = {};
+  // Each aliased node: `alias: httpRequestsAdaptiveGroups(limit: N, …) { … dimensions { field } }`.
+  for (const match of query.matchAll(/(\w+): httpRequestsAdaptiveGroups\(limit: (\d+)[^)]*\) \{([^\n]*)\}/g)) {
+    const [, alias, limit, body] = match;
+    const field = /dimensions \{ (\w+) \}/.exec(body!)?.[1];
+    if (!field) {
+      zoneData[alias!] = total >= 1 ? [group(total)] : [];
+      continue;
+    }
+    const dimension = BREAKDOWN_FIELDS[field]!;
+    const rows = shares[dimension]!
+      .filter(([value]) => !only || only.dimension !== dimension || String(value) === only.value)
+      .map(([value, share]) => ({ value, requests: only?.dimension === dimension ? total : total * share }))
+      .filter((row) => row.requests >= 1)
+      .sort((a, b) => b.requests - a.requests)
+      .slice(0, Number(limit));
+    zoneData[alias!] = rows.map((row) => group(row.requests, { [field]: row.value }));
+  }
+  return { data: { viewer: { zones: [zoneData] } }, errors: null };
+}
+
 function parseTime(value: unknown, fallback: number): number {
   if (typeof value !== 'string') return fallback;
   const parsed = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value);
@@ -196,6 +299,7 @@ export function registerAnalyticsRoutes(): void {
     const securityEvents = answerSecurityEvents(zone, query, variables);
     if (securityEvents) return graphql(securityEvents);
 
+    if (query.includes('httpRequestsAdaptiveGroups')) return graphql(answerHttpBreakdown(zone, query, variables));
     const now = Date.now();
     const since = parseTime(variables.since, now - DAY);
     const until = parseTime(variables.until, now);

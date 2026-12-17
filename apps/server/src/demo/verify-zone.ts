@@ -142,6 +142,10 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       ctx.check(analytics && typeof analytics === 'object', `${zone.name}: analytics ${range}`);
     }
     await read('analytics/archive-policy');
+    const breakdown = await read('analytics/breakdown');
+    const traffic = breakdown?.total?.requests > 0;
+    ctx.check(breakdown?.breakdowns && ['country', 'host', 'path', 'status', 'cache', 'colo'].every((key) => Array.isArray(breakdown.breakdowns[key]) && (breakdown.breakdowns[key].length > 0) === traffic),
+      `${zone.name}: HTTP breakdowns`, JSON.stringify(breakdown).slice(0, 160));
     await read('terraform');
     await read('terraform?include=dns,settings,rulesets');
 
@@ -185,6 +189,21 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   });
 
   // ---- Observatory: a test, a schedule and the history, all removed again -------------------------------------
+  await ctx.section('zone:http-breakdown', async () => {
+    const apex = ctx.zone('northwind.example');
+    const base = `/api/zones/${apex.cfZoneId}/analytics/breakdown`;
+    const day = await ctx.get(base);
+    const week = await ctx.get(`${base}?range=7d`);
+    ctx.check(week?.total?.requests > day?.total?.requests * 4, 'seven days of breakdowns hold more traffic than one', `${week?.total?.requests} vs ${day?.total?.requests}`);
+    const us = await ctx.get(`${base}?filter=country:US`);
+    ctx.check(us?.breakdowns?.country?.length === 1 && us.breakdowns.country[0].value === 'US' && us.total.requests < day.total.requests,
+      'a country filter narrows every breakdown', JSON.stringify(us?.total));
+    const notFound = await ctx.get(`${base}?filter=${encodeURIComponent('status:404')}`);
+    ctx.check(notFound?.breakdowns?.status?.[0]?.value === '404', 'a status filter keeps that status', JSON.stringify(notFound?.breakdowns?.status));
+    await ctx.get(`${base}?filter=planet:mars`, { expect: 400 });
+    await ctx.get(`${base}?range=30d`, { expect: 400 });
+  });
+
   await ctx.section('zone:speed', async () => {
     const cdn = ctx.zone('northwind-cdn.example');
     const base = `/api/zones/${cdn.cfZoneId}/speed`;
