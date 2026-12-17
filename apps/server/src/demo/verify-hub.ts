@@ -389,6 +389,27 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     }
     if (hook?.id) await ctx.send('DELETE', `${al}/webhooks/${hook.id}`, undefined, { expect: 204 });
   }
+  // Subscriptions & usage: every account reads its subscriptions, zone plans and usage; a Free Northwind zone moves to
+  // Pro and back (the cached plan follows both ways), and the Enterprise plan is refused as not self-serve.
+  for (const account of ctx.accounts) {
+    const bill = `/api/accounts/${account.cfAccountId}/billing`;
+    const overview = await ctx.get(bill);
+    ctx.check(overview?.billingReadable && overview.zones?.length === ctx.zones.filter((z) => z.cfAccountId === account.cfAccountId).length && overview.totals?.monthly > 0,
+      `${account.name}: subscriptions and zone plans`, JSON.stringify(overview?.totals).slice(0, 160));
+    const usage = (await ctx.get(`${bill}/usage`))?.usage;
+    ctx.check(usage?.available === true && Array.isArray(usage.lines), `${account.name}: billable usage`, JSON.stringify(usage).slice(0, 160));
+    if (account.name !== 'Northwind Trading') continue;
+    const labs = ctx.zone('northwind-labs.example');
+    const plans = (await ctx.get(`/api/zones/${labs.cfZoneId}/plan`))?.plans ?? [];
+    ctx.check(plans.find((p: any) => p.current)?.planId === 'free', 'northwind-labs is on the Free plan', JSON.stringify(plans).slice(0, 160));
+    await ctx.send('PUT', `/api/zones/${labs.cfZoneId}/plan`, { planId: 'pro', confirm: 'northwind.example' }, { expect: 400 });
+    await ctx.send('PUT', `/api/zones/${labs.cfZoneId}/plan`, { planId: 'enterprise', confirm: labs.name }, { expect: 409 });
+    const up = await ctx.send('PUT', `/api/zones/${labs.cfZoneId}/plan`, { planId: 'pro', confirm: labs.name });
+    const cached = async () => ((await ctx.get('/api/assets/zones'))?.zones ?? []).find((z: any) => z.cfZoneId === labs.cfZoneId)?.planId;
+    ctx.check(up?.zone?.planId === 'pro' && (await cached()) === 'pro', 'a Free zone moves to Pro', JSON.stringify(up).slice(0, 160));
+    const down = await ctx.send('PUT', `/api/zones/${labs.cfZoneId}/plan`, { planId: 'free', confirm: labs.name });
+    ctx.check(down?.zone?.planId === 'free' && (await cached()) === 'free', 'the zone is back on the Free plan', JSON.stringify(down).slice(0, 160));
+  }
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);
