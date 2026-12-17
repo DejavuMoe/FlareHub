@@ -6,7 +6,7 @@ import { hasCapability } from '../auth/rbac';
 import { resolveScopeFilter } from '../auth/scope';
 import { CF_API_BASE, CloudflareApiError, assertCloudflareApiUrl, cfFetch, type CfAuth } from '../cloudflare/client';
 import { sanitizeUpstreamMessage, withholdPrivateKeys } from '../cloudflare/redact';
-import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
+import { PREFERRED_CREDENTIAL_ORDER, credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
 import { ApiError } from '../lib/errors';
 import { buildFtsQuery } from '../routes/assets';
 import {
@@ -299,7 +299,7 @@ function accountCredential(cfAccountId: string): string | null {
   const row = sqlite
     .query<{ credential_id: string }, [string]>(
       `SELECT a.credential_id FROM cf_accounts a JOIN cf_credentials c ON c.id = a.credential_id
-        WHERE a.cf_account_id = ? ORDER BY (c.status = 'active') DESC, a.synced_at DESC LIMIT 1`
+        WHERE a.cf_account_id = ? ORDER BY ${PREFERRED_CREDENTIAL_ORDER} LIMIT 1`
     )
     .get(cfAccountId);
   return row?.credential_id ?? null;

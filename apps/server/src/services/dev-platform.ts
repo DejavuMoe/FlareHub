@@ -3,7 +3,7 @@ import type { Capability } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, type AuthPrincipal } from '../auth/rbac';
 import { cfSendOk, CloudflareApiError, type CfAuth, type CfResultInfo } from '../cloudflare/client';
-import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
+import { PREFERRED_CREDENTIAL_ORDER, credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
 import type { RequestPriority } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { sqlite } from '../db';
@@ -41,7 +41,7 @@ function findAccount(cfAccountId: string): AccountDbRow | null {
       `SELECT a.credential_id, a.cf_account_id, a.name, c.auth_type, c.account_id_hint
          FROM cf_accounts a JOIN cf_credentials c ON c.id = a.credential_id
         WHERE a.cf_account_id = ?
-        ORDER BY (c.status = 'active') DESC, a.synced_at DESC`
+        ORDER BY ${PREFERRED_CREDENTIAL_ORDER}`
     )
     .all(cfAccountId);
   return rows.find((r) => r.auth_type !== 'account_token' || r.account_id_hint === cfAccountId) ?? null;

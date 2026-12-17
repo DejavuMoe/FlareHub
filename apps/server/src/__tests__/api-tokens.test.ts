@@ -243,17 +243,17 @@ describe('API tokens', () => {
     expect((await admin.del(url)).status).toBe(404);
   });
 
-  test('a DNS-only token connects to FlareHub through the vault, and cannot manage tokens', async () => {
+  test('a DNS-only token stored through the vault does not take over from the credential connected first', async () => {
+    const before = (await owner.get(base(northwind.id))).body.credential;
     const stored = await owner.post('/api/credentials', { name: 'Storefront DNS (FlareHub)', authType: 'account_token', secret: dnsToken.value, accountIdHint: northwind.id });
     expect(stored.status).toBe(201);
     expect(stored.body.credential).toMatchObject({ authType: 'account_token', status: 'active', accountIdHint: northwind.id });
     expect(stored.body.verification).toMatchObject({ valid: true, tokenId: dnsToken.id });
-    // FlareHub now reaches Northwind with the newest credential, which Cloudflare does not let manage tokens.
+    // FlareHub keeps reaching Northwind through the credential connected first, so token management still works.
     const context = await owner.get(base(northwind.id));
-    expect(context.body.credential).toMatchObject({ id: stored.body.credential.id, tokenId: dnsToken.id });
-    const refused = await owner.get(`${base(northwind.id)}/account`);
-    expect(refused.status).toBe(403);
-    expect(refused.body.code).toBe('cf_token_refused');
+    expect(context.body.credential.id).toBe(before.id);
+    expect(context.body.credential.id).not.toBe(stored.body.credential.id);
+    expect((await owner.get(`${base(northwind.id)}/account`)).status).toBe(200);
     expect((await owner.del(`/api/credentials/${stored.body.credential.id}`)).status).toBe(200);
     expect((await owner.get(`${base(northwind.id)}/account`)).status).toBe(200);
   });

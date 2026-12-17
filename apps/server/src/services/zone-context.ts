@@ -5,7 +5,7 @@ import type { cfZones } from '../db/schema';
 import type { AuthPrincipal } from '../auth/rbac';
 import { canAccessZone } from '../auth/scope';
 import type { CfAuth } from '../cloudflare/client';
-import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
+import { PREFERRED_CREDENTIAL_ORDER, credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
 import type { RequestPriority } from '../cloudflare/rate-limiter';
 import { ApiError } from '../lib/errors';
 import { clientIp, type AppEnv } from '../lib/http';
@@ -66,14 +66,14 @@ function toZoneRow(r: ZoneDbRow): ZoneRow {
 
 /**
  * The cached zone row to operate through. A zone mirrored by several credentials is reached
- * through an active credential first, then the most recently synced copy.
+ * through an active credential first, then through the credential connected first.
  */
 export function findZone(cfZoneId: string): ZoneRow | null {
   const row = sqlite
     .query<ZoneDbRow, [string]>(
       `SELECT z.* FROM cf_zones z JOIN cf_credentials c ON c.id = z.credential_id
         WHERE z.cf_zone_id = ?
-        ORDER BY (c.status = 'active') DESC, z.synced_at DESC
+        ORDER BY ${PREFERRED_CREDENTIAL_ORDER}
         LIMIT 1`
     )
     .get(cfZoneId);

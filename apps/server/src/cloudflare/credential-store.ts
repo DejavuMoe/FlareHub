@@ -14,6 +14,14 @@ export function encryptCredentialSecret(credentialId: string, secret: string): s
   return encryptSecret(secret, credentialAad(credentialId));
 }
 
+/**
+ * `ORDER BY` for picking, among the credentials that mirror one account or zone (credentials aliased `c`), the one
+ * FlareHub acts through: an active credential first, then the one connected first. Ordering by sync time instead let
+ * whichever credential synced last win, so saving a narrower token for an account (or the next scheduled sync)
+ * could silently change what FlareHub can do there.
+ */
+export const PREFERRED_CREDENTIAL_ORDER = "(c.status = 'active') DESC, c.created_at ASC, c.id ASC";
+
 export type CfCredentialRow = typeof cfCredentials.$inferSelect;
 
 export async function getCredentialRow(credentialId: string): Promise<CfCredentialRow | null> {
