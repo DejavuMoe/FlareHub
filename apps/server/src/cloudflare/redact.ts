@@ -14,8 +14,9 @@ const SECRET_PATTERNS: RegExp[] = [
   // Header-style key material: X-Auth-Key: ..., Authorization=..., api_key: ...
   /\b(x-auth-key|x-auth-user-service-key|authorization|api[_-]?key|api[_-]?token|token|secret|password)\b(\s*["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi,
   // Long opaque token-like runs (Cloudflare API tokens are 40 chars, Global API Keys 37 hex).
-  // 32-char hex ids (zone/account ids) are shorter than the threshold and stay readable.
-  /[A-Za-z0-9_-]{36,}/g,
+  // 32-char hex ids (zone/account ids) are shorter than the threshold and stay readable, and so do UUIDs (certificate,
+  // tunnel, list and many other ids): a run that is exactly one UUID is skipped, and what is left of it is too short.
+  /(?![0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![A-Za-z0-9_-]))[A-Za-z0-9_-]{36,}/gi,
 ];
 
 function escapeRegExp(s: string): string {
