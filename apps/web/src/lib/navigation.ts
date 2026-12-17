@@ -2,7 +2,7 @@ import {
   ArchiveIcon, ArrowsSplitIcon, BrainIcon, FlowArrowIcon, RobotIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
   IdentificationCardIcon, LightningIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
-  StackIcon, TerminalWindowIcon, TrafficSignalIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
+  StackIcon, TerminalWindowIcon, TrafficSignalIcon, TrayArrowUpIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
 import { formatSort, parseSort } from './table-sort';
@@ -55,6 +55,7 @@ export const NAV_ICONS = {
   accountWaf: ShieldStarIcon,
   turnstile: PuzzlePieceIcon,
   webAnalytics: ChartLineUpIcon,
+  logpush: TrayArrowUpIcon,
   openapi: TerminalWindowIcon,
   mcp: PlugIcon,
   notifications: BellIcon,
@@ -102,7 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },
   { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists'), item('bulkRedirects', '/bulk-redirects'), item('accountWaf', '/account-waf'), item('turnstile', '/turnstile')] },
-  { id: 'analytics', label: 'navg_analytics', items: [item('webAnalytics', '/web-analytics')] },
+  { id: 'analytics', label: 'navg_analytics', items: [item('webAnalytics', '/web-analytics'), item('logpush', '/logpush')] },
   {
     id: 'integrations', label: 'navg_integrations', items: [
       item('openapi', '/openapi', { capability: 'openapi:read' }), item('mcp', '/integrations/mcp'), item('notifications', '/notifications'), item('alerts', '/alerts'),

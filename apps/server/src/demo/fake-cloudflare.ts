@@ -8,6 +8,8 @@ import { refusedLookups } from './offline';
 import { dispatch, onUpstreamCall, stats, type FetchLike } from './router';
 import { hex, sleep } from './util';
 import { setTailConnector } from '../services/worker-tail';
+import { setInstantLogsConnector } from '../services/logpush';
+import { demoInstantLogsConnector } from './fake-logpush';
 import { demoTailConnector } from './fake-compute';
 import { setTransferFetch } from '../services/d1-transfer';
 import { demoTransferFetch } from './fake-storage-transfer';
@@ -122,6 +124,7 @@ export function installFakeCloudflare(): void {
   setOpenApiFetch(openApiFetch);
   setTailConnector(demoTailConnector);
   setTransferFetch(demoTransferFetch);
+  setInstantLogsConnector(demoInstantLogsConnector);
   globalThis.fetch = Object.assign(guardedFetch, { preconnect: () => undefined }) as unknown as typeof fetch;
 
   // The local limiter mirrors Cloudflare's 1,200 requests / 5 minutes per identity. A demo
