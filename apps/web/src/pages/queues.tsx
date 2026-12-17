@@ -561,7 +561,8 @@ function QueuesConsole({ accountId, creating, onCreating }: { accountId: string;
   // The backlog moves on its own: keep it fresh while the page is open (one metrics call per queue, so not too often).
   const list = useQuery({ queryKey: queueKeys.list(accountId), queryFn: ({ signal }) => queuesApi.list(accountId, signal), refetchInterval: 60_000 });
   const queues = list.data?.queues ?? [];
-  const selected = queues.find((queue) => queue.id === search.item) ?? queues[0];
+  // `item` is a queue id; a name works too (links from a Worker's Queue binding).
+  const selected = queues.find((queue) => queue.id === search.item || queue.name === search.item) ?? queues[0];
   const select = (queueId: string | undefined) => void navigate({ search: (prev) => ({ account: prev.account, item: queueId }) });
   const close = () => setDialog(null);
   /** The queue with the backlog its detail read last, which is fresher than the list's. */

@@ -20,6 +20,7 @@ import {
 import { notify } from '../../lib/toast';
 import { deleteWithUndo, serverData } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
+import { WorkersSubdomainDialog } from './workers-subdomain';
 
 /** The account's zones (deduplicated across credentials). */
 function useAccountZones(accountId: string) {
@@ -64,10 +65,12 @@ function WorkersDevPanel({ accountId, name, accountSubdomain }: { accountId: str
   });
   const url = accountSubdomain ? `https://${name}.${accountSubdomain}.workers.dev` : null;
   const enabled = subdomain.data?.enabled ?? false;
+  const [settingUp, setSettingUp] = useState(false);
   return <Panel title="workers.dev" description={t('cmp_workersDevHelp')}>
     {subdomain.isError ? <PanelError error={subdomain.error} retry={() => void subdomain.refetch()} /> : <>
       <SettingRow label={t('cmp_workersDevRoute')} description={url
         ? <span className="fh-mono break-all">{url}</span> : t('cmp_noAccountSubdomain')}>
+        {!accountSubdomain && canWrite && <Button size="sm" onClick={() => setSettingUp(true)}>{t('wb_subdomainSetUp')}</Button>}
         {url && enabled && <>
           <CopyButton text={url} />
           <LinkButton href={url} external size="sm" icon={ArrowSquareOutIcon}>{t('cmp_visit')}</LinkButton>
@@ -81,6 +84,7 @@ function WorkersDevPanel({ accountId, name, accountSubdomain }: { accountId: str
           onCheckedChange={(checked) => toggle.mutate({ enabled: true, previewsEnabled: checked })} />
       </SettingRow>
     </>}
+    {settingUp && <WorkersSubdomainDialog accountId={accountId} current={null} onClose={() => setSettingUp(false)} />}
   </Panel>;
 }
 

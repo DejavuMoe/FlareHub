@@ -1,5 +1,4 @@
 import { FORMATS } from '@flarehub/shared';
-import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input, InputArea } from '@cloudflare/kumo/components/input';
@@ -24,6 +23,7 @@ import {
 import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
+import { BindingsPanel } from './worker-bindings';
 
 type VarKind = 'plain_text' | 'json' | 'secret_text';
 
@@ -139,30 +139,6 @@ function VariablesPanel({ accountId, name, settings }: { accountId: string; name
     </DataTable>
     {editing && <VariableDialog accountId={accountId} name={name} existing={editing === 'new' ? null : editing}
       taken={settings.bindings.map((b) => b.name)} onClose={() => setEditing(null)} />}
-  </Panel>;
-}
-
-function bindingTarget(binding: SafeBinding): string {
-  const keys = ['namespace_id', 'id', 'database_id', 'bucket_name', 'service', 'queue_name', 'index_name', 'class_name', 'dataset', 'workflow_name', 'namespace', 'certificate_id', 'pipeline'];
-  const parts = keys.filter((k) => typeof binding[k] === 'string' && binding[k]).map((k) => `${k}=${String(binding[k])}`);
-  return parts.join(' · ');
-}
-
-function BindingsPanel({ settings }: { settings: WorkerSettingsDetail }) {
-  const { t } = useTranslation();
-  const rows = settings.bindings.filter((b) => !isVarBinding(b));
-  return <Panel title={t('cmp_bindings')} description={t('cmp_bindingsHelp')}>
-    <DataTable label={t('cmp_bindings')} minWidth="40rem" columns={[
-      { header: t('name'), width: '30%' },
-      { header: t('cmp_type'), width: '14rem' },
-      { header: t('cmp_target') },
-    ]} empty={rows.length ? undefined : t('cmp_noBindings')}>
-      {rows.map((binding) => <Table.Row key={binding.type + ':' + binding.name}>
-        <Table.Cell><Trunc mono>{binding.name}</Trunc></Table.Cell>
-        <Table.Cell><Badge variant="outline">{binding.type}</Badge></Table.Cell>
-        <Table.Cell><Trunc mono>{bindingTarget(binding) || '—'}</Trunc></Table.Cell>
-      </Table.Row>)}
-    </DataTable>
   </Panel>;
 }
 
@@ -295,7 +271,7 @@ export function WorkerSettingsTab({ accountId, name, workers }: { accountId: str
   return <div className="grid gap-4">
     {!canWrite && <Banner variant="default" size="sm" description={t('cmp_readOnlyNotice')} />}
     <VariablesPanel accountId={accountId} name={name} settings={data} />
-    <BindingsPanel settings={data} />
+    <BindingsPanel accountId={accountId} name={name} settings={data} />
     <div className="grid gap-4 xl:grid-cols-2">
       <RuntimePanel key={'r' + stamp} accountId={accountId} name={name} settings={data} />
       <ObservabilityPanel key={'o' + stamp} accountId={accountId} name={name} settings={data} workers={workers} />

@@ -23,6 +23,7 @@ import { registerSecretsStoreRoutes } from './fake-secrets-store';
 import { registerR2ExtrasRoutes } from './fake-r2-extras';
 import { registerZoneRoutes } from './fake-zone';
 import { registerWorkerVersionRoutes } from './fake-worker-versions';
+import { registerDurableObjectRoutes } from './fake-durable-objects';
 
 let registered = false;
 
@@ -53,6 +54,7 @@ export function registerFakeRoutes(): void {
   registerClientSecurityRoutes();
   registerComputeRoutes();
   registerWorkerVersionRoutes();
+  registerDurableObjectRoutes();
   registerStorageRoutes();
   registerR2ExtrasRoutes();
   registerStorageTransferRoutes();
