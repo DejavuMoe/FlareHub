@@ -64,3 +64,15 @@ export interface TurnstileWidget {
   createdOn: string | null;
   modifiedOn: string | null;
 }
+
+/** A widget with its secret, shown once: a rotation always has the new secret. */
+export interface TurnstileWidgetWithSecret {
+  widget: TurnstileWidget;
+  secret: string;
+}
+
+/** A new widget; `secret` is null when Cloudflare did not return one (it can still be revealed later). */
+export interface CreatedTurnstileWidget {
+  widget: TurnstileWidget;
+  secret: string | null;
+}

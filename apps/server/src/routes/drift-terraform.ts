@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { DriftMonitorView, DriftRunView } from '@flarehub/shared';
+import { CreateDriftMonitorSchema, UpdateDriftMonitorSchema, type DriftMonitorView, type DriftRunView } from '@flarehub/shared';
 import { hasCapability } from '../auth/rbac';
 import { requireAuth, requireCapability } from '../auth/session';
 import { db } from '../db';
@@ -14,20 +14,8 @@ import {
 import { exportTerraform, terraformSections } from '../services/terraform-export';
 import { listDistinctZones, zoneFromRequest } from '../services/zone-context';
 
-const monitorFields = z.object({
-  name: z.string().trim().min(1).max(100),
-  blueprintId: z.string().trim().min(1).max(100),
-  intervalMinutes: z.number().int().positive().max(525_600),
-  enabled: z.boolean(),
-  alertOnDrift: z.boolean(),
-}).strict();
-const createMonitor = monitorFields.extend({
-  cfZoneId: z.string().trim().min(1).max(100),
-  intervalMinutes: monitorFields.shape.intervalMinutes.default(60),
-  enabled: monitorFields.shape.enabled.default(true),
-  alertOnDrift: monitorFields.shape.alertOnDrift.default(true),
-});
-const editMonitor = monitorFields.partial().refine((change) => Object.keys(change).length > 0, 'Specify a field to update');
+const createMonitor = CreateDriftMonitorSchema;
+const editMonitor = UpdateDriftMonitorSchema;
 const historyQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
@@ -57,7 +45,7 @@ const monitorRoutes = new Hono<AppEnv>()
     const monitor = db.insert(driftMonitors).values({
       ...input, id: crypto.randomUUID(), createdBy: principal.userId, createdAt: now, updatedAt: now,
     }).returning().get();
-    return c.json({ monitor }, 201);
+    return c.json({ monitor: monitor satisfies DriftMonitorView }, 201);
   })
   .patch('/:id', jsonBody(editMonitor), (c) => {
     const current = getDriftMonitor(c.req.param('id'), c.get('principal'), 'tweaks:write');
@@ -69,7 +57,7 @@ const monitorRoutes = new Hono<AppEnv>()
       ...input, updatedAt: Date.now(),
       ...(changedBlueprint ? { lastCheckedAt: null, lastStatus: 'never', lastDriftCount: 0 } : {}),
     }).where(eq(driftMonitors.id, current.id)).returning().get();
-    return c.json({ monitor });
+    return c.json({ monitor: monitor satisfies DriftMonitorView });
   })
   .delete('/:id', (c) => {
     const monitor = getDriftMonitor(c.req.param('id'), c.get('principal'), 'tweaks:write');
@@ -79,7 +67,7 @@ const monitorRoutes = new Hono<AppEnv>()
   })
   .post('/:id/check', async (c) => {
     const run = await runDriftCheck(c.req.param('id'), c.get('principal'));
-    return c.json({ run });
+    return c.json({ run: run satisfies DriftRunView });
   })
   .post('/:id/reconcile', async (c) => {
     const result = await reconcileDriftMonitor(c.req.param('id'), c.get('principal'), clientIp(c));

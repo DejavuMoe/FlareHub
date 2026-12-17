@@ -12,7 +12,10 @@ import {
   type AuthenticatorTransport,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { BootstrapRequestSchema, BUILTIN_ROLE_IDS, ChangePasswordSchema, formatted, LoginSchema, type AccessTokenIdentity, type MeResponse } from '@flarehub/shared';
+import {
+  BootstrapRequestSchema, BUILTIN_ROLE_IDS, ChangePasswordSchema, formatted, LoginSchema, type AccessTokenIdentity, type AuthStatusView,
+  type LogoutResult, type MeResponse, type PasskeyView, type TotpSetupView,
+} from '@flarehub/shared';
 import { config } from '../config';
 import { db, sqlite } from '../db';
 import { userPasskeys, userRoleBindings, users } from '../db/schema';
@@ -116,7 +119,7 @@ export const authRoutes = new Hono<AppEnv>()
       user: user ?? undefined,
       sso: ssoStatus(),
       ...(access && !access.ok ? { ssoError: access.code } : {}),
-    });
+    } satisfies AuthStatusView);
   })
 
   .post('/bootstrap', jsonBody(BootstrapRequestSchema), async (c) => {
@@ -258,8 +261,8 @@ export const authRoutes = new Hono<AppEnv>()
       });
     }
     // Behind Access the next page load would sign the user in again: their Access session has to end too.
-    if (config.sso.access && c.req.header(ACCESS_ASSERTION_HEADER)) return c.json({ ok: true, accessLogout: ACCESS_LOGOUT_PATH });
-    return c.json({ ok: true });
+    if (config.sso.access && c.req.header(ACCESS_ASSERTION_HEADER)) return c.json({ ok: true, accessLogout: ACCESS_LOGOUT_PATH } satisfies LogoutResult);
+    return c.json({ ok: true } satisfies LogoutResult);
   })
 
   .get('/me', requireAuth, (c) => {
@@ -309,7 +312,7 @@ export const authRoutes = new Hono<AppEnv>()
       .where(eq(users.id, principal.userId));
 
     const totp = buildTotp(secret, principal.email);
-    return c.json({ secret, otpauthUrl: totp.toString() });
+    return c.json({ secret, otpauthUrl: totp.toString() } satisfies TotpSetupView);
   })
 
   .post('/totp/enable', requireAuth, requireSession, jsonBody(TotpCodeSchema), async (c) => {
@@ -539,7 +542,7 @@ export const authRoutes = new Hono<AppEnv>()
     const principal = c.get('principal');
     const rows = db.select().from(userPasskeys).where(eq(userPasskeys.userId, principal.userId)).all();
     return c.json({
-      passkeys: rows.map((p) => ({
+      passkeys: rows.map((p): PasskeyView => ({
         id: p.id,
         name: p.name,
         transports: parseTransports(p.transportsJson) ?? [],

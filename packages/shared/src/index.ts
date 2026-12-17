@@ -157,3 +157,5 @@ export * from './access';
 export * from './gateway';
 export * from './rule-packs';
 export * from './sso';
+export * from './tweaks';
+export * from './openapi';

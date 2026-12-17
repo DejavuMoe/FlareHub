@@ -1,6 +1,9 @@
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { BindImUserSchema, CreateChannelSchema, EditChannelSchema } from '@flarehub/shared';
+import {
+  BindImUserSchema, CreateChannelSchema, EditChannelSchema, type ApprovalView, type ImBindingView, type InAppNotificationView,
+  type NotificationChannelView,
+} from '@flarehub/shared';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { resolveScopeFilter } from '../auth/scope';
@@ -32,7 +35,7 @@ function listApprovals(principal: Parameters<typeof canSeeApproval>[0], limit: n
     .orderBy(desc(approvalRequests.createdAt)).limit(limit).offset(offset).all().map(serializeApproval);
 }
 
-function channelInfo({ configEnc: _config, eventsJson, ...row }: typeof notificationChannels.$inferSelect) {
+function channelInfo({ configEnc: _config, eventsJson, ...row }: typeof notificationChannels.$inferSelect): NotificationChannelView {
   return { ...row, events: JSON.parse(eventsJson) as string[] };
 }
 
@@ -83,14 +86,14 @@ const channels = new Hono<AppEnv>()
 
 const imBindings = new Hono<AppEnv>()
   .use(requireAuth, requireCapability('system:admin'))
-  .get('/', (c) => c.json({ bindings: db.select().from(imUserBindings).orderBy(desc(imUserBindings.createdAt)).all() }))
+  .get('/', (c) => c.json({ bindings: db.select().from(imUserBindings).orderBy(desc(imUserBindings.createdAt)).all() satisfies ImBindingView[] }))
   .post('/', jsonBody(bindImUser), (c) => {
     const input = c.req.valid('json');
     const user = db.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).get();
     if (!user) return c.json({ error: 'User not found' }, 404);
     const binding = db.insert(imUserBindings).values({ ...input, id: crypto.randomUUID(), createdAt: Date.now() })
       .onConflictDoNothing({ target: [imUserBindings.platform, imUserBindings.externalUserId] }).returning().get();
-    return binding ? c.json(binding, 201) : c.json({ error: 'IM user is already bound' }, 409);
+    return binding ? c.json(binding satisfies ImBindingView, 201) : c.json({ error: 'IM user is already bound' }, 409);
   })
   .delete('/:id', (c) => db.delete(imUserBindings).where(eq(imUserBindings.id, c.req.param('id'))).returning({ id: imUserBindings.id }).get()
     ? c.body(null, 204) : c.json({ error: 'IM binding not found' }, 404));
@@ -130,7 +133,7 @@ export const mcpAdminRoutes = new Hono<AppEnv>()
   })
   .get('/approvals', requireAuth, queryParams(pagination), (c) => {
     const { limit, offset } = c.req.valid('query');
-    return c.json({ approvals: listApprovals(c.get('principal'), limit, offset) });
+    return c.json({ approvals: listApprovals(c.get('principal'), limit, offset) satisfies ApprovalView[] });
   })
   .get('/approvals/:id', requireAuth, (c) => {
     expireApprovals();
@@ -147,7 +150,7 @@ export const mcpAdminRoutes = new Hono<AppEnv>()
   .get('/notifications/inbox', requireAuth, queryParams(pagination), (c) => {
     const { limit, offset } = c.req.valid('query');
     return c.json({ notifications: db.select().from(inAppNotifications).where(eq(inAppNotifications.userId, c.get('principal').userId))
-      .orderBy(desc(inAppNotifications.createdAt)).limit(limit).offset(offset).all() });
+      .orderBy(desc(inAppNotifications.createdAt)).limit(limit).offset(offset).all() satisfies InAppNotificationView[] });
   })
   .post('/notifications/inbox/:id/read', requireAuth, (c) => {
     const filter = and(eq(inAppNotifications.id, c.req.param('id')), eq(inAppNotifications.userId, c.get('principal').userId));

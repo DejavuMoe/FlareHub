@@ -1,105 +1,33 @@
 import { pollUnlessLive } from './live-state';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import type {
-  Capability, CfAuthType, OnOff, PlanTier as PlanId, RiskLevel, ScopeType, SsoErrorCode, SsoIdentityView, SsoStatusView, ZoneRef,
+  AccountView, ApplyTweakInput, ApplyTweakResult, ApprovalStatus, ApprovalView, AuthStatusView, BindImUserInput, Blueprint,
+  BlueprintApplyQueued, BlueprintDryRun, BlueprintInput, BlueprintTweakTarget, BlueprintValue, BulkJobDetail, BulkJobStatus,
+  ChannelInput, ChannelPatch, ChannelType, CreatedMcpToken, CreateDriftMonitorInput, CreateMcpTokenInput, CredentialView,
+  DriftMonitorView, DriftReconcileResult, DriftRunStatus, DriftRunView, DriftStatus, HttpMethod, ImBindingView, ImPlatform,
+  InAppNotificationView, McpGrant, McpTokenView, NotificationChannelView, NotificationEvent, OnOff, OpenApiExecuteInput,
+  OpenApiExecuteResult, OpenApiMeta, OpenApiParameter, OpenApiSearchResponse, OpenApiSyncResult, OperationDetail, OperationSummary,
+  PlanTier as PlanId, PrincipalView, RiskLevel, RollbackResult, SnapshotDiff, SnapshotList, SnapshotWithRollback, TerraformExport,
+  TerraformSection, TweakAudit, TweaksResponse, TweakValue, UpdateDriftMonitorInput, UserBindingView, ZoneRef, ZoneView,
 } from '@flarehub/shared';
 import { createCacheOverlay } from './cache-overlay';
 
-export interface Binding {
-  roleId: string;
-  scopeType: ScopeType;
-  scopeId: string | null;
-}
+/** A role granted at a scope, as the user list and the principal carry it. */
+export type Binding = Pick<UserBindingView, 'roleId' | 'scopeType' | 'scopeId'>;
 
-export interface Principal {
-  userId: string;
-  email: string;
-  displayName: string;
-  isOwner: boolean;
-  totpEnabled: boolean;
-  bindings: Array<Binding & { roleName: string; capabilities: Capability[] }>;
-}
-
-export interface AuthStatus {
-  needsBootstrap: boolean;
-  setupTokenRequired?: boolean;
-  authenticated: boolean;
-  user?: Principal;
-  /** Single sign-on methods the server offers (absent on a server that predates them). */
-  sso?: SsoStatusView;
-  /** Why a Cloudflare Access assertion did not sign this visitor in. */
-  ssoError?: SsoErrorCode;
+/**
+ * The sign-in state. After a sign-out this tab keeps only what the sign-in page needs (see clearSession), and a
+ * server that predates single sign-on sends no `sso`.
+ */
+export type AuthStatus = Omit<AuthStatusView, 'setupTokenRequired' | 'sso'> & Partial<Pick<AuthStatusView, 'setupTokenRequired' | 'sso'>> & {
   /** Set in this tab only, after a deliberate sign-out. */
   signedOut?: boolean;
-}
+};
 
-export interface Account {
-  id: string;
-  cfAccountId: string;
-  name: string;
-}
-
-export interface Zone {
-  id: string;
-  cfZoneId: string;
-  cfAccountId: string;
-  credentialId: string;
-  accountName: string | null;
-  name: string;
-  planId: string;
-  planName: string;
-  status: string;
-  paused: boolean;
-  syncedAt: number;
-}
-
-export interface AssetMatch {
-  id: string;
-  type: 'zone' | 'dns' | 'account';
-  title: string;
-  subtitle: string;
-  cfZoneId: string | null;
-  cfAccountId: string | null;
-}
-
-export interface Credential {
-  id: string;
-  name: string;
-  authType: CfAuthType;
-  status: string;
-  lastVerifiedAt: number | null;
-  lastError?: string | null;
-  expiresAt?: number | null;
-  accountCount?: number;
-  zoneCount?: number;
-  rateLimit?: { used: number; limit: number; warning: boolean };
-}
-
-export interface Role {
-  id: string;
-  name: string;
-  description: string;
-  isBuiltin: boolean;
-  capabilities: Capability[];
-  userCount: number;
-}
-
-export interface User {
-  id: string;
-  email: string;
-  displayName: string;
-  status: 'active' | 'disabled';
-  isOwner: boolean;
-  bindings: Binding[];
-  /** Single sign-on identities linked to the user. */
-  ssoIdentities?: SsoIdentityView[];
-}
-
-export interface Passkey {
-  id: string;
-  name: string;
-  createdAt: number;
-}
+export type {
+  AccountView as Account, AssetSearchHit as AssetMatch, CredentialView as Credential, PasskeyView as Passkey, PrincipalView as Principal,
+  RoleView as Role, UserView as User, ZoneView as Zone,
+} from '@flarehub/shared';
 
 export type { AuditActor, AuditEntry, AuditPage } from '@flarehub/shared';
 
@@ -208,9 +136,9 @@ export async function api<T = void>(path: string, { method = 'GET', body, signal
 export const authQuery = queryOptions({
   queryKey: authKey,
   queryFn: async ({ signal }) => {
-    const status = await api<AuthStatus>('/auth/status', { signal });
+    const status: AuthStatus = await api<AuthStatusView>('/auth/status', { signal });
     if (status.authenticated && !status.user) {
-      status.user = (await api<{ user: Principal }>('/auth/me', { signal })).user;
+      status.user = (await api<{ user: PrincipalView }>('/auth/me', { signal })).user;
     }
     const previous = queryClient.getQueryData<AuthStatus>(authKey);
     if (previous?.authenticated && previous.user?.userId !== status.user?.userId) clearPrivateData();
@@ -220,17 +148,17 @@ export const authQuery = queryOptions({
 
 export const accountsQuery = queryOptions({
   queryKey: ['assets', 'accounts'],
-  queryFn: ({ signal }) => api<{ accounts: Account[] }>('/assets/accounts', { signal }),
+  queryFn: ({ signal }) => api<{ accounts: AccountView[] }>('/assets/accounts', { signal }),
 });
 
 export const zonesQuery = queryOptions({
   queryKey: ['assets', 'zones'],
-  queryFn: ({ signal }) => api<{ zones: Zone[] }>('/assets/zones', { signal }),
+  queryFn: ({ signal }) => api<{ zones: ZoneView[] }>('/assets/zones', { signal }),
 });
 
 export const credentialsQuery = queryOptions({
   queryKey: ['credentials', 'list'],
-  queryFn: ({ signal }) => api<{ credentials: Credential[] }>('/credentials', { signal }),
+  queryFn: ({ signal }) => api<{ credentials: CredentialView[] }>('/credentials', { signal }),
 });
 
 export function endpoint(path: string, id: string) {
@@ -1047,123 +975,15 @@ export const analyticsApi = {
 // Power Tweaks, Blueprints & Bulk jobs
 // ---------------------------------------------------------------------------------------
 
-export type Availability = 'available' | 'api_only' | 'pro_required' | 'enterprise_required';
-export type TweakValue = string | boolean;
-export interface TweakAudit {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  api: string;
-  availability: Availability;
-  current: unknown;
-  recommended: TweakValue | null;
-  compliant: boolean | null;
-  purgeRecommended: boolean;
-  error?: string;
-}
-export interface TweaksResponse {
-  zone: ZoneRef;
-  tweaks: TweakAudit[];
-  summary: { total: number; compliant: number; actionable: number };
-}
-export interface ApplyTweakResult {
-  tweak: string;
-  api: string;
-  target: string;
-  changed: boolean;
-  before: unknown;
-  after: unknown;
-  snapshotId: string | null;
-  purgeRecommended: boolean;
-  request: unknown;
-  purgeHint: string | null;
-}
-
-export type BlueprintValue = string | boolean | number | Record<string, unknown>;
-export interface Blueprint {
-  id: string;
-  name: string;
-  description: string;
-  createdBy: string | null;
-  createdAt: number;
-  updatedAt: number;
-  items: Array<{ target: string; value: BlueprintValue; title: string; api: string | null }>;
-}
-export interface BlueprintInput {
-  name: string;
-  description?: string;
-  items: Array<{ target: string; value: BlueprintValue }>;
-}
-/** A Power Tweak a blueprint can target (raw zone settings come from `ZONE_SETTINGS` in @flarehub/shared). */
-export interface BlueprintTweakTarget {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  api: string;
-  values: Array<string | boolean> | 'any';
-  recommended: string | boolean | null;
-  plans: Record<PlanId, Availability>;
-}
-export interface DryRunItem {
-  target: string;
-  title: string;
-  api: string;
-  availability: Availability;
-  before: unknown;
-  after: unknown;
-  action: 'change' | 'unchanged' | 'skip' | 'error';
-  reason?: string;
-}
-export interface ZoneDryRun {
-  cfZoneId: string;
-  zoneName: string;
-  cfAccountId: string;
-  plan: PlanId;
-  items: DryRunItem[];
-  changes: number;
-}
-export interface BlueprintDryRun {
-  dryRun: true;
-  blueprint: { id: string; name: string };
-  zones: Array<ZoneDryRun | { cfZoneId: string; error: string }>;
-  summary: { zones: number; accounts: number; changes: number; errors: number };
-}
-export type BulkJobStatus = 'queued' | 'running' | 'completed' | 'completed_with_errors' | 'failed' | 'interrupted';
-export interface BulkJob {
-  job: {
-    id: string;
-    kind: string;
-    blueprintId: string | null;
-    status: BulkJobStatus;
-    totalItems: number;
-    okItems: number;
-    failedItems: number;
-    skippedItems: number;
-    params: Record<string, unknown>;
-    createdBy: string | null;
-    createdAt: number;
-    startedAt: number | null;
-    finishedAt: number | null;
-  };
-  items: Array<{
-    id: string;
-    cfZoneId: string;
-    zoneName: string;
-    target: string;
-    status: BulkItemStatus;
-    before: unknown;
-    after: unknown;
-    error: string | null;
-    snapshotId: string | null;
-    updatedAt: number;
-  }>;
-}
+export type {
+  ApplyTweakResult, Blueprint, BlueprintInput, BlueprintTweakTarget, BlueprintDryRun, BlueprintValue, BulkJobStatus, TweakAudit,
+  TweaksResponse, TweakValue,
+};
+export type { BlueprintDryRunItem as DryRunItem, BlueprintZoneDryRun as ZoneDryRun, BulkJobDetail as BulkJob, TweakAvailability as Availability } from '@flarehub/shared';
 
 export const tweaksApi = {
   list: (zoneId: string, signal?: AbortSignal) => api<TweaksResponse>(zonePath(zoneId, '/tweaks'), { signal }),
-  apply: (zoneId: string, tweakId: string, input: { value?: TweakValue; force?: boolean } = {}) =>
+  apply: (zoneId: string, tweakId: string, input: ApplyTweakInput = {}) =>
     api<ApplyTweakResult>(endpoint(zonePath(zoneId, '/tweaks'), tweakId) + '/apply', { method: 'POST', body: input }),
 };
 
@@ -1178,49 +998,21 @@ export const blueprintsApi = {
   dryRun: (id: string, zoneIds: string[]) =>
     api<BlueprintDryRun>(endpoint('/blueprints', id) + '/dry-run', { method: 'POST', body: { zoneIds } }),
   apply: (id: string, zoneIds: string[]) =>
-    api<{ jobId: string; status: 'queued' }>(endpoint('/blueprints', id) + '/apply', { method: 'POST', body: { zoneIds } }),
-  job: (jobId: string, signal?: AbortSignal) => api<BulkJob>(endpoint('/bulk-jobs', jobId), { signal }),
+    api<BlueprintApplyQueued>(endpoint('/blueprints', id) + '/apply', { method: 'POST', body: { zoneIds } }),
+  job: (jobId: string, signal?: AbortSignal) => api<BulkJobDetail>(endpoint('/bulk-jobs', jobId), { signal }),
 };
 
 // ---------------------------------------------------------------------------------------
 // Snapshots — /api/zones/:zoneId/snapshots, /api/snapshots/:id
 // ---------------------------------------------------------------------------------------
 
-export interface Snapshot {
-  id: string;
-  cfZoneId: string;
-  resourceType: string;
-  resourceKey: string | null;
-  summary: string;
-  triggerAuditId: string | null;
-  createdBy: string | null;
-  createdAt: number;
-  state?: unknown;
-  /** What a rollback needs: the permission that changes this kind of resource. */
-  rollbackCapability: Capability;
-}
-export interface DiffEntry {
-  path: string;
-  kind: 'added' | 'removed' | 'changed';
-  before: unknown;
-  after: unknown;
-}
-export interface SnapshotDiff {
-  snapshot: Snapshot;
-  against: { type: 'current' } | { type: 'snapshot'; id: string; createdAt: number };
-  changes: DiffEntry[];
-}
-export interface RollbackResult {
-  rolledBackTo: string;
-  changed: boolean;
-  newSnapshotId: string | null;
-  details: unknown;
-}
+export type { RollbackResult, SnapshotDiff };
+export type { SnapshotDiffEntry as DiffEntry, SnapshotWithRollback as Snapshot } from '@flarehub/shared';
 
 export const snapshotsApi = {
   list: (zoneId: string, limit = 100, signal?: AbortSignal) =>
-    api<{ zone: { cfZoneId: string; name: string }; snapshots: Snapshot[] }>(zonePath(zoneId, '/snapshots') + qs({ limit }), { signal }),
-  get: (id: string, signal?: AbortSignal) => api<{ snapshot: Snapshot }>(endpoint('/snapshots', id), { signal }),
+    api<SnapshotList>(zonePath(zoneId, '/snapshots') + qs({ limit }), { signal }),
+  get: (id: string, signal?: AbortSignal) => api<{ snapshot: SnapshotWithRollback }>(endpoint('/snapshots', id), { signal }),
   diff: (id: string, against = 'current', signal?: AbortSignal) =>
     api<SnapshotDiff>(endpoint('/snapshots', id) + '/diff' + qs({ against }), { signal }),
   rollback: (id: string) => api<RollbackResult>(endpoint('/snapshots', id) + '/rollback', { method: 'POST' }),
@@ -1230,77 +1022,16 @@ export const snapshotsApi = {
 // OpenAPI engine — /api/openapi
 // ---------------------------------------------------------------------------------------
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-export interface OpenApiMeta {
-  source: string;
-  schemaCommitSha: string | null;
-  syncedAt: number | null;
-  operationCount: number;
-  schemaUrl: string;
-  tags: Array<{ tag: string; count: number }>;
-  /** Product categories (PR #13): dns / ssl / cache / security / rules / developer / network / account. */
-  categories?: Array<{ id: string; count: number }>;
-}
-export interface OperationSummary {
-  operationId: string;
-  method: string;
-  path: string;
-  tag: string;
-  summary: string;
-  riskLevel: RiskLevel;
-}
-export interface OpenApiParameter {
-  name: string;
-  in: 'path' | 'query' | 'header' | 'cookie';
-  required?: boolean;
-  description?: string;
-  schema?: unknown;
-}
-export interface OperationDetail extends OperationSummary {
-  description: string;
-  parameters: OpenApiParameter[];
-  requestBody: unknown;
-  permissions: string[];
-  requiredCapability: Capability;
-}
-export interface OpenApiSearch {
-  query: string | null;
-  tag: string | null;
-  method: string | null;
-  total: number;
-  results: OperationSummary[];
-}
-export interface OpenApiExecuteInput {
-  operationId: string;
-  params?: { path?: Record<string, string | number | boolean>; query?: Record<string, string | number | boolean> };
-  zoneId?: string;
-  accountId?: string;
-  credentialId?: string;
-  body?: unknown;
-  reason?: string;
-}
-interface ExecuteBase {
-  operation: { operationId: string; method: string; path: string; riskLevel: RiskLevel };
-  request: { method: string; path: string; query: Record<string, string | number | boolean> | null };
-  curl: string;
-  status: number;
-  snapshotId: string | null;
-  snapshotError: string | null;
-  durationMs: number;
-}
-export type OpenApiExecuteResult =
-  | (ExecuteBase & { ok: true; result: unknown; resultInfo: unknown; messages: unknown })
-  | (ExecuteBase & { ok: false; errors: Array<{ code: number; message: string }> });
+export type { HttpMethod, OpenApiExecuteInput, OpenApiExecuteResult, OpenApiMeta, OpenApiParameter, OperationDetail, OperationSummary };
+export type { OpenApiSearchResponse as OpenApiSearch } from '@flarehub/shared';
 
 export const openapiApi = {
   meta: (signal?: AbortSignal) => api<OpenApiMeta>('/openapi/meta', { signal }),
   search: (params: { q?: string; tag?: string; category?: string; method?: string; limit?: number; offset?: number }, signal?: AbortSignal) =>
-    api<OpenApiSearch>('/openapi/search' + qs(params), { signal }),
+    api<OpenApiSearchResponse>('/openapi/search' + qs(params), { signal }),
   operation: (operationId: string, signal?: AbortSignal) =>
     api<{ operation: OperationDetail }>(endpoint('/openapi/operations', operationId), { signal }),
-  sync: () => api<{ operationCount: number; schemaCommitSha: string | null; durationMs: number; meta: OpenApiMeta }>(
-    '/openapi/sync', { method: 'POST' },
-  ),
+  sync: () => api<OpenApiSyncResult>('/openapi/sync', { method: 'POST' }),
   execute: (input: OpenApiExecuteInput) => api<OpenApiExecuteResult>('/openapi/execute', { method: 'POST', body: input }),
 };
 
@@ -1308,111 +1039,38 @@ export const openapiApi = {
 // MCP tokens, approvals & notifications
 // ---------------------------------------------------------------------------------------
 
-export interface McpGrant {
-  scopeType: ScopeType;
-  scopeId: string | null;
-  capabilities: Capability[];
-}
-export interface McpToken {
-  id: string;
-  name: string;
-  userId: string;
-  tokenPrefix: string;
-  maxRiskLevel: RiskLevel;
-  allowRawOpenapi: boolean;
-  expiresAt: number | null;
-  lastUsedAt: number | null;
-  revokedAt: number | null;
-  createdAt: number;
-  grants: McpGrant[];
-  autoApproveL1: boolean;
-}
-import type { CreateMcpTokenInput } from '@flarehub/shared';
-export type { CreateMcpTokenInput };
-export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'executed' | 'failed';
-export interface Approval {
-  id: string;
-  mcpTokenId: string | null;
-  requesterUserId: string | null;
-  cfCredentialId: string | null;
-  cfAccountId: string;
-  cfZoneId: string | null;
-  actionType: string;
-  riskLevel: RiskLevel;
-  reason: string;
-  status: ApprovalStatus;
-  decidedBy: string | null;
-  decidedVia: string | null;
-  decidedAt: number | null;
-  expiresAt: number;
-  createdAt: number;
-  dryRunDiff: unknown;
-  executionResult: unknown;
-}
-export const CHANNEL_TYPES = ['webhook', 'telegram', 'slack', 'discord', 'feishu'] as const;
-export type ChannelType = (typeof CHANNEL_TYPES)[number];
-export const IM_PLATFORMS = ['telegram', 'feishu'] as const;
-export type ImPlatform = (typeof IM_PLATFORMS)[number];
-export const APPROVAL_EVENT = 'approval.pending';
-export interface NotificationChannel {
-  id: string;
-  name: string;
-  type: ChannelType;
-  enabled: boolean;
-  events: string[];
-  createdAt: number;
-}
-export interface ChannelInput {
-  name: string;
-  type: ChannelType;
-  enabled?: boolean;
-  events?: NotificationEvent[];
-  config: Record<string, unknown>;
-}
-export interface ImBinding {
-  id: string;
-  userId: string;
-  platform: ImPlatform;
-  externalUserId: string;
-  displayLabel: string | null;
-  createdAt: number;
-}
-export interface InAppNotification {
-  id: string;
-  userId: string;
-  type: string;
-  title: string;
-  body: string;
-  link: string | null;
-  readAt: number | null;
-  createdAt: number;
-}
+export { APPROVAL_EVENT, CHANNEL_TYPES, CREDENTIAL_EVENT, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, REGISTRAR_EVENT } from '@flarehub/shared';
+export type { ApprovalStatus, ChannelInput, ChannelType, CreateMcpTokenInput, ImPlatform, McpGrant, NotificationEvent };
+export type {
+  ApprovalView as Approval, ImBindingView as ImBinding, InAppNotificationView as InAppNotification, McpTokenView as McpToken,
+  NotificationChannelView as NotificationChannel,
+} from '@flarehub/shared';
 
 export const mcpApi = {
-  tokens: (signal?: AbortSignal) => api<{ tokens: McpToken[] }>('/mcp/tokens', { signal }),
-  createToken: (input: CreateMcpTokenInput) => api<McpToken & { token: string }>('/mcp/tokens', { method: 'POST', body: input }),
+  tokens: (signal?: AbortSignal) => api<{ tokens: McpTokenView[] }>('/mcp/tokens', { signal }),
+  createToken: (input: CreateMcpTokenInput) => api<CreatedMcpToken>('/mcp/tokens', { method: 'POST', body: input }),
   revokeToken: (id: string) => api(endpoint('/mcp/tokens', id), { method: 'DELETE' }),
   approvals: (params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
-    api<{ approvals: Approval[] }>('/approvals' + qs(params), { signal }),
-  approval: (id: string, signal?: AbortSignal) => api<Approval>(endpoint('/approvals', id), { signal }),
-  approve: (id: string) => api<Approval>(endpoint('/approvals', id) + '/approve', { method: 'POST' }),
-  reject: (id: string) => api<Approval>(endpoint('/approvals', id) + '/reject', { method: 'POST' }),
+    api<{ approvals: ApprovalView[] }>('/approvals' + qs(params), { signal }),
+  approval: (id: string, signal?: AbortSignal) => api<ApprovalView>(endpoint('/approvals', id), { signal }),
+  approve: (id: string) => api<ApprovalView>(endpoint('/approvals', id) + '/approve', { method: 'POST' }),
+  reject: (id: string) => api<ApprovalView>(endpoint('/approvals', id) + '/reject', { method: 'POST' }),
 };
 
 export const notificationsApi = {
-  channels: (signal?: AbortSignal) => api<{ channels: NotificationChannel[] }>('/notifications/channels', { signal }),
+  channels: (signal?: AbortSignal) => api<{ channels: NotificationChannelView[] }>('/notifications/channels', { signal }),
   createChannel: (input: ChannelInput) =>
-    api<NotificationChannel>('/notifications/channels', { method: 'POST', body: input }),
-  updateChannel: (id: string, patch: Partial<Omit<ChannelInput, 'type'>>) =>
-    api<NotificationChannel>(endpoint('/notifications/channels', id), { method: 'PATCH', body: patch }),
+    api<NotificationChannelView>('/notifications/channels', { method: 'POST', body: input }),
+  updateChannel: (id: string, patch: ChannelPatch) =>
+    api<NotificationChannelView>(endpoint('/notifications/channels', id), { method: 'PATCH', body: patch }),
   removeChannel: (id: string) => api(endpoint('/notifications/channels', id), { method: 'DELETE' }),
   testChannel: (id: string) => api<{ ok: true }>(endpoint('/notifications/channels', id) + '/test', { method: 'POST' }),
-  bindings: (signal?: AbortSignal) => api<{ bindings: ImBinding[] }>('/notifications/im-bindings', { signal }),
-  createBinding: (input: { userId: string; platform: ImPlatform; externalUserId: string; displayLabel?: string | null }) =>
-    api<ImBinding>('/notifications/im-bindings', { method: 'POST', body: input }),
+  bindings: (signal?: AbortSignal) => api<{ bindings: ImBindingView[] }>('/notifications/im-bindings', { signal }),
+  createBinding: (input: BindImUserInput) =>
+    api<ImBindingView>('/notifications/im-bindings', { method: 'POST', body: input }),
   removeBinding: (id: string) => api(endpoint('/notifications/im-bindings', id), { method: 'DELETE' }),
   inbox: (params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
-    api<{ notifications: InAppNotification[] }>('/notifications/inbox' + qs(params), { signal }),
+    api<{ notifications: InAppNotificationView[] }>('/notifications/inbox' + qs(params), { signal }),
   markRead: (id: string) => api(endpoint('/notifications/inbox', id) + '/read', { method: 'POST' }),
 };
 
@@ -1429,91 +1087,31 @@ export const inboxQuery = queryOptions({
 });
 
 /** Cloudflare zone id → cached zone row lookup (zone list is keyed by internal id). */
-export function findZoneByCfId(zones: Zone[] | undefined, cfZoneId: string) {
+export function findZoneByCfId(zones: ZoneView[] | undefined, cfZoneId: string) {
   return zones?.find((zone) => zone.cfZoneId === cfZoneId);
 }
-
-// =======================================================================================
-// V2 API (notifications, drift detection & Terraform export)
-// =======================================================================================
-
-export const DRIFT_EVENT = 'drift.detected';
-export const CREDENTIAL_EVENT = 'credential.attention';
-export const REGISTRAR_EVENT = 'registrar.expiring';
-export const NOTIFICATION_EVENTS = [APPROVAL_EVENT, DRIFT_EVENT, CREDENTIAL_EVENT, REGISTRAR_EVENT] as const;
-export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
 // ---------------------------------------------------------------------------------------
 // Drift detection — /api/drift/monitors; Terraform export — /api/zones/:zoneId/terraform
 // ---------------------------------------------------------------------------------------
 
-export type DriftRunStatus = 'clean' | 'drifted' | 'error';
-export type DriftStatus = DriftRunStatus | 'never';
-export interface DriftMonitor {
-  id: string;
-  name: string;
-  blueprintId: string;
-  cfZoneId: string;
-  intervalMinutes: number;
-  enabled: boolean;
-  alertOnDrift: boolean;
-  lastCheckedAt: number | null;
-  lastStatus: DriftStatus;
-  lastDriftCount: number;
-  createdBy: string | null;
-  createdAt: number;
-  updatedAt: number;
-}
-export interface DriftDiff {
-  target: string;
-  expected: unknown;
-  actual: unknown;
-}
-export interface DriftRun {
-  id: string;
-  monitorId: string;
-  cfZoneId: string;
-  status: DriftRunStatus;
-  driftCount: number;
-  diff: DriftDiff[];
-  errorMessage: string | null;
-  notified: boolean;
-  createdAt: number;
-}
-export interface DriftMonitorInput {
-  name: string;
-  blueprintId: string;
-  cfZoneId: string;
-  intervalMinutes?: number;
-  enabled?: boolean;
-  alertOnDrift?: boolean;
-}
-export type DriftMonitorPatch = Partial<Omit<DriftMonitorInput, 'cfZoneId'>>;
-export interface DriftReconcileResult {
-  applied: ApplyTweakResult[];
-  errors: Array<{ target: string; error: string }>;
-  run: DriftRun;
-}
-
-export const TERRAFORM_SECTIONS = ['dns', 'settings', 'bot_management', 'rulesets'] as const;
-export type TerraformSection = (typeof TERRAFORM_SECTIONS)[number];
-export interface TerraformExport {
-  hcl: string;
-  resourceCount: number;
-  sections: TerraformSection[];
-  generatedAt: number;
-}
+export { TERRAFORM_SECTIONS } from '@flarehub/shared';
+export type { DriftReconcileResult, DriftRunStatus, DriftStatus, TerraformExport, TerraformSection };
+export type {
+  CreateDriftMonitorInput as DriftMonitorInput, DriftDiffEntry as DriftDiff, DriftMonitorView as DriftMonitor, DriftRunView as DriftRun,
+  UpdateDriftMonitorInput as DriftMonitorPatch,
+} from '@flarehub/shared';
 
 export const driftApi = {
-  monitors: (signal?: AbortSignal) => api<{ monitors: DriftMonitor[] }>('/drift/monitors', { signal }),
-  create: (input: DriftMonitorInput) => api<{ monitor: DriftMonitor }>('/drift/monitors', { method: 'POST', body: input }),
-  update: (id: string, patch: DriftMonitorPatch) =>
-    api<{ monitor: DriftMonitor }>(endpoint('/drift/monitors', id), { method: 'PATCH', body: patch }),
+  monitors: (signal?: AbortSignal) => api<{ monitors: DriftMonitorView[] }>('/drift/monitors', { signal }),
+  create: (input: CreateDriftMonitorInput) => api<{ monitor: DriftMonitorView }>('/drift/monitors', { method: 'POST', body: input }),
+  update: (id: string, patch: UpdateDriftMonitorInput) =>
+    api<{ monitor: DriftMonitorView }>(endpoint('/drift/monitors', id), { method: 'PATCH', body: patch }),
   remove: (id: string) => api(endpoint('/drift/monitors', id), { method: 'DELETE' }),
-  check: (id: string) => api<{ run: DriftRun }>(endpoint('/drift/monitors', id) + '/check', { method: 'POST' }),
+  check: (id: string) => api<{ run: DriftRunView }>(endpoint('/drift/monitors', id) + '/check', { method: 'POST' }),
   reconcile: (id: string) => api<DriftReconcileResult>(endpoint('/drift/monitors', id) + '/reconcile', { method: 'POST' }),
   runs: (id: string, params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
-    api<{ runs: DriftRun[] }>(endpoint('/drift/monitors', id) + '/runs' + qs(params), { signal }),
+    api<{ runs: DriftRunView[] }>(endpoint('/drift/monitors', id) + '/runs' + qs(params), { signal }),
 };
 
 export const terraformApi = {

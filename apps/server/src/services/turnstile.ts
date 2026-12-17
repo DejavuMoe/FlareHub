@@ -1,4 +1,6 @@
-import type { CreateTurnstileWidgetInput, TurnstileWidget, UpdateTurnstileWidgetInput } from '@flarehub/shared';
+import type {
+  CreatedTurnstileWidget, CreateTurnstileWidgetInput, TurnstileWidget, TurnstileWidgetWithSecret, UpdateTurnstileWidgetInput,
+} from '@flarehub/shared';
 import { CreateTurnstileWidgetSchema, TURNSTILE_CLEARANCE_LEVELS, TURNSTILE_MODES, TURNSTILE_REGIONS, UpdateTurnstileWidgetSchema } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
@@ -86,7 +88,7 @@ function widgetBody(input: ReturnType<typeof UpdateTurnstileWidgetSchema.parse>)
 }
 
 /** The new widget with its secret, shown to the user once. */
-export async function createWidget(ctx: AccountContext, actor: Actor, input: CreateTurnstileWidgetInput) {
+export async function createWidget(ctx: AccountContext, actor: Actor, input: CreateTurnstileWidgetInput): Promise<CreatedTurnstileWidget> {
   const parsed = CreateTurnstileWidgetSchema.parse(input);
   return auditedWrite(
     { actor, action: 'turnstile.widget.create', targetScope: scope(ctx), summary: `Created Turnstile widget ${parsed.name} (${parsed.mode}) for ${parsed.domains.join(', ')}`, secret: ctx.auth.secret },
@@ -133,7 +135,7 @@ export async function deleteWidget(ctx: AccountContext, actor: Actor, sitekey: s
 }
 
 /** A new secret; unless `invalidateImmediately`, the old one keeps working for two hours. */
-export async function rotateSecret(ctx: AccountContext, actor: Actor, sitekey: string, invalidateImmediately: boolean) {
+export async function rotateSecret(ctx: AccountContext, actor: Actor, sitekey: string, invalidateImmediately: boolean): Promise<TurnstileWidgetWithSecret> {
   const current = await getWidget(ctx, sitekey);
   return auditedWrite(
     {
