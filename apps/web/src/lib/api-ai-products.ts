@@ -6,7 +6,7 @@
 import type {
   AiCatalog, AiGateway, AiGatewayBodyPart, AiGatewayList, AiGatewayLog, AiGatewayLogBody, AiGatewayLogPage, AiModelSchema,
   CreateAiGatewayInput, CreateWorkflowInstanceInput, UpdateAiGatewayInput, WorkflowInstance, WorkflowInstanceAction, WorkflowInstanceStatus,
-  WorkflowInstanceSummary, WorkflowList, WorkflowVersion,
+  WorkflowInstancePage, WorkflowInstanceSummary, WorkflowList, WorkflowVersion,
 } from '@flarehub/shared';
 import { api, endpoint } from './api';
 
@@ -26,11 +26,7 @@ const query = (values: Record<string, string | number | boolean | undefined | nu
 // Workflows
 // =======================================================================================
 
-export interface InstancePage {
-  instances: WorkflowInstanceSummary[];
-  cursor: string | null;
-  totalCount: number | null;
-}
+export type InstancePage = WorkflowInstancePage;
 
 export const workflowKeys = {
   list: (accountId: string) => ['account', accountId, 'workflows'] as const,

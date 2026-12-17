@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
+import { OpenApiExecuteSchema, type OpenApiExecuteResult, type OpenApiSearchResponse, type OpenApiSyncResult } from '@flarehub/shared';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth, requireCapability } from '../auth/session';
@@ -26,22 +27,7 @@ const SearchQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-const ScalarRecord = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
-const ExecuteSchema = z.object({
-  operationId: z.string().trim().min(1).max(300),
-  /** Path parameters; `zone_id` / `account_id` can also be passed as zoneId / accountId. */
-  params: z
-    .object({
-      path: ScalarRecord.optional(),
-      query: ScalarRecord.optional(),
-    })
-    .optional(),
-  zoneId: z.string().trim().min(1).optional(),
-  accountId: z.string().trim().min(1).optional(),
-  credentialId: z.string().trim().min(1).optional(),
-  body: z.unknown().optional(),
-  reason: z.string().max(500).optional(),
-});
+const ExecuteSchema = OpenApiExecuteSchema;
 
 /** `/api/openapi` — M5 100% API engine. */
 export const openapiRoutes = new Hono<AppEnv>()
@@ -52,7 +38,7 @@ export const openapiRoutes = new Hono<AppEnv>()
   .get('/search', requireCapability('openapi:read'), queryParams(SearchQuery), (c) => {
     const q = c.req.valid('query');
     const res = searchOperations(q);
-    return c.json({ query: q.q ?? null, tag: q.tag ?? null, method: q.method?.toUpperCase() ?? null, category: q.category ?? null, ...res });
+    return c.json({ query: q.q ?? null, tag: q.tag ?? null, method: q.method?.toUpperCase() ?? null, category: q.category ?? null, ...res } satisfies OpenApiSearchResponse);
   })
 
   .get('/operations/:operationId', requireCapability('openapi:read'), (c) => {
@@ -74,7 +60,7 @@ export const openapiRoutes = new Hono<AppEnv>()
         durationMs: result.durationMs,
         ip: clientIp(c),
       });
-      return c.json({ ...result, meta: getOpenApiMeta() });
+      return c.json({ ...result, meta: getOpenApiMeta() } satisfies OpenApiSyncResult);
     } catch (err) {
       await recordAudit({
         actorUserId: principal.userId,
@@ -141,5 +127,5 @@ export const openapiRoutes = new Hono<AppEnv>()
       request: { method: plan.op.method, path: plan.path, query: input.query ?? null },
       curl: curlFor(plan, input.query, plan.op.method === 'GET' ? undefined : input.body),
       ...result,
-    });
+    } satisfies OpenApiExecuteResult);
   });

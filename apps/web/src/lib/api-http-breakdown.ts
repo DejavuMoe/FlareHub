@@ -1,23 +1,9 @@
 /** HTTP breakdowns of a zone (/api/zones/:zoneId/analytics/breakdown): top values per dimension over 24h or 7d. */
-import type { BreakdownDimension, BreakdownFilter, BreakdownRange } from '@flarehub/shared';
+import type { BreakdownFilter, BreakdownRange, BreakdownRow, HttpBreakdown } from '@flarehub/shared';
 import { formatBreakdownFilter } from '@flarehub/shared';
 import { api, endpoint } from './api';
 
-export interface BreakdownRow {
-  value: string;
-  requests: number;
-  bytes: number;
-  visits: number;
-}
-
-export interface HttpBreakdown {
-  range: BreakdownRange;
-  since: string;
-  until: string;
-  filter: BreakdownFilter | null;
-  total: Omit<BreakdownRow, 'value'>;
-  breakdowns: Record<BreakdownDimension, BreakdownRow[]>;
-}
+export type { BreakdownRow, HttpBreakdown };
 
 export const breakdownKeys = {
   get: (zoneId: string, range: BreakdownRange, filter: BreakdownFilter | null) =>

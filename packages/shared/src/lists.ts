@@ -194,3 +194,71 @@ export const UpdateBulkRedirectSchema = z.object({
 
 /** Every rule of the entry point, in the order they should run. */
 export const ReorderBulkRedirectsSchema = z.object({ ids: z.array(formatted('cfId')).min(1).max(50) }).strict();
+
+// ---- Answers of `/api/accounts/:accountId/rules/{lists,redirects}` -------------------------------
+
+/** A custom list as Cloudflare returns it. */
+export interface RuleList {
+  id: string;
+  name: string;
+  description: string;
+  kind: ListKind;
+  num_items: number;
+  num_referencing_filters: number;
+  created_on: string;
+  modified_on: string;
+}
+
+export interface ListRedirect {
+  source_url: string;
+  target_url: string;
+  status_code?: RedirectStatusCode;
+  include_subdomains?: boolean;
+  subpath_matching?: boolean;
+  preserve_query_string?: boolean;
+  preserve_path_suffix?: boolean;
+}
+
+/** A list item as Cloudflare returns it: one of `ip`, `hostname`, `asn` or `redirect` is set. */
+export interface RuleListItem {
+  id: string;
+  created_on?: string;
+  modified_on?: string;
+  comment?: string;
+  ip?: string;
+  hostname?: { url_hostname: string; exclude_exact_hostname?: boolean };
+  asn?: number;
+  redirect?: ListRedirect;
+}
+
+/** Cloudflare's asynchronous bulk operation behind every item write. */
+export interface ListOperation {
+  id: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  error?: string;
+}
+
+export interface ListsOverview {
+  lists: RuleList[];
+  plan: PlanTier;
+  quota: { custom: ListQuota; redirect: ListQuota; kinds: readonly ListKind[] };
+}
+
+export interface BulkRedirectRule {
+  id: string;
+  description: string;
+  enabled: boolean;
+  /** The redirect list the rule looks up, if it names one. */
+  list: string | null;
+  expression: string;
+  /** The expression is not the plain `http.request.full_uri in $list` (written elsewhere, kept as it is). */
+  customExpression: boolean;
+  last_updated: string | null;
+}
+
+export interface BulkRedirectsOverview {
+  rulesetId: string | null;
+  plan: PlanTier;
+  limit: number;
+  rules: BulkRedirectRule[];
+}

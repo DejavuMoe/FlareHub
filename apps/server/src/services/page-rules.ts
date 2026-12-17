@@ -1,4 +1,4 @@
-import { PAGE_RULE_LIMITS, type PageRuleAction } from '@flarehub/shared';
+import { PAGE_RULE_LIMITS, type PageRule, type PageRulesOverview } from '@flarehub/shared';
 import { cfFetch } from '../cloudflare/client';
 import type { ZoneContext } from './zone-context';
 import { zonePath } from './zone-resources';
@@ -7,25 +7,6 @@ import { zonePath } from './zone-resources';
 // Page Rules (`/zones/{zone_id}/pagerules`): listed, turned on or off and deleted. New settings belong in modern
 // rules; the web converts each Page Rule into drafts of them (`convertPageRule` in @flarehub/shared).
 // ---------------------------------------------------------------------------------------
-
-export interface PageRule {
-  id: string;
-  /** The URL pattern (the `matches` constraint of its URL target). */
-  pattern: string;
-  actions: PageRuleAction[];
-  /** Higher runs first; only the first matching Page Rule applies. */
-  priority: number;
-  status: 'active' | 'disabled';
-  created_on: string | null;
-  modified_on: string | null;
-}
-
-export interface PageRulesOverview {
-  plan: ZoneContext['plan'];
-  limit: number;
-  /** In the order Cloudflare evaluates them. */
-  rules: PageRule[];
-}
 
 const text = (value: unknown) => typeof value === 'string' && value ? value : null;
 

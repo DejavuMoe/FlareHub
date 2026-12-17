@@ -1,5 +1,5 @@
-import { FORMAT_HINTS, FORMATS } from '@flarehub/shared';
-import { z } from 'zod';
+import { HoldEnableSchema, HoldUpdateSchema, SecurityTxtSchema, type SecurityTxt, type ZoneHold } from '@flarehub/shared';
+import type { z } from 'zod';
 
 // ---------------------------------------------------------------------------------------
 // Zone Hold and security.txt: two small zone-level protections.
@@ -19,14 +19,7 @@ export const SECURITY_TXT_PATH = '/security-center/securitytxt';
 /** How long a hold can be released at a time from FlareHub; Cloudflare itself sets no limit. */
 export const MAX_RELEASE_DAYS = 30;
 
-export type HoldState = 'on' | 'released' | 'off';
-
-export interface HoldView {
-  state: HoldState;
-  includeSubdomains: boolean;
-  /** While released: when Cloudflare turns the hold back on. */
-  releasedUntil: string | null;
-}
+export type HoldView = ZoneHold;
 
 const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
 
@@ -47,8 +40,7 @@ export function serializeHold(raw: unknown, now = Date.now()): HoldView {
   };
 }
 
-export const HoldEnableSchema = z.object({ includeSubdomains: z.boolean().default(false) }).strict();
-export const HoldUpdateSchema = z.object({ includeSubdomains: z.boolean() }).strict();
+export { HoldEnableSchema, HoldUpdateSchema };
 
 /** `?until=` of a release: a time in the next 30 days. */
 export function releaseUntil(value: string | undefined, now = Date.now()): string | null {
@@ -61,56 +53,10 @@ export function releaseUntil(value: string | undefined, now = Date.now()): strin
 
 // ---- security.txt ----------------------------------------------------------------------
 
-const MAX_ENTRIES = 20;
-
-/** A URI with one of `schemes`; `https:` URLs must parse. */
-function uri(schemes: string[], label: string) {
-  return z.string().trim().max(512).refine((value) => {
-    if (!FORMATS.uri.test(value)) return false;
-    const scheme = value.slice(0, value.indexOf(':')).toLowerCase();
-    if (!schemes.includes(scheme)) return false;
-    if (scheme !== 'https') return true;
-    try {
-      return Boolean(new URL(value).hostname);
-    } catch {
-      return false;
-    }
-  }, `${label} must be a ${schemes.map((scheme) => scheme + ':').join(', ')} URI`);
-}
-
-const list = (schemes: string[], label: string) => z.array(uri(schemes, label)).max(MAX_ENTRIES).default([]);
-
-
-export const SecurityTxtSchema = z.object({
-  enabled: z.boolean().default(true),
-  /** How researchers reach you: `mailto:`, `tel:` or an `https:` page. */
-  contact: z.array(uri(['mailto', 'tel', 'https'], 'Contact')).min(1, 'Add at least one contact').max(MAX_ENTRIES),
-  /** When the file goes stale. RFC 9116 asks for less than a year ahead. */
-  expires: z.iso.datetime({ offset: true }),
-  /** Where to find the key to encrypt reports with (never the key itself). */
-  encryption: list(['https', 'dns', 'openpgp4fpr'], 'Encryption'),
-  acknowledgments: list(['https'], 'Acknowledgments'),
-  canonical: list(['https'], 'Canonical'),
-  policy: list(['https'], 'Policy'),
-  hiring: list(['https'], 'Hiring'),
-  preferredLanguages: z.string().trim().max(200).refine((value) => !value || FORMATS.languageTags.test(value), FORMAT_HINTS.languageTags).default(''),
-}).strict().superRefine((file, ctx) => {
-  // A stale file must not be served; one that is not served may keep its old date (turning off an expired file).
-  if (file.enabled && Date.parse(file.expires) <= Date.now()) ctx.addIssue({ code: 'custom', path: ['expires'], message: 'Expires must be in the future while the file is served' });
-});
+export { SecurityTxtSchema };
 export type SecurityTxtInput = z.infer<typeof SecurityTxtSchema>;
 
-export interface SecurityTxtView {
-  enabled: boolean;
-  contact: string[];
-  expires: string;
-  encryption: string[];
-  acknowledgments: string[];
-  canonical: string[];
-  policy: string[];
-  hiring: string[];
-  preferredLanguages: string;
-}
+export type SecurityTxtView = SecurityTxt;
 
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.length > 0) : []);
 

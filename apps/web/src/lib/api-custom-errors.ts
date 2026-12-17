@@ -2,32 +2,13 @@
  * Custom errors API client: assets (/api/zones/:zoneId/error-assets) and Error Pages (/api/zones/:zoneId/error-pages).
  * The rules are the `http_custom_errors` phase of the rules API.
  */
-import type { CreateErrorAssetInput, ErrorPageId, UpdateErrorAssetInput, UpdateErrorPageInput } from '@flarehub/shared';
-import { api, endpoint, type PlanId } from './api';
+import type {
+  AssetUse, CreateErrorAssetInput, ErrorAsset, ErrorAssetsOverview, ErrorPage, ErrorPageId, ErrorPagesOverview, UpdateErrorAssetInput,
+  UpdateErrorPageInput,
+} from '@flarehub/shared';
+import { api, endpoint } from './api';
 
-export interface ErrorAsset {
-  name: string;
-  description: string;
-  url: string;
-  last_updated: string | null;
-  size_bytes: number | null;
-}
-
-/** A custom error rule that serves an asset. */
-export interface AssetUse {
-  asset: string;
-  ruleId: string | null;
-  description: string;
-  enabled: boolean;
-}
-
-export interface ErrorAssetsOverview {
-  plan: PlanId;
-  /** Assets the zone may hold; 0 on Free. */
-  limit: number;
-  assets: ErrorAsset[];
-  uses: AssetUse[];
-}
+export type { AssetUse, ErrorAsset, ErrorAssetsOverview, ErrorPage, ErrorPagesOverview };
 
 const base = (zoneId: string) => endpoint('/zones', zoneId) + '/error-assets';
 
@@ -42,24 +23,6 @@ export const errorAssetsApi = {
     api<{ asset: ErrorAsset }>(endpoint(base(zoneId), name), { method: 'PUT', body: input }),
   remove: (zoneId: string, name: string) => api<{ deleted: true; name: string }>(endpoint(base(zoneId), name), { method: 'DELETE' }),
 };
-
-/** One of Cloudflare's own error, challenge or block pages. */
-export interface ErrorPage {
-  id: ErrorPageId;
-  description: string;
-  state: 'default' | 'customized';
-  /** The custom page's URL; may stay set after a return to the default page. */
-  url: string;
-  required_tokens: string[];
-  modified_on: string | null;
-}
-
-export interface ErrorPagesOverview {
-  plan: PlanId;
-  /** Pro and up may replace the pages. */
-  available: boolean;
-  pages: ErrorPage[];
-}
 
 const pagesBase = (zoneId: string) => endpoint('/zones', zoneId) + '/error-pages';
 

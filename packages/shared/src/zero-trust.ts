@@ -89,6 +89,25 @@ export const DeviceIdsSchema = z.object({
 }).strict();
 export type DeviceIdsInput = z.input<typeof DeviceIdsSchema>;
 
+/** A device a revoke / unrevoke batch did not go through for (the rest are listed by ID). */
+export interface DeviceBatchFailure {
+  id: string;
+  name: string | null;
+  error: string;
+  /** Cloudflare's own errors, when Cloudflare refused it. */
+  cfErrors?: Array<{ code: number | string; message: string }>;
+}
+
+export interface DeviceRevokeResult {
+  revoked: string[];
+  failed: DeviceBatchFailure[];
+}
+
+export interface DeviceUnrevokeResult {
+  unrevoked: string[];
+  failed: DeviceBatchFailure[];
+}
+
 /** A WARP device. `revoked`: it has no active registration left, so it cannot connect. */
 export interface WarpDevice {
   id: string;

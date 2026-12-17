@@ -1,3 +1,4 @@
+import type { IpAccessRuleList, IpAccessRuleResult } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { hasCapability } from '../auth/rbac';
 import { requireAuth } from '../auth/session';
@@ -23,6 +24,12 @@ import { zonePath } from '../services/zone-resources';
 // Reading needs the zone (or account); writing needs `rulesets:write` on it. Every write is audited.
 // ---------------------------------------------------------------------------------------
 
+/** A write Cloudflare accepted without returning the rule cannot be shown: say so instead of answering `null`. */
+function returned<T>(rule: T | null): T {
+  if (rule === null) throw new ApiError(502, 'Cloudflare did not return the rule');
+  return rule;
+}
+
 type Owner = { kind: 'zone'; ctx: ZoneContext } | { kind: 'account'; ctx: AccountContext };
 
 function ownerPath(owner: Owner, sub = '') {
@@ -45,7 +52,7 @@ async function createRule(owner: Owner, actor: Actor, body: AccessRuleCreate) {
     summary: `Create ${body.mode} IP access rule for ${body.configuration.value} on ${ownerName(owner)}`,
     secret: owner.ctx.auth.secret,
   }, () => cfFetch(owner.ctx.auth, ownerPath(owner), { method: 'POST', body, priority: owner.ctx.priority }));
-  return serializeAccessRule(result, owner.kind);
+  return returned(serializeAccessRule(result, owner.kind));
 }
 
 async function updateRule(owner: Owner, actor: Actor, ruleId: string, patch: AccessRulePatch) {
@@ -56,7 +63,7 @@ async function updateRule(owner: Owner, actor: Actor, ruleId: string, patch: Acc
     summary: `Update IP access rule ${ruleId} on ${ownerName(owner)}: ${describePatch(patch)}`,
     secret: owner.ctx.auth.secret,
   }, () => cfFetch(owner.ctx.auth, ownerPath(owner, '/' + seg('ruleId', ruleId)), { method: 'PATCH', body: patch, priority: owner.ctx.priority }));
-  return serializeAccessRule(result, owner.kind);
+  return returned(serializeAccessRule(result, owner.kind));
 }
 
 async function deleteRule(owner: Owner, actor: Actor, ruleId: string) {
@@ -102,19 +109,19 @@ export const zoneAccessRuleRoutes = new Hono<AppEnv>()
       zone: { name: ctx.zone.name, plan: ctx.plan },
       account,
       rules: mergeAccessRules(zoneRules, accountRules),
-    });
+    } satisfies IpAccessRuleList);
   })
 
   .post('/', jsonBody(AccessRuleCreateSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'rulesets:write');
     const body = c.req.valid('json');
     if (countryBlockRefused(body, ctx.plan)) throw new ApiError(400, COUNTRY_BLOCK_MESSAGE);
-    return c.json({ rule: await createRule({ kind: 'zone', ctx }, actorFrom(c), body) }, 201);
+    return c.json({ rule: await createRule({ kind: 'zone', ctx }, actorFrom(c), body) } satisfies IpAccessRuleResult, 201);
   })
 
   .patch('/:ruleId', jsonBody(AccessRulePatchSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'rulesets:write');
-    return c.json({ rule: await updateRule({ kind: 'zone', ctx }, actorFrom(c), c.req.param('ruleId'), c.req.valid('json')) });
+    return c.json({ rule: await updateRule({ kind: 'zone', ctx }, actorFrom(c), c.req.param('ruleId'), c.req.valid('json')) } satisfies IpAccessRuleResult);
   })
 
   .delete('/:ruleId', async (c) => {
@@ -133,12 +140,12 @@ export const accountAccessRuleRoutes = new Hono<AppEnv>()
 
   .post('/', jsonBody(AccessRuleCreateSchema), async (c) => {
     const ctx = await accountFromRequest(c, 'rulesets:write');
-    return c.json({ rule: await createRule({ kind: 'account', ctx }, actorFrom(c), c.req.valid('json')) }, 201);
+    return c.json({ rule: await createRule({ kind: 'account', ctx }, actorFrom(c), c.req.valid('json')) } satisfies IpAccessRuleResult, 201);
   })
 
   .patch('/:ruleId', jsonBody(AccessRulePatchSchema), async (c) => {
     const ctx = await accountFromRequest(c, 'rulesets:write');
-    return c.json({ rule: await updateRule({ kind: 'account', ctx }, actorFrom(c), c.req.param('ruleId'), c.req.valid('json')) });
+    return c.json({ rule: await updateRule({ kind: 'account', ctx }, actorFrom(c), c.req.param('ruleId'), c.req.valid('json')) } satisfies IpAccessRuleResult);
   })
 
   .delete('/:ruleId', async (c) => {

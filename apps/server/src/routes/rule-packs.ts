@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
-  ApplyRulePackSchema, BulkRulePackSchema, ImportRulePackSchema, RULE_PACK_ID_PATTERN, RULE_PACK_MAX_BYTES, RemoveRulePackRulesSchema, type RulePackItem,
+  ApplyRulePackSchema, BulkRulePackSchema, ImportRulePackSchema, RULE_PACK_ID_PATTERN, RULE_PACK_MAX_BYTES, RemoveRulePackRulesSchema, type RulePackDryRun,
+  type RulePackItem,
 } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, type AuthPrincipal } from '../auth/rbac';
@@ -81,7 +82,7 @@ export const rulePackRoutes = new Hono<AppEnv>()
     const { zoneIds, items } = c.req.valid('json');
     selected(detail, items);
     const wanted = new Set(items);
-    const zones = [];
+    const zones: RulePackDryRun['zones'] = [];
     for (const zoneId of zoneIds) {
       try {
         const ctx = await resolveZoneFor(principal, zoneId, 'asset:read');
@@ -103,7 +104,7 @@ export const rulePackRoutes = new Hono<AppEnv>()
         zones.push({ cfZoneId: zoneId, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    return c.json({ dryRun: true, pack: { id: detail.id, name: detail.name, version: detail.version }, zones });
+    return c.json({ dryRun: true, pack: { id: detail.id, name: detail.name, version: detail.version }, zones } satisfies RulePackDryRun);
   })
 
   .post('/:id/apply', requireCapability('bulk:execute'), jsonBody(BulkRulePackSchema), async (c) => {

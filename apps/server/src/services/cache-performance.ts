@@ -1,3 +1,4 @@
+import type { CacheFeature, CacheFeatureUnavailable, CachePerformanceOverview, CacheVariants, OnOff, ReserveClear } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { ApiError } from '../lib/errors';
@@ -11,22 +12,8 @@ import { readResource, variantsState, zonePath, type ResourceRef } from './zone-
  * overview reads them one by one so a zone without one still shows the others, and says why one is missing.
  */
 
-type Unavailable = { available: false; reason: 'plan'; needs: 'enterprise' } | { available: false; reason: 'entitlement'; message: string };
-
-export type Feature<T> = ({ available: true; editable: boolean } & T) | Unavailable;
-
-export interface ReserveClear {
-  state: string;
-  startedAt: string | null;
-  endedAt: string | null;
-}
-
-export interface CachePerformanceOverview {
-  cacheReserve: Feature<{ value: string; clear: ReserveClear | null }>;
-  regionalTieredCache: Feature<{ value: string }>;
-  argoSmartRouting: Feature<{ value: string }>;
-  variants: Feature<{ value: Record<string, string[]> | null }>;
-}
+type Unavailable = CacheFeatureUnavailable;
+type Feature<T> = CacheFeature<T>;
 
 const ENTERPRISE_ONLY: Unavailable = { available: false, reason: 'plan', needs: 'enterprise' };
 
@@ -42,8 +29,8 @@ async function feature<T>(ctx: ZoneContext, read: () => Promise<{ editable: bool
   }
 }
 
-async function onOff(ctx: ZoneContext, path: string): Promise<{ value: string; editable: boolean }> {
-  const res = await cfFetch<{ value?: string; editable?: boolean }>(ctx.auth, zonePath(ctx, path), { priority: ctx.priority });
+async function onOff(ctx: ZoneContext, path: string): Promise<{ value: OnOff; editable: boolean }> {
+  const res = await cfFetch<{ value?: OnOff; editable?: boolean }>(ctx.auth, zonePath(ctx, path), { priority: ctx.priority });
   return { value: res.result?.value ?? 'off', editable: res.result?.editable !== false };
 }
 
@@ -73,14 +60,14 @@ export async function cachePerformanceOverview(ctx: ZoneContext): Promise<CacheP
     enterprise ? feature(ctx, () => onOff(ctx, '/cache/regional_tiered_cache')) : ENTERPRISE_ONLY,
     feature(ctx, () => onOff(ctx, '/argo/smart_routing')),
     enterprise
-      ? feature(ctx, async () => ({ value: (await readResource(ctx, { type: 'cache_variants' })) as Record<string, string[]> | null, editable: true }))
+      ? feature(ctx, async () => ({ value: (await readResource(ctx, { type: 'cache_variants' })) as CacheVariants | null, editable: true }))
       : ENTERPRISE_ONLY,
   ]);
   return {
     cacheReserve,
-    regionalTieredCache: regionalTieredCache as Feature<{ value: string }>,
+    regionalTieredCache: regionalTieredCache as Feature<{ value: OnOff }>,
     argoSmartRouting,
-    variants: variants as Feature<{ value: Record<string, string[]> | null }>,
+    variants: variants as Feature<{ value: CacheVariants | null }>,
   };
 }
 

@@ -2,7 +2,7 @@
  * D1 console: databases (create / delete / read replication), table browser, SQL console with an explicit write
  * mode, Time Travel, and import / export.
  */
-import { FORMATS } from '@flarehub/shared';
+import { FORMATS, type D1CreateInput } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
@@ -55,8 +55,8 @@ function CreateDatabaseDialog({ accountId, onClose, onCreated }: {
   const create = useMutation({
     mutationFn: () => storageApi.d1Create(accountId, {
       name,
-      primaryLocationHint: !jurisdiction && hint ? hint : undefined,
-      jurisdiction: jurisdiction || undefined,
+      primaryLocationHint: !jurisdiction && hint ? hint as D1CreateInput['primaryLocationHint'] : undefined,
+      jurisdiction: (jurisdiction || undefined) as D1CreateInput['jurisdiction'],
     }),
     onSuccess: async ({ database }) => {
       notify.success(t('sto_d1Created'), database.name);

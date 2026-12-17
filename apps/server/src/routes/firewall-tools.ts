@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { fieldIssues } from '@flarehub/shared';
+import { fieldIssues, type LockdownList, type LockdownResult, type UaRuleList, type UaRuleResult } from '@flarehub/shared';
 import { requireAuth } from '../auth/session';
 import { cfFetch, cfFetchAll } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
@@ -26,6 +26,12 @@ import { zonePath } from '../services/zone-resources';
 
 const present = <T>(value: T | null): value is T => value !== null;
 
+/** A write Cloudflare accepted without returning the rule cannot be shown: say so instead of answering `null`. */
+function returned<T>(rule: T | null): T {
+  if (rule === null) throw new ApiError(502, 'Cloudflare did not return the rule');
+  return rule;
+}
+
 export const firewallToolRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
@@ -33,7 +39,7 @@ export const firewallToolRoutes = new Hono<AppEnv>()
     const ctx = await zoneFromRequest(c);
     const raw = await cfFetchAll(ctx.auth, zonePath(ctx, UA_RULES_PATH), { priority: ctx.priority });
     const rules: UaRuleView[] = raw.map(serializeUaRule).filter(present);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, limit: UA_RULE_LIMITS[ctx.plan], rules });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, limit: UA_RULE_LIMITS[ctx.plan], rules } satisfies UaRuleList);
   })
 
   .post('/ua-rules', jsonBody(UaRuleInputSchema), async (c) => {
@@ -46,7 +52,7 @@ export const firewallToolRoutes = new Hono<AppEnv>()
       summary: `Create ${input.mode} user agent rule for "${input.userAgent.slice(0, 120)}"${input.paused ? ' (paused)' : ''}`,
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, UA_RULES_PATH), { method: 'POST', body: uaRuleBody(input), priority: ctx.priority }));
-    return c.json({ rule: serializeUaRule(result) }, 201);
+    return c.json({ rule: returned(serializeUaRule(result)) } satisfies UaRuleResult, 201);
   })
 
   .put('/ua-rules/:ruleId', jsonBody(UaRuleInputSchema), async (c) => {
@@ -62,7 +68,7 @@ export const firewallToolRoutes = new Hono<AppEnv>()
     }, () => cfFetch(ctx.auth, zonePath(ctx, UA_RULES_PATH + '/' + seg('ruleId', ruleId)), {
       method: 'PUT', body: uaRuleBody(input, ruleId), priority: ctx.priority,
     }));
-    return c.json({ rule: serializeUaRule(result) });
+    return c.json({ rule: returned(serializeUaRule(result)) } satisfies UaRuleResult);
   })
 
   .delete('/ua-rules/:ruleId', async (c) => {
@@ -82,7 +88,7 @@ export const firewallToolRoutes = new Hono<AppEnv>()
     const ctx = await zoneFromRequest(c);
     const raw = await cfFetchAll(ctx.auth, zonePath(ctx, LOCKDOWNS_PATH), { priority: ctx.priority });
     const rules: LockdownView[] = raw.map(serializeLockdown).filter(present);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, limit: LOCKDOWN_LIMITS[ctx.plan], rules });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, limit: LOCKDOWN_LIMITS[ctx.plan], rules } satisfies LockdownList);
   })
 
   .post('/lockdowns', async (c) => {
@@ -97,7 +103,7 @@ export const firewallToolRoutes = new Hono<AppEnv>()
       summary: `Create Zone Lockdown rule for ${input.urls.join(', ').slice(0, 200)} allowing ${input.addresses.length} address(es)${input.paused ? ' (paused)' : ''}`,
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, LOCKDOWNS_PATH), { method: 'POST', body: lockdownBody(input), priority: ctx.priority }));
-    return c.json({ rule: serializeLockdown(result) }, 201);
+    return c.json({ rule: returned(serializeLockdown(result)) } satisfies LockdownResult, 201);
   })
 
   .put('/lockdowns/:ruleId', async (c) => {
@@ -111,7 +117,7 @@ export const firewallToolRoutes = new Hono<AppEnv>()
       summary: `Update Zone Lockdown rule ${ruleId}: ${input.urls.join(', ').slice(0, 200)} allowing ${input.addresses.length} address(es)${input.paused ? ', paused' : ', active'}`,
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, LOCKDOWNS_PATH + '/' + seg('ruleId', ruleId)), { method: 'PUT', body: lockdownBody(input), priority: ctx.priority }));
-    return c.json({ rule: serializeLockdown(result) });
+    return c.json({ rule: returned(serializeLockdown(result)) } satisfies LockdownResult);
   })
 
   .delete('/lockdowns/:ruleId', async (c) => {

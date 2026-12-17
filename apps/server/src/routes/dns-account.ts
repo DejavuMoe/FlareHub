@@ -1,6 +1,5 @@
-import { formatted } from '@flarehub/shared';
+import { CustomNameserverCreateSchema } from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { requireAuth } from '../auth/session';
 import { cfFetch } from '../cloudflare/client';
 import { jsonBody, type AppEnv } from '../lib/http';
@@ -14,11 +13,6 @@ import { listCustomNameservers, serializeCustomNameserver, type CfCustomNameserv
  * zone binding is not enough, because every zone of the account may depend on these names.
  */
 
-const CreateSchema = z.object({
-  name: z.string().trim().toLowerCase().transform((v) => v.replace(/\.$/, '')).pipe(formatted('hostname')),
-  set: z.number().int().min(1).max(5).default(1),
-}).strict();
-
 export const dnsAccountRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
@@ -27,7 +21,7 @@ export const dnsAccountRoutes = new Hono<AppEnv>()
     return c.json({ nameservers: await listCustomNameservers(ctx.auth, ctx.cfAccountId, ctx.priority) });
   })
 
-  .post('/custom-nameservers', jsonBody(CreateSchema), async (c) => {
+  .post('/custom-nameservers', jsonBody(CustomNameserverCreateSchema), async (c) => {
     const ctx = await accountFromRequest(c, 'dns:write');
     const body = c.req.valid('json');
     const created = await auditedWrite(

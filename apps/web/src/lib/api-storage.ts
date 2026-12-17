@@ -2,7 +2,25 @@
  * Storage (KV, D1, R2) API client — /api/accounts/:accountId/{kv,d1,r2}.
  * Supersedes the KV/D1/R2 members of `devPlatformApi` in lib/api.ts.
  */
+import type {
+  D1Bookmark, D1Column, D1CreateInput, D1Database, D1DatabaseDetail, D1ForeignKey, D1Index, D1Meta, D1Param, D1QueryInput, D1QueryResult,
+  D1RestoreInput, D1RestoreResult, D1RowCounts, D1Rows, D1Statement, D1Table, D1TableSchema, D1UpdateInput, KvBulkDeleteResult, KvKey, KvKeyPage,
+  KvNamespace, KvNamespaceCreateInput, KvPutInput, KvValue, R2AgeOrDate, R2Bucket, R2BucketCreateInput, R2BucketPage, R2CorsRule, R2CustomDomain,
+  R2DeleteObjectsResult, R2DomainAddInput, R2DomainUpdateInput, R2Jurisdiction, R2LifecycleRule, R2LockCondition, R2LockRule, R2ManagedDomain,
+  R2NotificationQueue, R2NotificationRule, R2NotificationRuleInput, R2Object, R2ObjectList, R2StorageClass, R2UploadInput, R2UploadResult,
+} from '@flarehub/shared';
 import { api, endpoint } from './api';
+
+export type {
+  D1Column, D1Database, D1DatabaseDetail, D1ForeignKey, D1Index, D1Meta, D1Param, D1QueryResult, D1RowCounts, D1Rows, D1Statement, D1Table,
+  D1TableSchema, KvBulkDeleteResult, KvKey, KvNamespace, KvPutInput, KvValue, R2AgeOrDate, R2Bucket, R2CorsRule, R2CustomDomain, R2Jurisdiction,
+  R2LifecycleRule, R2LockCondition, R2LockRule, R2ManagedDomain, R2NotificationQueue, R2NotificationRule, R2Object, R2ObjectList, R2StorageClass,
+};
+export type { KvJurisdiction } from '@flarehub/shared';
+export {
+  D1_JURISDICTIONS, D1_LOCATION_HINTS, KV_JURISDICTIONS, KV_METADATA_MAX_BYTES as KV_METADATA_LIMIT_BYTES, KV_WRITE_LIMIT_BYTES, R2_BULK_DELETE_MAX,
+  R2_CORS_METHODS, R2_DOWNLOAD_LIMIT_BYTES, R2_JURISDICTIONS, R2_MIN_TLS, R2_NOTIFICATION_ACTIONS, R2_STORAGE_CLASSES, R2_UPLOAD_LIMIT_BYTES,
+} from '@flarehub/shared';
 
 // =======================================================================================
 // Helpers
@@ -32,47 +50,7 @@ export const storageKeys = {
 // KV
 // =======================================================================================
 
-export const KV_JURISDICTIONS = ['eu', 'fedramp', 'us'] as const;
-export type KvJurisdiction = (typeof KV_JURISDICTIONS)[number];
-
-export interface KvNamespace {
-  id: string;
-  title: string;
-  supportsUrlEncoding: boolean | null;
-  jurisdiction?: string;
-}
-export interface KvKey {
-  name: string;
-  /** UNIX seconds. */
-  expiration: number | null;
-  metadata: unknown;
-}
-export interface KvValue {
-  key: string;
-  encoding: 'utf8' | 'base64';
-  value: string;
-  truncated: boolean;
-  previewBytes: number;
-  size: number | null;
-  previewLimitBytes: number;
-}
-export interface KvPutInput {
-  value: string;
-  /** Seconds until expiry (>= 60). */
-  expirationTtl?: number;
-  /** Absolute expiry, UNIX seconds. */
-  expiration?: number;
-  metadata?: Record<string, unknown>;
-}
-export interface KvBulkDeleteResult {
-  requested: number;
-  deleted: number;
-  unsuccessfulKeys: string[];
-}
-
-/** Largest value the server accepts for writes from the UI. */
-export const KV_WRITE_LIMIT_BYTES = 1024 * 1024;
-export const KV_METADATA_LIMIT_BYTES = 1024;
+/** Keys the key table selects (and deletes) at once; the server accepts up to the shared KV_BULK_DELETE_MAX. */
 export const KV_BULK_DELETE_MAX = 1000;
 
 const kvBase = (accountId: string, namespaceId: string) => endpoint(accountPath(accountId, '/kv'), namespaceId);
@@ -80,101 +58,6 @@ const kvBase = (accountId: string, namespaceId: string) => endpoint(accountPath(
 // =======================================================================================
 // D1
 // =======================================================================================
-
-export const D1_LOCATION_HINTS = ['wnam', 'enam', 'weur', 'eeur', 'apac', 'oc'] as const;
-export const D1_JURISDICTIONS = ['eu', 'fedramp', 'us'] as const;
-
-export interface D1Database {
-  uuid: string;
-  name: string;
-  version: string | null;
-  createdAt: string | null;
-  fileSize: number | null;
-  numTables: number | null;
-  jurisdiction?: string;
-}
-export interface D1DatabaseDetail extends Omit<D1Database, 'jurisdiction'> {
-  jurisdiction: string | null;
-  readReplicationMode: string | null;
-}
-export interface D1Table {
-  name: string;
-  type: string;
-  sql: string | null;
-}
-export interface D1Meta {
-  duration: number | null;
-  rowsRead: number | null;
-  rowsWritten: number | null;
-  changes: number | null;
-  lastRowId: number | null;
-  changedDb: boolean | null;
-  sizeAfter: number | null;
-  servedByRegion: string | null;
-}
-export interface D1RowCounts {
-  counts: Record<string, number>;
-  servedByRegion: string | null;
-  truncated: boolean;
-}
-export interface D1Column {
-  cid: number | null;
-  name: string;
-  type: string;
-  notNull: boolean;
-  defaultValue: string | null;
-  /** Position in the primary key (1-based), 0 when not part of it. */
-  primaryKey: number;
-}
-export interface D1Index {
-  name: string;
-  unique: boolean;
-  origin: string | null;
-  partial: boolean;
-  columns: string[];
-}
-export interface D1ForeignKey {
-  id: number | null;
-  seq: number | null;
-  table: string;
-  from: string;
-  to: string | null;
-  onUpdate: string | null;
-  onDelete: string | null;
-}
-export interface D1TableSchema {
-  name: string;
-  type: string;
-  sql: string | null;
-  columns: D1Column[];
-  indexes: D1Index[];
-  foreignKeys: D1ForeignKey[];
-}
-export interface D1Rows {
-  table: string;
-  columns: string[];
-  rows: unknown[][];
-  hasMore: boolean;
-  limit: number;
-  offset: number;
-  meta: D1Meta;
-}
-/** Read-only console result (legacy `/query` endpoint: rows as objects). */
-export interface D1QueryResult {
-  columns: string[];
-  rows: Array<Record<string, unknown>>;
-  rowCount: number;
-  truncated: boolean;
-  meta: { duration: number | null; rowsRead: number | null; rowsWritten: number | null };
-}
-export interface D1Statement {
-  columns: string[];
-  rows: unknown[][];
-  rowCount: number;
-  truncated: boolean;
-  meta: D1Meta;
-}
-export type D1Param = string | number | boolean | null;
 
 /** Statements the read-only console accepts (mirrors the server's guard). */
 export const D1_READ_ONLY_LEADS = ['SELECT', 'PRAGMA', 'EXPLAIN', 'WITH'] as const;
@@ -185,97 +68,8 @@ const d1Base = (accountId: string, databaseId: string) => endpoint(accountPath(a
 // R2
 // =======================================================================================
 
-export const R2_JURISDICTIONS = ['default', 'eu', 'us', 'fedramp', 'fedramp-high'] as const;
-export type R2Jurisdiction = (typeof R2_JURISDICTIONS)[number];
+/** Location hints in the order the create dialog lists them. */
 export const R2_LOCATION_HINTS = ['wnam', 'enam', 'weur', 'eeur', 'apac', 'oc'] as const;
-export const R2_STORAGE_CLASSES = ['Standard', 'InfrequentAccess'] as const;
-export type R2StorageClass = (typeof R2_STORAGE_CLASSES)[number];
-export const R2_CORS_METHODS = ['GET', 'PUT', 'POST', 'DELETE', 'HEAD'] as const;
-export const R2_NOTIFICATION_ACTIONS = ['PutObject', 'CopyObject', 'DeleteObject', 'CompleteMultipartUpload', 'LifecycleDeletion'] as const;
-export const R2_MIN_TLS = ['1.0', '1.1', '1.2', '1.3'] as const;
-export const R2_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024;
-export const R2_DOWNLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
-export const R2_BULK_DELETE_MAX = 1000;
-
-export interface R2Bucket {
-  name: string;
-  creationDate: string | null;
-  location: string | null;
-  storageClass: string | null;
-  jurisdiction: string | null;
-}
-export interface R2Object {
-  key: string;
-  size: number | null;
-  etag: string | null;
-  lastModified: string | null;
-  storageClass: string | null;
-  httpMetadata: {
-    contentType: string | null;
-    contentEncoding: string | null;
-    contentLanguage: string | null;
-    contentDisposition: string | null;
-    cacheControl: string | null;
-    cacheExpiry: string | null;
-  };
-  customMetadata: Record<string, string>;
-}
-export interface R2ObjectList {
-  objects: R2Object[];
-  prefixes: string[];
-  cursor: string | null;
-  truncated: boolean;
-}
-export interface R2CustomDomain {
-  domain: string;
-  enabled: boolean | null;
-  ownershipStatus: string | null;
-  sslStatus: string | null;
-  minTls: string | null;
-  zoneId: string | null;
-  zoneName: string | null;
-  ciphers?: string[];
-}
-export interface R2ManagedDomain {
-  domain: string | null;
-  enabled: boolean;
-  bucketId: string | null;
-}
-export interface R2CorsRule {
-  id?: string;
-  allowed: { origins: string[]; methods: string[]; headers?: string[] };
-  exposeHeaders?: string[];
-  maxAgeSeconds?: number;
-}
-export type R2AgeOrDate = { type: 'Age'; maxAge: number } | { type: 'Date'; date: string };
-export interface R2LifecycleRule {
-  id: string;
-  enabled: boolean;
-  conditions: { prefix: string };
-  deleteObjectsTransition?: { condition: R2AgeOrDate };
-  abortMultipartUploadsTransition?: { condition: { type: 'Age'; maxAge: number } };
-  storageClassTransitions?: Array<{ condition: R2AgeOrDate; storageClass: 'InfrequentAccess' }>;
-}
-export type R2LockCondition = { type: 'Age'; maxAgeSeconds: number } | { type: 'Date'; date: string } | { type: 'Indefinite' };
-export interface R2LockRule {
-  id: string;
-  enabled: boolean;
-  prefix?: string;
-  condition: R2LockCondition;
-}
-export interface R2NotificationRule {
-  ruleId: string | null;
-  actions: string[];
-  prefix: string | null;
-  suffix: string | null;
-  description: string | null;
-  createdAt: string | null;
-}
-export interface R2NotificationQueue {
-  queueId: string;
-  queueName: string | null;
-  rules: R2NotificationRule[];
-}
 
 /** A bucket outside the default jurisdiction is addressed as `<jurisdiction>/<name>` in the `item` search param. */
 export interface BucketRef {
@@ -316,14 +110,14 @@ export const storageApi = {
   // ---- KV
   kvNamespaces: (accountId: string, signal?: AbortSignal) =>
     api<{ namespaces: KvNamespace[] }>(accountPath(accountId, '/kv'), { signal }),
-  kvCreateNamespace: (accountId: string, input: { title: string; jurisdiction?: KvJurisdiction }) =>
+  kvCreateNamespace: (accountId: string, input: KvNamespaceCreateInput) =>
     api<{ namespace: KvNamespace }>(accountPath(accountId, '/kv'), { method: 'POST', body: input }),
   kvRenameNamespace: (accountId: string, namespaceId: string, title: string) =>
     api<{ id: string; title: string }>(kvBase(accountId, namespaceId), { method: 'PUT', body: { title } }),
   kvDeleteNamespace: (accountId: string, namespaceId: string) =>
     api<{ id: string; deleted: true }>(kvBase(accountId, namespaceId), { method: 'DELETE' }),
   kvKeys: (accountId: string, namespaceId: string, params: { prefix?: string; cursor?: string; limit?: number }, signal?: AbortSignal) =>
-    api<{ keys: KvKey[]; cursor: string | null }>(kvBase(accountId, namespaceId) + '/keys' + qs(params), { signal }),
+    api<KvKeyPage>(kvBase(accountId, namespaceId) + '/keys' + qs(params), { signal }),
   kvValue: (accountId: string, namespaceId: string, key: string, signal?: AbortSignal) =>
     api<KvValue>(endpoint(kvBase(accountId, namespaceId) + '/values', key), { signal }),
   kvPut: (accountId: string, namespaceId: string, key: string, input: KvPutInput) =>
@@ -338,11 +132,11 @@ export const storageApi = {
   // ---- D1
   d1Databases: (accountId: string, signal?: AbortSignal) =>
     api<{ databases: D1Database[] }>(accountPath(accountId, '/d1'), { signal }),
-  d1Create: (accountId: string, input: { name: string; primaryLocationHint?: string; jurisdiction?: string }) =>
+  d1Create: (accountId: string, input: D1CreateInput) =>
     api<{ database: D1DatabaseDetail }>(accountPath(accountId, '/d1'), { method: 'POST', body: input }),
   d1Database: (accountId: string, databaseId: string, signal?: AbortSignal) =>
     api<{ database: D1DatabaseDetail }>(d1Base(accountId, databaseId), { signal }),
-  d1Update: (accountId: string, databaseId: string, input: { readReplicationMode: 'auto' | 'disabled' }) =>
+  d1Update: (accountId: string, databaseId: string, input: D1UpdateInput) =>
     api<{ database: D1DatabaseDetail }>(d1Base(accountId, databaseId), { method: 'PATCH', body: input }),
   d1Delete: (accountId: string, databaseId: string) =>
     api<{ uuid: string; deleted: true }>(d1Base(accountId, databaseId), { method: 'DELETE' }),
@@ -359,14 +153,14 @@ export const storageApi = {
     params: { limit: number; offset: number; orderBy?: string; direction?: 'asc' | 'desc' },
     signal?: AbortSignal,
   ) => api<D1Rows>(endpoint(d1Base(accountId, databaseId) + '/tables', table) + '/rows' + qs(params), { signal }),
-  d1Query: (accountId: string, databaseId: string, input: { sql: string; params?: D1Param[] }) =>
+  d1Query: (accountId: string, databaseId: string, input: D1QueryInput) =>
     api<D1QueryResult>(d1Base(accountId, databaseId) + '/query', { method: 'POST', body: input }),
-  d1Execute: (accountId: string, databaseId: string, input: { sql: string; params?: D1Param[] }) =>
+  d1Execute: (accountId: string, databaseId: string, input: D1QueryInput) =>
     api<{ statements: D1Statement[] }>(d1Base(accountId, databaseId) + '/execute', { method: 'POST', body: { ...input, allowWrite: true } }),
   d1Bookmark: (accountId: string, databaseId: string, timestamp?: string, signal?: AbortSignal) =>
-    api<{ bookmark: string | null; timestamp: string | null }>(d1Base(accountId, databaseId) + '/bookmark' + qs({ timestamp }), { signal }),
-  d1Restore: (accountId: string, databaseId: string, input: { bookmark: string } | { timestamp: string }) =>
-    api<{ bookmark: string | null; previousBookmark: string | null; message: string | null }>(d1Base(accountId, databaseId) + '/restore', {
+    api<D1Bookmark>(d1Base(accountId, databaseId) + '/bookmark' + qs({ timestamp }), { signal }),
+  d1Restore: (accountId: string, databaseId: string, input: D1RestoreInput) =>
+    api<D1RestoreResult>(d1Base(accountId, databaseId) + '/restore', {
       method: 'POST', body: input,
     }),
 
@@ -375,10 +169,10 @@ export const storageApi = {
     accountId: string,
     params: { cursor?: string; nameContains?: string; perPage?: number; jurisdiction?: string },
     signal?: AbortSignal,
-  ) => api<{ buckets: R2Bucket[]; cursor: string | null }>(accountPath(accountId, '/r2') + qs({
+  ) => api<R2BucketPage>(accountPath(accountId, '/r2') + qs({
     ...params, jurisdiction: params.jurisdiction && params.jurisdiction !== 'default' ? params.jurisdiction : undefined,
   }), { signal }),
-  r2Create: (accountId: string, input: { name: string; locationHint?: string; storageClass?: string; jurisdiction?: string }) =>
+  r2Create: (accountId: string, input: R2BucketCreateInput) =>
     api<{ bucket: R2Bucket }>(accountPath(accountId, '/r2'), { method: 'POST', body: input }),
   r2Bucket: (accountId: string, ref: BucketRef, signal?: AbortSignal) =>
     api<{ bucket: R2Bucket }>(r2Base(accountId, ref) + jq(ref), { signal }),
@@ -395,13 +189,13 @@ export const storageApi = {
     signal?: AbortSignal,
   ) => api<R2ObjectList>(r2Base(accountId, ref) + '/objects' + jq(ref, params), { signal }),
   r2DeleteObjects: (accountId: string, ref: BucketRef, keys: string[]) =>
-    api<{ requested: number; deleted: number; failed: number; errors: string[] }>(r2Base(accountId, ref) + '/delete-objects' + jq(ref), {
+    api<R2DeleteObjectsResult>(r2Base(accountId, ref) + '/delete-objects' + jq(ref), {
       method: 'POST', body: { keys },
     }),
   r2DeleteObject: (accountId: string, ref: BucketRef, key: string) =>
     api<{ key: string; deleted: true }>(endpoint(r2Base(accountId, ref) + '/objects', key) + jq(ref), { method: 'DELETE' }),
-  r2Upload: (accountId: string, ref: BucketRef, key: string, input: { contentBase64: string; contentType?: string; storageClass?: string }) =>
-    api<{ key: string; size: number; etag: string | null; storageClass: string | null; uploaded: string | null }>(
+  r2Upload: (accountId: string, ref: BucketRef, key: string, input: R2UploadInput) =>
+    api<R2UploadResult>(
       endpoint(r2Base(accountId, ref) + '/objects', key) + jq(ref), { method: 'PUT', body: input },
     ),
   r2DownloadUrl: (accountId: string, ref: BucketRef, key: string) =>
@@ -414,9 +208,9 @@ export const storageApi = {
     api<R2ManagedDomain>(r2Base(accountId, ref) + '/managed-domain' + jq(ref), { method: 'PUT', body: { enabled } }),
   r2Domains: (accountId: string, ref: BucketRef, signal?: AbortSignal) =>
     api<{ bucketName: string; domains: R2CustomDomain[] }>(r2Base(accountId, ref) + '/domains' + jq(ref), { signal }),
-  r2AddDomain: (accountId: string, ref: BucketRef, input: { domain: string; zoneId: string; enabled: boolean; minTls?: string }) =>
+  r2AddDomain: (accountId: string, ref: BucketRef, input: R2DomainAddInput) =>
     api<{ domain: R2CustomDomain }>(r2Base(accountId, ref) + '/domains' + jq(ref), { method: 'POST', body: input }),
-  r2UpdateDomain: (accountId: string, ref: BucketRef, domain: string, input: { enabled?: boolean; minTls?: string }) =>
+  r2UpdateDomain: (accountId: string, ref: BucketRef, domain: string, input: R2DomainUpdateInput) =>
     api<{ domain: R2CustomDomain }>(endpoint(r2Base(accountId, ref) + '/domains', domain) + jq(ref), { method: 'PUT', body: input }),
   r2RemoveDomain: (accountId: string, ref: BucketRef, domain: string) =>
     api<{ domain: string; removed: true }>(endpoint(r2Base(accountId, ref) + '/domains', domain) + jq(ref), { method: 'DELETE' }),
@@ -442,7 +236,7 @@ export const storageApi = {
     accountId: string,
     ref: BucketRef,
     queueId: string,
-    rule: { actions: string[]; prefix?: string; suffix?: string; description?: string },
+    rule: R2NotificationRuleInput,
   ) => api<{ queueId: string; added: true }>(endpoint(r2Base(accountId, ref) + '/notifications', queueId) + jq(ref), { method: 'PUT', body: rule }),
   r2DeleteNotification: (accountId: string, ref: BucketRef, queueId: string, ruleIds?: string[]) =>
     api<{ queueId: string; deleted: true }>(endpoint(r2Base(accountId, ref) + '/notifications', queueId) + '/delete' + jq(ref), {

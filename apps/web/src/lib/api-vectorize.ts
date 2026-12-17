@@ -3,7 +3,7 @@
  * up by ID.
  */
 import type {
-  CreateVectorizeIndexInput, CreateVectorizeMetadataIndexInput, VectorizeIndex, VectorizeMetadataIndex, VectorizeOverview, VectorizeVector, VectorizeVectorIds,
+  CreateVectorizeIndexInput, CreateVectorizeMetadataIndexInput, VectorizeIndex, VectorizeIndexDetail, VectorizeMetadataIndex, VectorizeOverview, VectorizeVector, VectorizeVectorIds,
 } from '@flarehub/shared';
 import { api, endpoint } from './api';
 
@@ -18,7 +18,7 @@ export const vectorizeKeys = {
   ids: (accountId: string, name: string) => ['account', accountId, 'vectorize', 'index', name, 'ids'] as const,
 };
 
-export type VectorizeIndexDetail = { index: VectorizeIndex; metadataIndexes: VectorizeMetadataIndex[] };
+export type { VectorizeIndexDetail };
 
 export const vectorizeApi = {
   overview: (accountId: string, signal?: AbortSignal) => api<VectorizeOverview>(base(accountId), { signal }),

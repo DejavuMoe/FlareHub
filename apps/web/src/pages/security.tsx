@@ -7,7 +7,7 @@ import { FingerprintIcon, LockKeyIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, 
 import {
   browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
-import { ACCESS_TOKEN_EXPIRY_DAYS, ChangePasswordSchema, CreateAccessTokenSchema, keyed } from '@flarehub/shared';
+import { ACCESS_TOKEN_EXPIRY_DAYS, ChangePasswordSchema, CreateAccessTokenSchema, keyed, type TotpSetupView } from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -85,7 +85,7 @@ function TotpDialog({ enabled, onClose }: { enabled: boolean; onClose: () => voi
   const { t } = useTranslation();
   const [setup, setSetup] = useState<{ secret: string; otpauthUrl: string }>();
   const setupRequest = useMutation({
-    mutationFn: () => api<{ secret: string; otpauthUrl: string }>('/auth/totp/setup', { method: 'POST' }),
+    mutationFn: () => api<TotpSetupView>('/auth/totp/setup', { method: 'POST' }),
     onSuccess: setSetup,
   });
   const change = useMutation({

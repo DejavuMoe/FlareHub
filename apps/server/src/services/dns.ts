@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { sqlite } from '../db';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
-import type { DnsRecordView } from '@flarehub/shared';
+import type { DnsRecordView, DnsReplacementChange, DnsScannedRecord } from '@flarehub/shared';
 import type { ZoneContext } from './zone-context';
 
 /** A DNS record as returned by Cloudflare (`/zones/{zone_id}/dns_records`). */
@@ -333,18 +333,7 @@ export async function applyDnsBatch(ctx: ZoneContext, ops: DnsBatchOps): Promise
 // Record scan (`/dns_records/scan/trigger`, `/dns_records/scan/review`)
 // ---------------------------------------------------------------------------------------
 
-/**
- * How a scanned record fits the zone: `new`, already there (`exists`: same type, name and
- * content), or refused by Cloudflare if accepted (`conflict`: a CNAME next to an A, AAAA or
- * CNAME of the same name).
- */
-export type ScanFit = 'new' | 'exists' | 'conflict';
-
-export interface ScannedRecord extends DnsRecord {
-  fit: ScanFit;
-  /** The zone record that makes it a duplicate or a conflict. */
-  clash?: { id: string; type: string; name: string; content: string };
-}
+type ScannedRecord = DnsScannedRecord;
 
 /** Starts Cloudflare's asynchronous scan for common records. Results arrive in the review list over time. */
 export async function triggerDnsScan(ctx: ZoneContext): Promise<void> {
@@ -876,15 +865,7 @@ export function reverseSearch(
     .filter((h) => mode === 'exact' || containedAt(h.record.content ?? '', needle).length > 0);
 }
 
-export interface ReplacementChange {
-  cfZoneId: string;
-  zoneName: string;
-  recordId: string;
-  type: string;
-  name: string;
-  before: string;
-  after: string;
-}
+type ReplacementChange = DnsReplacementChange;
 
 /**
  * The new content of a record for a find/replace, or null when it does not match. In "contains"

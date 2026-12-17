@@ -7,8 +7,15 @@
  * variables, web analytics tokens) are write-only: they are forwarded to Cloudflare and never
  * returned, logged or audited.
  */
-import { formatted, pattern } from '@flarehub/shared';
-import { z } from 'zod';
+import {
+  ComputeVarNameSchema, type CfPageInfo, type ComputeWorker, type CreatePagesProjectSchema, type CreateWorkerSchema, type PagesDeploymentConfig,
+  type PagesDeploymentItem, type PagesDomain, type PagesEnvironment, type PagesEnvVarSchema, type PagesLogs, type PagesProjectDetail,
+  type PagesProjectItem, type PagesProjectPatchSchema, type PagesSource, type ScriptModule, type WorkerContent, type WorkerContentSchema,
+  type WorkerDeploymentView, type WorkerDeploySchema, type WorkerDomain, type WorkerDomainSchema, type WorkerRouteSchema, type WorkerSchedule,
+  type WorkerSecretSchema, type WorkerSettingsDetail, type WorkerSettingsPatchSchema, type WorkerSubdomainSchema, type WorkerVarSchema, type WorkerVersionPage,
+  type ZoneWorkerRoute,
+} from '@flarehub/shared';
+import type { z } from 'zod';
 import { cfFetch, CloudflareApiError, type CfAuth, type CfResultInfo } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { ApiError } from '../lib/errors';
@@ -42,108 +49,12 @@ const clamp = (value: number, max: number) => Math.max(1, Math.min(Math.trunc(va
 // Input validation (shared by routes and tests)
 // =======================================================================================
 
-/** Worker script names (schema: `^[a-z0-9_][a-z0-9-_]*$`); 63 chars so they fit a workers.dev label. */
-export const WorkerNameSchema = z.string().trim().min(1).max(63).regex(...pattern('workerName'));
-/** Pages project names (schema: `^[a-z0-9][a-z0-9-]*$`). */
-export const PagesProjectNameSchema = z.string().trim().min(1).max(63).regex(...pattern('pagesProjectName'));
-const CompatibilityDateSchema = formatted('isoDate');
-const CompatibilityFlagsSchema = z.array(z.string().trim().min(1).max(100).regex(/^[a-z0-9_]+$/, {
-  message: 'Flags use lowercase letters, digits and "_"',
-})).max(50);
-/** Binding / environment variable names: JavaScript identifiers. */
-const VarNameSchema = z.string().trim().min(1).max(128).regex(...pattern('varName'));
-const VarValueSchema = z.string().max(65_536);
-/** Custom domains of Pages projects and Workers. */
-const HostnameSchema = z.string().trim().toLowerCase().min(3).max(253).regex(...pattern('hostname'));
-/** Five-field cron expression (Cloudflare Cron Triggers syntax). */
-export const CronSchema = z.string().trim().min(9).max(100).refine(
-  (value) => {
-    const fields = value.split(/\s+/);
-    return fields.length === 5 && fields.every((field) => /^[0-9A-Za-z*/,\-?#LW]+$/.test(field));
-  },
-  { message: 'Use five fields: minute hour day-of-month month day-of-week' },
-);
-
-export const CreateWorkerSchema = z.object({
-  name: WorkerNameSchema,
-  compatibilityDate: CompatibilityDateSchema.optional(),
-  /** Make the new Worker reachable on the account's workers.dev subdomain. */
-  enableWorkersDev: z.boolean().default(true),
-});
+// Request schemas live in @flarehub/shared (compute.ts); these are their parsed forms.
 export type CreateWorkerInput = z.infer<typeof CreateWorkerSchema>;
-
-export const WorkerSettingsPatchSchema = z.object({
-  compatibilityDate: CompatibilityDateSchema.optional(),
-  compatibilityFlags: CompatibilityFlagsSchema.optional(),
-  usageModel: z.enum(['standard', 'bundled', 'unbound']).optional(),
-  logpush: z.boolean().optional(),
-  observability: z.object({
-    enabled: z.boolean(),
-    headSamplingRate: z.number().min(0).max(1).optional(),
-  }).optional(),
-  tailConsumers: z.array(WorkerNameSchema).max(20).optional(),
-}).refine((value) => Object.values(value).some((v) => v !== undefined), { message: 'Nothing to update' });
 export type WorkerSettingsPatch = z.infer<typeof WorkerSettingsPatchSchema>;
-
-export const WorkerVarSchema = z.object({
-  type: z.enum(['plain_text', 'json']),
-  value: VarValueSchema,
-});
-export const WorkerSecretSchema = z.object({
-  name: VarNameSchema,
-  value: z.string().min(1).max(65_536),
-});
-export const WorkerDeploySchema = z.object({
-  versionId: z.string().trim().min(1).max(36),
-  message: z.string().trim().max(1000).optional(),
-});
-export const WorkerContentSchema = z.object({
-  format: z.enum(['modules', 'service-worker']),
-  mainModule: z.string().min(1).max(255),
-  modules: z.array(z.object({
-    name: z.string().min(1).max(255).refine((v) => !/[\u0000-\u001f\u007f"\\]/.test(v), { message: 'Invalid module name' }),
-    contentType: z.string().min(1).max(100).regex(/^[a-z0-9.+\-/]+$/i, { message: 'Invalid content type' }),
-    content: z.string(),
-  })).min(1).max(50),
-  message: z.string().trim().max(1000).optional(),
-}).refine((value) => value.modules.some((m) => m.name === value.mainModule), { message: 'The main module must be one of the modules' });
 export type WorkerContentInput = z.infer<typeof WorkerContentSchema>;
-export const WorkerSchedulesSchema = z.object({ crons: z.array(CronSchema).max(20) });
-export const WorkerSubdomainSchema = z.object({ enabled: z.boolean(), previewsEnabled: z.boolean().optional() });
-export const WorkerDomainSchema = z.object({ hostname: HostnameSchema, zoneId: z.string().trim().min(1).max(64) });
-export const WorkerRouteSchema = z.object({
-  pattern: z.string().trim().min(1).max(1024).regex(/^\S+$/, { message: 'Route patterns cannot contain spaces' }),
-  /** Omit (or null) for a route that disables Workers on the pattern. */
-  script: WorkerNameSchema.nullable().optional(),
-});
 export type WorkerRouteInput = z.infer<typeof WorkerRouteSchema>;
-
-export const PagesEnvironmentSchema = z.enum(['production', 'preview']);
-export type PagesEnvironment = z.infer<typeof PagesEnvironmentSchema>;
-export const CreatePagesProjectSchema = z.object({
-  name: PagesProjectNameSchema,
-  productionBranch: z.string().trim().min(1).max(255),
-});
-const PagesRuntimeSchema = z.object({
-  compatibilityDate: CompatibilityDateSchema.optional(),
-  compatibilityFlags: CompatibilityFlagsSchema.optional(),
-});
-export const PagesProjectPatchSchema = z.object({
-  productionBranch: z.string().trim().min(1).max(255).optional(),
-  buildConfig: z.object({
-    buildCommand: z.string().max(1000).optional(),
-    destinationDir: z.string().max(1000).optional(),
-    rootDir: z.string().max(1000).optional(),
-    buildCaching: z.boolean().optional(),
-  }).optional(),
-  deploymentConfigs: z.object({ production: PagesRuntimeSchema.optional(), preview: PagesRuntimeSchema.optional() }).optional(),
-}).refine((value) => Object.values(value).some((v) => v !== undefined), { message: 'Nothing to update' });
 export type PagesProjectPatch = z.infer<typeof PagesProjectPatchSchema>;
-export const PagesEnvVarSchema = z.object({
-  type: z.enum(['plain_text', 'secret_text']),
-  value: VarValueSchema,
-});
-export const PagesDomainSchema = z.object({ name: HostnameSchema });
 
 // =======================================================================================
 // Transport helpers
@@ -191,7 +102,7 @@ const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' && 
 // Workers — scripts
 // =======================================================================================
 
-export async function listWorkers(ctx: AccountContext) {
+export async function listWorkers(ctx: AccountContext): Promise<{ scripts: ComputeWorker[] }> {
   const res = await cfFetch<unknown[]>(ctx.auth, accountPath(ctx, '/workers/scripts'), { priority: ctx.priority });
   const scripts = (Array.isArray(res.result) ? res.result : []).map((raw) => {
     const s = obj(raw);
@@ -226,7 +137,7 @@ export async function rawWorkerSettings(ctx: AccountContext, scriptName: string)
   return obj(res.result);
 }
 
-export async function getWorkerSettings(ctx: AccountContext, scriptName: string) {
+export async function getWorkerSettings(ctx: AccountContext, scriptName: string): Promise<WorkerSettingsDetail> {
   const s = await rawWorkerSettings(ctx, scriptName);
   const bindings = (Array.isArray(s.bindings) ? s.bindings : []).map(redactBinding);
   return {
@@ -352,7 +263,7 @@ export async function patchBindings(ctx: AccountContext, scriptName: string, bin
 }
 
 export async function putWorkerVar(ctx: AccountContext, scriptName: string, name: string, input: z.infer<typeof WorkerVarSchema>) {
-  const varName = VarNameSchema.safeParse(name);
+  const varName = ComputeVarNameSchema.safeParse(name);
   if (!varName.success) throw new ApiError(400, 'Invalid variable name');
   let next: Record<string, unknown>;
   if (input.type === 'json') {
@@ -414,7 +325,7 @@ export async function deleteWorkerSecret(ctx: AccountContext, scriptName: string
 // Deployments and versions
 // ---------------------------------------------------------------------------------------
 
-function summarizeWorkerDeployment(raw: unknown) {
+function summarizeWorkerDeployment(raw: unknown): WorkerDeploymentView {
   const d = obj(raw);
   const annotations = obj(d.annotations);
   return {
@@ -432,7 +343,9 @@ function summarizeWorkerDeployment(raw: unknown) {
   };
 }
 
-export async function listWorkerDeployments(ctx: AccountContext, scriptName: string, page: number, perPage: number) {
+export async function listWorkerDeployments(
+  ctx: AccountContext, scriptName: string, page: number, perPage: number,
+): Promise<{ scriptName: string; deployments: WorkerDeploymentView[]; resultInfo: CfPageInfo | null }> {
   const res = await cfFetch<{ deployments?: unknown[] }>(ctx.auth, scriptPath(ctx, scriptName, '/deployments'), {
     priority: ctx.priority,
     query: { page, per_page: clamp(perPage, WORKER_DEPLOYMENTS_MAX_PER_PAGE) },
@@ -442,7 +355,7 @@ export async function listWorkerDeployments(ctx: AccountContext, scriptName: str
   return { scriptName, deployments, resultInfo: pageInfo(res.result_info) };
 }
 
-export async function listWorkerVersions(ctx: AccountContext, scriptName: string, page: number, perPage: number) {
+export async function listWorkerVersions(ctx: AccountContext, scriptName: string, page: number, perPage: number): Promise<WorkerVersionPage> {
   const size = clamp(perPage, WORKER_VERSIONS_MAX_PER_PAGE);
   const res = await cfFetch<{ items?: unknown[] }>(ctx.auth, scriptPath(ctx, scriptName, '/versions'), {
     priority: ctx.priority,
@@ -479,14 +392,6 @@ export async function deployWorkerVersion(ctx: AccountContext, scriptName: strin
 // ---------------------------------------------------------------------------------------
 // Code
 // ---------------------------------------------------------------------------------------
-
-export interface ScriptModule {
-  name: string;
-  contentType: string;
-  size: number;
-  /** UTF-8 text, or null for binary modules (Wasm, data blobs). */
-  content: string | null;
-}
 
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -545,7 +450,7 @@ export function parseMultipart(bytes: Uint8Array, contentType: string): Multipar
  * part per module, `cf-entrypoint` names the main module), service-worker scripts as plain
  * JavaScript. Capped at `SCRIPT_CONTENT_LIMIT_BYTES`.
  */
-export async function getWorkerContent(ctx: AccountContext, scriptName: string) {
+export async function getWorkerContent(ctx: AccountContext, scriptName: string): Promise<WorkerContent> {
   const res = await cfRaw(ctx, scriptPath(ctx, scriptName, '/content/v2'), { method: 'GET' });
   const contentType = res.headers.get('content-type') ?? '';
   const entrypoint = res.headers.get('cf-entrypoint');
@@ -591,7 +496,7 @@ export async function putWorkerContent(ctx: AccountContext, scriptName: string, 
 // Triggers: cron schedules, workers.dev, custom domains, routes
 // ---------------------------------------------------------------------------------------
 
-function mapSchedules(result: unknown) {
+function mapSchedules(result: unknown): WorkerSchedule[] {
   const list = Array.isArray(obj(result).schedules) ? obj(result).schedules : Array.isArray(result) ? result : [];
   return (list as unknown[]).map((raw) => {
     const s = obj(raw);
@@ -654,7 +559,7 @@ export async function setWorkerSubdomain(ctx: AccountContext, scriptName: string
   return { enabled: bool(res.result?.enabled) ?? input.enabled, previewsEnabled: bool(res.result?.previews_enabled) ?? false };
 }
 
-function mapWorkerDomain(raw: unknown) {
+function mapWorkerDomain(raw: unknown): WorkerDomain {
   const d = obj(raw);
   return {
     id: str(d.id) ?? '',
@@ -691,7 +596,7 @@ export async function detachWorkerDomain(ctx: AccountContext, domainId: string) 
   return { id: domainId, deleted: true as const };
 }
 
-function mapRoute(raw: unknown) {
+function mapRoute(raw: unknown): ZoneWorkerRoute {
   const r = obj(raw);
   return { id: str(r.id) ?? '', pattern: str(r.pattern) ?? '', script: str(r.script) };
 }
@@ -705,13 +610,13 @@ function routeBody(input: WorkerRouteInput) {
   return input.script ? { pattern: input.pattern, script: input.script } : { pattern: input.pattern };
 }
 
-export async function createWorkerRoute(auth: CfAuth, cfZoneId: string, input: WorkerRouteInput) {
+export async function createWorkerRoute(auth: CfAuth, cfZoneId: string, input: WorkerRouteInput): Promise<{ route: ZoneWorkerRoute }> {
   const res = await cfFetch(auth, `/zones/${encodeURIComponent(cfZoneId)}/workers/routes`, { method: 'POST', body: routeBody(input) });
   const created = mapRoute(res.result);
   return { route: { ...created, pattern: created.pattern || input.pattern, script: created.script ?? input.script ?? null } };
 }
 
-export async function updateWorkerRoute(auth: CfAuth, cfZoneId: string, routeId: string, input: WorkerRouteInput) {
+export async function updateWorkerRoute(auth: CfAuth, cfZoneId: string, routeId: string, input: WorkerRouteInput): Promise<{ route: ZoneWorkerRoute }> {
   const res = await cfFetch(auth, `/zones/${encodeURIComponent(cfZoneId)}/workers/routes/${seg('routeId', routeId)}`, {
     method: 'PUT',
     body: routeBody(input),
@@ -729,7 +634,7 @@ export async function deleteWorkerRoute(auth: CfAuth, cfZoneId: string, routeId:
 // Pages
 // =======================================================================================
 
-function summarizeSource(raw: unknown) {
+function summarizeSource(raw: unknown): PagesSource | null {
   const source = obj(raw);
   if (!Object.keys(source).length) return null;
   const config = obj(source.config);
@@ -748,7 +653,7 @@ function summarizeSource(raw: unknown) {
   };
 }
 
-export function summarizeDeployment(raw: unknown) {
+export function summarizeDeployment(raw: unknown): PagesDeploymentItem {
   const d = obj(raw);
   const trigger = obj(d.deployment_trigger);
   const meta = obj(trigger.metadata);
@@ -781,7 +686,7 @@ export function summarizeDeployment(raw: unknown) {
   };
 }
 
-function summarizeProject(raw: unknown) {
+function summarizeProject(raw: unknown): PagesProjectItem {
   const p = obj(raw);
   const configs = obj(p.deployment_configs);
   return {
@@ -807,7 +712,7 @@ const PAGES_BINDING_KEYS: Array<[string, string]> = [
   ['hyperdrive_bindings', 'hyperdrive'], ['mtls_certificates', 'mtls_certificate'], ['browsers', 'browser'],
 ];
 
-function summarizeDeploymentConfig(raw: unknown) {
+function summarizeDeploymentConfig(raw: unknown): PagesDeploymentConfig {
   const c = obj(raw);
   const bindings: Array<{ name: string; type: string }> = [];
   for (const [key, type] of PAGES_BINDING_KEYS) {
@@ -826,7 +731,7 @@ function summarizeDeploymentConfig(raw: unknown) {
 }
 
 /** Full project detail; build analytics tokens and secret values are withheld. */
-export function summarizeProjectDetail(raw: unknown) {
+export function summarizeProjectDetail(raw: unknown): PagesProjectDetail {
   const p = obj(raw);
   const configs = obj(p.deployment_configs);
   const build = obj(p.build_config);
@@ -916,7 +821,7 @@ export async function updatePagesProject(ctx: AccountContext, projectName: strin
 export async function putPagesEnvVar(
   ctx: AccountContext, projectName: string, env: PagesEnvironment, name: string, input: z.infer<typeof PagesEnvVarSchema>,
 ) {
-  const varName = VarNameSchema.safeParse(name);
+  const varName = ComputeVarNameSchema.safeParse(name);
   if (!varName.success) throw new ApiError(400, 'Invalid variable name');
   const res = await cfFetch(ctx.auth, projectPath(ctx, projectName), {
     method: 'PATCH',
@@ -972,7 +877,7 @@ export async function deletePagesDeployment(ctx: AccountContext, projectName: st
   return { id: deploymentId, deleted: true as const };
 }
 
-export async function getPagesDeploymentLogs(ctx: AccountContext, projectName: string, deploymentId: string) {
+export async function getPagesDeploymentLogs(ctx: AccountContext, projectName: string, deploymentId: string): Promise<PagesLogs> {
   const res = await cfFetch<Record<string, unknown>>(ctx.auth, deploymentPath(ctx, projectName, deploymentId, '/history/logs'), {
     priority: ctx.priority,
   });
@@ -990,7 +895,7 @@ export async function getPagesDeploymentLogs(ctx: AccountContext, projectName: s
   };
 }
 
-function mapPagesDomain(raw: unknown) {
+function mapPagesDomain(raw: unknown): PagesDomain {
   const d = obj(raw);
   const validation = obj(d.validation_data);
   const verification = obj(d.verification_data);

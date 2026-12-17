@@ -1,5 +1,10 @@
 import { Hono, type Context } from 'hono';
-import { fieldIssues, pattern } from '@flarehub/shared';
+import {
+  D1BookmarkQuerySchema, D1CreateSchema, D1ExecuteSchema, D1QuerySchema, D1RestoreSchema, D1UpdateSchema, fieldIssues, KvBulkDeleteSchema,
+  KvNamespaceCreateSchema, KvNamespaceRenameSchema, KvPutSchema, R2BucketCreateSchema, R2BucketUpdateSchema, R2CorsSchema, R2DeleteObjectsSchema,
+  R2DomainAddSchema, R2DomainUpdateSchema, R2JurisdictionSchema, R2LifecycleSchema, R2LockSchema, R2ManagedDomainSchema, R2NotificationDeleteSchema,
+  R2NotificationRuleSchema, R2UploadSchema,
+} from '@flarehub/shared';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
@@ -18,9 +23,6 @@ import {
   createKvNamespace,
   createR2Bucket,
   D1_BROWSE_MAX_LIMIT,
-  D1_EXECUTE_MAX_SQL_LENGTH,
-  D1_JURISDICTIONS,
-  D1_LOCATION_HINTS,
   deleteD1Database,
   deleteKvNamespace,
   deleteKvValue,
@@ -38,9 +40,6 @@ import {
   getR2Lock,
   getR2ManagedDomain,
   getR2Notifications,
-  KV_BULK_DELETE_MAX,
-  KV_JURISDICTIONS,
-  KV_WRITE_LIMIT_BYTES,
   listD1Databases,
   listD1Tables,
   listKvKeys,
@@ -53,12 +52,6 @@ import {
   openR2Object,
   putR2Object,
   queryD1ReadOnly,
-  R2_BULK_DELETE_MAX,
-  R2_CORS_METHODS,
-  R2_JURISDICTIONS,
-  R2_LOCATION_HINTS,
-  R2_NOTIFICATION_ACTIONS,
-  R2_STORAGE_CLASSES,
   R2_UPLOAD_LIMIT_BYTES,
   readKvValue,
   removeR2CustomDomain,
@@ -98,63 +91,7 @@ const KvKeysQuerySchema = z.object({
   limit: z.coerce.number().int().min(10).max(1000).default(100),
 });
 
-const KvPutSchema = z
-  .object({
-    value: z
-      .string()
-      .refine((v) => Buffer.byteLength(v, 'utf8') <= KV_WRITE_LIMIT_BYTES, `Value must be at most ${KV_WRITE_LIMIT_BYTES} bytes`),
-    /** Seconds until expiry; Cloudflare requires at least 60. */
-    expirationTtl: z.number().int().min(60).max(10 * 365 * 86400).optional(),
-    /** Absolute expiry (UNIX seconds); must be at least 60 seconds in the future. */
-    expiration: z.number().int().positive().optional(),
-    metadata: z
-      .record(z.string(), z.unknown())
-      .refine((m) => JSON.stringify(m).length <= 1024, 'Metadata must serialize to at most 1024 bytes')
-      .optional(),
-  })
-  .refine((v) => !(v.expirationTtl && v.expiration), { message: 'Use either expirationTtl or expiration', path: ['expiration'] })
-  .refine((v) => !v.expiration || v.expiration >= Math.floor(Date.now() / 1000) + 60, {
-    message: 'Expiration must be at least 60 seconds in the future',
-    path: ['expiration'],
-  });
-
-const KvNamespaceCreateSchema = z.object({
-  title: z.string().trim().min(1).max(512),
-  jurisdiction: z.enum(KV_JURISDICTIONS).optional(),
-});
-
-const KvNamespaceRenameSchema = z.object({ title: z.string().trim().min(1).max(512) });
-
-const KvBulkDeleteSchema = z.object({
-  keys: z.array(z.string().min(1).max(512)).min(1).max(KV_BULK_DELETE_MAX),
-});
-
 // ---------------------------------------------------------------- D1 schemas
-
-const D1Param = z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]);
-
-const D1QuerySchema = z.object({
-  sql: z.string().min(1).max(10_000),
-  params: z.array(D1Param).max(100).optional(),
-});
-
-const D1ExecuteSchema = z.object({
-  sql: z.string().min(1).max(D1_EXECUTE_MAX_SQL_LENGTH),
-  params: z.array(D1Param).max(100).optional(),
-});
-
-const D1CreateSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(64)
-    .regex(...pattern('d1Name')),
-  primaryLocationHint: z.enum(D1_LOCATION_HINTS).optional(),
-  jurisdiction: z.enum(D1_JURISDICTIONS).optional(),
-});
-
-const D1UpdateSchema = z.object({ readReplicationMode: z.enum(['auto', 'disabled']) });
 
 const D1RowsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(D1_BROWSE_MAX_LIMIT).default(50),
@@ -163,20 +100,9 @@ const D1RowsQuerySchema = z.object({
   direction: z.enum(['asc', 'desc']).default('asc'),
 });
 
-const IsoTimestamp = z
-  .string()
-  .max(64)
-  .refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid timestamp');
-
-const D1BookmarkQuerySchema = z.object({ timestamp: IsoTimestamp.optional() });
-
-const D1RestoreSchema = z
-  .object({ bookmark: z.string().min(1).max(256).optional(), timestamp: IsoTimestamp.optional() })
-  .refine((v) => Boolean(v.bookmark) !== Boolean(v.timestamp), 'Provide either a bookmark or a timestamp');
-
 // ---------------------------------------------------------------- R2 schemas
 
-const Jurisdiction = z.enum(R2_JURISDICTIONS).optional();
+const Jurisdiction = R2JurisdictionSchema;
 const JurisdictionQuerySchema = z.object({ jurisdiction: Jurisdiction });
 
 const R2QuerySchema = z.object({
@@ -186,20 +112,6 @@ const R2QuerySchema = z.object({
   jurisdiction: Jurisdiction,
 });
 
-const R2BucketCreateSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(3)
-    .max(63)
-    .regex(...pattern('r2Bucket')),
-  locationHint: z.enum(R2_LOCATION_HINTS).optional(),
-  storageClass: z.enum(R2_STORAGE_CLASSES).optional(),
-  jurisdiction: Jurisdiction,
-});
-
-const R2BucketUpdateSchema = z.object({ storageClass: z.enum(R2_STORAGE_CLASSES) });
-
 const R2ObjectsQuerySchema = z.object({
   prefix: z.string().max(1024).optional(),
   delimiter: z.string().max(1).optional(),
@@ -207,112 +119,6 @@ const R2ObjectsQuerySchema = z.object({
   perPage: z.coerce.number().int().min(1).max(1000).default(100),
   jurisdiction: Jurisdiction,
 });
-
-const ObjectKey = z
-  .string()
-  .min(1)
-  .refine((k) => Buffer.byteLength(k, 'utf8') <= 1024, 'Object keys are at most 1024 bytes');
-
-const R2DeleteObjectsSchema = z.object({ keys: z.array(ObjectKey).min(1).max(R2_BULK_DELETE_MAX) });
-
-const R2UploadSchema = z.object({
-  contentBase64: z
-    .string()
-    .max(Math.ceil((R2_UPLOAD_LIMIT_BYTES * 4) / 3) + 8)
-    .regex(/^[A-Za-z0-9+/]*={0,2}$/, 'Invalid base64 content'),
-  contentType: z.string().max(255).regex(/^[\x20-\x7e]*$/, 'Invalid content type').optional(),
-  storageClass: z.enum(R2_STORAGE_CLASSES).optional(),
-});
-
-const MinTls = z.enum(['1.0', '1.1', '1.2', '1.3']);
-
-const R2DomainAddSchema = z.object({
-  domain: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .min(3)
-    .max(253)
-    .regex(...pattern('hostname')),
-  zoneId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/, 'Invalid zone id'),
-  enabled: z.boolean().default(true),
-  minTls: MinTls.optional(),
-});
-
-const R2DomainUpdateSchema = z
-  .object({ enabled: z.boolean().optional(), minTls: MinTls.optional() })
-  .refine((v) => v.enabled !== undefined || v.minTls !== undefined, 'Nothing to update');
-
-const R2ManagedDomainSchema = z.object({ enabled: z.boolean() });
-
-const HeaderName = z.string().trim().min(1).max(256);
-
-const R2CorsSchema = z.object({
-  rules: z
-    .array(
-      z.object({
-        id: z.string().max(256).optional(),
-        allowed: z.object({
-          origins: z.array(z.string().trim().min(1).max(512)).min(1).max(100),
-          methods: z.array(z.enum(R2_CORS_METHODS)).min(1).max(5),
-          headers: z.array(HeaderName).max(100).optional(),
-        }),
-        exposeHeaders: z.array(HeaderName).max(100).optional(),
-        maxAgeSeconds: z.number().int().min(0).max(86400).optional(),
-      })
-    )
-    .max(100),
-});
-
-const AgeCondition = z.object({ type: z.literal('Age'), maxAge: z.number().int().min(1).max(100 * 365 * 86400) });
-const DateCondition = z.object({ type: z.literal('Date'), date: IsoTimestamp });
-const RuleId = z.string().trim().min(1).max(256);
-
-const R2LifecycleSchema = z.object({
-  rules: z
-    .array(
-      z.object({
-        id: RuleId,
-        enabled: z.boolean(),
-        conditions: z.object({ prefix: z.string().max(1024) }),
-        deleteObjectsTransition: z.object({ condition: z.union([AgeCondition, DateCondition]) }).optional(),
-        abortMultipartUploadsTransition: z.object({ condition: AgeCondition }).optional(),
-        storageClassTransitions: z
-          .array(z.object({ condition: z.union([AgeCondition, DateCondition]), storageClass: z.literal('InfrequentAccess') }))
-          .max(10)
-          .optional(),
-      })
-    )
-    .max(1000)
-    .refine((rules) => new Set(rules.map((r) => r.id)).size === rules.length, 'Rule ids must be unique'),
-});
-
-const R2LockSchema = z.object({
-  rules: z
-    .array(
-      z.object({
-        id: RuleId,
-        enabled: z.boolean(),
-        prefix: z.string().max(1024).optional(),
-        condition: z.union([
-          z.object({ type: z.literal('Age'), maxAgeSeconds: z.number().int().min(1).max(100 * 365 * 86400) }),
-          DateCondition,
-          z.object({ type: z.literal('Indefinite') }),
-        ]),
-      })
-    )
-    .max(1000)
-    .refine((rules) => new Set(rules.map((r) => r.id)).size === rules.length, 'Rule ids must be unique'),
-});
-
-const R2NotificationRuleSchema = z.object({
-  actions: z.array(z.enum(R2_NOTIFICATION_ACTIONS)).min(1).max(R2_NOTIFICATION_ACTIONS.length),
-  prefix: z.string().max(1024).optional(),
-  suffix: z.string().max(1024).optional(),
-  description: z.string().max(256).optional(),
-});
-
-const R2NotificationDeleteSchema = z.object({ ruleIds: z.array(z.string().min(1).max(256)).max(100).optional() });
 
 function jurisdictionOf(c: Context<AppEnv>): R2Jurisdiction | undefined {
   const raw = c.req.query('jurisdiction');

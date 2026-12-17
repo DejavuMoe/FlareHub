@@ -1,13 +1,11 @@
-import { formatted } from '@flarehub/shared';
+import { DdosOverridePatchSchema, DdosOverrideSchema, formatted, type DdosOverviewResponse } from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { requireAuth } from '../auth/session';
 import { ApiError } from '../lib/errors';
 import { jsonBody, type AppEnv } from '../lib/http';
 import {
-  DDOS_ACTIONS, DDOS_SENSITIVITIES, createDdosOverride, deleteDdosOverride, readDdosRules, readHttpDdos, updateDdosOverride,
+  createDdosOverride, deleteDdosOverride, readDdosRules, readHttpDdos, updateDdosOverride,
 } from '../services/http-ddos';
-import { MAX_EXPRESSION_LENGTH } from '../services/rule-evaluator';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
 
 // ---------------------------------------------------------------------------------------
@@ -22,32 +20,6 @@ import { actorFrom, zoneFromRequest } from '../services/zone-context';
 // ---------------------------------------------------------------------------------------
 
 const Id = formatted('cfId');
-const Levels = {
-  action: z.enum(DDOS_ACTIONS).optional(),
-  sensitivity_level: z.enum(DDOS_SENSITIVITIES).optional(),
-};
-
-const Overrides = z.object({
-  ...Levels,
-  categories: z.array(z.object({ category: z.string().trim().min(1).max(100), ...Levels }).strict()).max(200).default([]),
-  rules: z.array(z.object({ id: Id.transform((id) => id.toLowerCase()), ...Levels }).strict()).max(1000).default([]),
-}).strict();
-
-const Fields = {
-  description: z.string().trim().max(500),
-  expression: z.string().trim().min(1).max(MAX_EXPRESSION_LENGTH),
-  overrides: Overrides,
-};
-
-const CreateSchema = z.object({
-  description: Fields.description.default(''),
-  expression: Fields.expression.default('true'),
-  enabled: z.boolean().default(true),
-  overrides: Fields.overrides,
-}).strict();
-
-const PatchSchema = z.object({ ...Fields, enabled: z.boolean(), first: z.literal(true) }).partial().strict()
-  .refine((patch) => Object.keys(patch).length > 0, 'Provide fields to change');
 
 function ruleParam(value: string): string {
   const parsed = Id.safeParse(value);
@@ -61,7 +33,7 @@ export const ddosRoutes = new Hono<AppEnv>()
   .get('/http', async (c) => {
     const ctx = await zoneFromRequest(c);
     const { overview } = await readHttpDdos(ctx);
-    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...overview });
+    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...overview } satisfies DdosOverviewResponse);
   })
 
   .get('/http/rules', async (c) => {
@@ -69,12 +41,12 @@ export const ddosRoutes = new Hono<AppEnv>()
     return c.json(await readDdosRules(ctx));
   })
 
-  .post('/http/overrides', jsonBody(CreateSchema), async (c) => {
+  .post('/http/overrides', jsonBody(DdosOverrideSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'rulesets:write');
     return c.json(await createDdosOverride(ctx, actorFrom(c), c.req.valid('json')), 201);
   })
 
-  .patch('/http/overrides/:ruleId', jsonBody(PatchSchema), async (c) => {
+  .patch('/http/overrides/:ruleId', jsonBody(DdosOverridePatchSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'rulesets:write');
     return c.json(await updateDdosOverride(ctx, actorFrom(c), ruleParam(c.req.param('ruleId')), c.req.valid('json')));
   })

@@ -5,18 +5,21 @@ import { requireAuth } from '../auth/session';
 import { ApiError } from '../lib/errors';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
 import {
-  addPagesDomain, attachWorkerDomain, createPagesProject, CreatePagesProjectSchema, createWorker, createWorkerRoute,
-  CreateWorkerSchema, deletePagesDeployment, deletePagesDomain, deletePagesEnvVar, deletePagesProject, deleteWorker,
+  CreatePagesProjectSchema, CreateWorkerSchema, PagesDomainSchema, PagesEnvironmentSchema, PagesEnvVarSchema, PagesProjectPatchSchema,
+  WorkerContentSchema, WorkerDeploySchema, WorkerDomainSchema, WorkerRouteSchema, WorkerSchedulesSchema, WorkerSecretSchema,
+  WorkerSettingsPatchSchema, WorkersSubdomainSchema, WorkerSubdomainSchema, WorkerVarSchema,
+} from '@flarehub/shared';
+import {
+  addPagesDomain, attachWorkerDomain, createPagesProject, createWorker, createWorkerRoute,
+  deletePagesDeployment, deletePagesDomain, deletePagesEnvVar, deletePagesProject, deleteWorker,
   deleteWorkerRoute, deleteWorkerSecret, deleteWorkerVar, deployWorkerVersion, detachWorkerDomain, getAccountWorkersSubdomain,
   getPagesDeploymentLogs, getPagesProject, getWorkerContent, getWorkerSchedules, getWorkerSettings, getWorkerSubdomain,
   listPagesDeployments, listPagesDomains, listPagesProjects, listWorkerDeployments, listWorkerDomains, listWorkerRoutes,
-  listWorkers, listWorkerVersions, PagesDomainSchema, PagesEnvironmentSchema, PagesEnvVarSchema, PagesProjectPatchSchema,
+  listWorkers, listWorkerVersions,
   purgePagesBuildCache, putPagesEnvVar, putWorkerContent, putWorkerSchedules, putWorkerSecret, putWorkerVar,
   retryPagesDeployment, retryPagesDomain, rollbackPagesDeployment, setAccountWorkersSubdomain, setWorkerSubdomain, updatePagesProject,
-  updateWorkerRoute, updateWorkerSettings, WorkerContentSchema, WorkerDeploySchema, WorkerDomainSchema, WorkerRouteSchema,
-  WorkerSchedulesSchema, WorkerSecretSchema, WorkerSettingsPatchSchema, WorkerSubdomainSchema, WorkerVarSchema,
+  updateWorkerRoute, updateWorkerSettings,
 } from '../services/compute';
-import { WorkersSubdomainSchema } from '@flarehub/shared';
 import { accountFromRequest, assertPathSegment, auditedWrite, type AccountContext } from '../services/dev-platform';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
 import { tailStream } from './worker-tail';

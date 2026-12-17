@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { CreateMcpTokenSchema, formatted, MCP_TOKEN_CAPABILITIES, type Capability } from '@flarehub/shared';
+import { CreateMcpTokenSchema, formatted, MCP_TOKEN_CAPABILITIES, type Capability, type CreatedMcpToken, type McpTokenView } from '@flarehub/shared';
 import type { z } from 'zod';
 import { hasCapability, loadPrincipal, type AuthPrincipal, type ResolvedBinding } from '../auth/rbac';
 import { db } from '../db';
@@ -55,11 +55,11 @@ function covers(principal: AuthPrincipal, scope: Scope, capability: Capability):
   return hasCapability(principal, capability, target);
 }
 
-export function serializeToken({ tokenHash: _hash, scopeJson, ...row }: TokenRow) {
+export function serializeToken({ tokenHash: _hash, scopeJson, ...row }: TokenRow): McpTokenView {
   return { ...row, ...(JSON.parse(scopeJson) as TokenPolicy) };
 }
 
-export function createMcpToken(principal: AuthPrincipal, input: z.output<typeof createMcpTokenSchema>) {
+export function createMcpToken(principal: AuthPrincipal, input: z.output<typeof createMcpTokenSchema>): CreatedMcpToken {
   const now = Date.now();
   const expiresAt = input.expiresAt ? Date.parse(input.expiresAt) : null;
   if (expiresAt !== null && expiresAt <= now) throw new McpError(400, 'Token expiration must be in the future');

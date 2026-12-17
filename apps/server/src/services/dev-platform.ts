@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import type { Capability } from '@flarehub/shared';
+import type { Capability, CfPageInfo, PagesEnvVarItem, SafeBinding } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, type AuthPrincipal } from '../auth/rbac';
 import { cfSendOk, CloudflareApiError, type CfAuth, type CfResultInfo } from '../cloudflare/client';
@@ -126,13 +126,6 @@ export function stripSensitive(value: unknown, depth = 0): unknown {
   return value;
 }
 
-/** A Worker / Pages binding with secret values removed (names and types stay visible). */
-export interface SafeBinding {
-  name: string;
-  type: string;
-  redacted?: true;
-  [k: string]: unknown;
-}
 
 function isSecretBindingType(type: string): boolean {
   return /secret/i.test(type);
@@ -156,7 +149,7 @@ export function redactBinding(raw: unknown): SafeBinding {
 }
 
 /** Pages env vars: `{ NAME: { type, value } }` → names/types with secret values withheld. */
-export function redactEnvVars(raw: unknown): Array<{ name: string; type: string; value?: string; redacted?: true }> {
+export function redactEnvVars(raw: unknown): PagesEnvVarItem[] {
   if (!raw || typeof raw !== 'object') return [];
   return Object.entries(raw as Record<string, unknown>).map(([name, v]) => {
     const entry = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
@@ -170,7 +163,7 @@ export function str(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
 }
 
-export function pageInfo(info: CfResultInfo | undefined) {
+export function pageInfo(info: CfResultInfo | undefined): CfPageInfo | null {
   return info
     ? {
         page: info.page ?? null,

@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { BULK_ITEM_STATUSES, BULK_JOB_STATUSES } from '@flarehub/shared';
 import { BUNDLED_SCHEMA_SHA, initOpenApiCategories, loadBundledIndex, replaceOpenApiIndex } from '../services/openapi-index';
 
 // ---------------------------------------------------------------------------------------
@@ -40,7 +41,7 @@ export const bulkJobs = sqliteTable('bulk_jobs', {
   id: text('id').primaryKey(),
   kind: text('kind').notNull(), // blueprint_apply | dns_bulk_replace
   blueprintId: text('blueprint_id'),
-  status: text('status').notNull(), // queued | running | completed | completed_with_errors | failed | interrupted
+  status: text('status', { enum: BULK_JOB_STATUSES }).notNull(),
   totalItems: integer('total_items').notNull().default(0),
   okItems: integer('ok_items').notNull().default(0),
   failedItems: integer('failed_items').notNull().default(0),
@@ -63,7 +64,7 @@ export const bulkJobItems = sqliteTable(
     cfZoneId: text('cf_zone_id').notNull(),
     zoneName: text('zone_name').notNull().default(''),
     target: text('target').notNull(),
-    status: text('status').notNull(), // pending | ok | unchanged | skipped | failed
+    status: text('status', { enum: BULK_ITEM_STATUSES }).notNull(),
     beforeJson: text('before_json'),
     afterJson: text('after_json'),
     error: text('error'),

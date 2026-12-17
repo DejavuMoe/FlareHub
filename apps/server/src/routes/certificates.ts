@@ -1,6 +1,5 @@
-import { pattern } from '@flarehub/shared';
+import { CertificateOrderSchema, type CertificatePack, type CertificatePackList } from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
@@ -50,7 +49,7 @@ export interface CfCertificatePack {
 }
 
 /** A pack is one certificate order; visitors are served its primary certificate. */
-export function serializePack(pack: CfCertificatePack) {
+export function serializePack(pack: CfCertificatePack): CertificatePack {
   const certificates = pack.certificates ?? [];
   const primary = certificates.find((cert) => cert.id === pack.primary_certificate) ?? certificates[0];
   const expiries = certificates.map((cert) => cert.expires_on).filter((value): value is string => Boolean(value)).sort();
@@ -81,18 +80,6 @@ export function serializePack(pack: CfCertificatePack) {
 }
 
 const packsPath = (ctx: ZoneContext) => `/zones/${seg('zoneId', ctx.zone.cfZoneId)}/ssl/certificate_packs`;
-
-export const CERTIFICATE_AUTHORITIES = ['google', 'lets_encrypt', 'ssl_com'] as const;
-
-const OrderSchema = z
-  .object({
-    hosts: z.array(z.string().trim().toLowerCase().regex(...pattern('wildcardHostname'))).min(1).max(50),
-    certificateAuthority: z.enum(CERTIFICATE_AUTHORITIES).default('google'),
-    validationMethod: z.enum(['txt', 'http', 'email']).default('txt'),
-    validityDays: z.union([z.literal(14), z.literal(30), z.literal(90), z.literal(365)]).default(90),
-    cloudflareBranding: z.boolean().default(false),
-  })
-  .strict();
 
 /** The hostnames that are neither the zone itself nor below it. */
 export function foreignHosts(zoneName: string, hosts: string[]): string[] {
@@ -137,10 +124,10 @@ export const certificateRoutes = new Hono<AppEnv>()
       zone: { name: ctx.zone.name, plan: ctx.plan },
       packs: packs.map(serializePack),
       quota,
-    });
+    } satisfies CertificatePackList);
   })
 
-  .post('/packs', jsonBody(OrderSchema), async (c) => {
+  .post('/packs', jsonBody(CertificateOrderSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const body = c.req.valid('json');
     const zoneName = ctx.zone.name.toLowerCase();

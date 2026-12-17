@@ -1,9 +1,11 @@
 import {
-  DnsExportQuerySchema, DnsImportSchema, DnsListQuerySchema, DnsRecordPatchSchema, DnsRecordSchema,
-  type DnsDeleteResult, type DnsImportPreview, type DnsListResponse, type DnsWriteResult,
+  DnsBatchSchema, DnsBulkReplaceExecuteSchema, DnsBulkReplaceSchema, DnsExportQuerySchema, DnsImportSchema, DnsListQuerySchema,
+  DnsRecordPatchSchema, DnsRecordSchema, DnsReverseSearchQuerySchema, DnsScanReviewSchema,
+  type DnsBatchResponse, type DnsBulkReplaceExecution, type DnsBulkReplacePreview, type DnsDeleteResult, type DnsImportPreview, type DnsImportResult, type DnsJsonExport,
+  type DnsListResponse, type DnsReverseSearchResult, type DnsScanList, type DnsScanReview, type DnsWriteResult,
 } from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { hasCapability } from '../auth/rbac';
 import { requireAuth, requireCapability } from '../auth/session';
 import { RateLimitExceededError } from '../cloudflare/rate-limiter';
@@ -54,61 +56,9 @@ import {
 // Schemas
 // ---------------------------------------------------------------------------------------
 
-const RecordType = z
-  .string()
-  .trim()
-  .min(1)
-  .max(10)
-  .transform((s) => s.toUpperCase());
-
-
 const ListQuery = DnsListQuerySchema;
-
-const BatchSchema = z
-  .object({
-    action: z.enum(['set_proxied', 'set_ttl', 'delete']),
-    recordIds: z.array(z.string().min(1)).min(1).max(1000),
-    proxied: z.boolean().optional(),
-    ttl: z.number().int().min(1).max(86400).optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.action === 'set_proxied' && v.proxied === undefined) ctx.addIssue({ code: 'custom', path: ['proxied'], message: 'proxied is required' });
-    if (v.action === 'set_ttl' && v.ttl === undefined) ctx.addIssue({ code: 'custom', path: ['ttl'], message: 'ttl is required' });
-  });
-
 const ExportQuery = DnsExportQuerySchema;
 const ImportSchema = DnsImportSchema;
-
-const ScanId = z.string().trim().min(1).max(32);
-const ScanReviewSchema = z
-  .object({
-    accept: z.array(ScanId).max(500).default([]),
-    reject: z.array(ScanId).max(500).default([]),
-  })
-  .strict()
-  .refine((v) => v.accept.length + v.reject.length > 0, 'Nothing to review')
-  .refine((v) => !v.accept.some((id) => v.reject.includes(id)), 'A record cannot be both accepted and rejected');
-
-const ReverseQuery = z.object({
-  q: z.string().trim().min(1).max(255),
-  /** Re-sync every visible zone from Cloudflare before searching. */
-  refresh: z.enum(['true', 'false']).optional(),
-  mode: z.enum(['exact', 'contains']).default('contains'),
-  types: z.string().trim().optional(),
-  limit: z.coerce.number().int().min(1).max(5000).default(500),
-});
-
-const BulkReplaceSchema = z.object({
-  find: z.string().trim().min(1).max(255),
-  replace: z.string().trim().min(1).max(4096),
-  mode: z.enum(['exact', 'contains']).default('exact'),
-  types: z.array(RecordType).max(20).optional(),
-  zoneIds: z.array(z.string().min(1)).max(1000).optional(),
-});
-const BulkExecuteSchema = BulkReplaceSchema.extend({
-  /** Records picked in the preview; omitted = every writable match. */
-  selection: z.array(z.object({ zoneId: z.string().min(1), recordId: z.string().min(1) })).max(5000).optional(),
-});
 
 // ---------------------------------------------------------------------------------------
 // Helpers
@@ -199,7 +149,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
     const ctx = await zoneFromRequest(c);
     const records = await liveOrCached(ctx);
     if (c.req.valid('query').format === 'json') {
-      return c.json({ zone: ctx.zone.name, exportedAt: new Date().toISOString(), records });
+      return c.json({ zone: ctx.zone.name, exportedAt: new Date().toISOString(), records } satisfies DnsJsonExport);
     }
     return c.body(exportBind(ctx.zone.name, records), 200, {
       'Content-Type': 'text/dns; charset=utf-8',
@@ -237,7 +187,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       deletes: body.removeMissing ? diff.removed.map((r) => ({ id: r.id })) : [],
     };
     if (!ops.posts.length && !ops.puts.length && !ops.deletes.length) {
-      return c.json({ applied: false, snapshotId: null, summary: diff.summary });
+      return c.json({ applied: false, snapshotId: null, summary: diff.summary } satisfies DnsImportResult);
     }
     const before = new Map<string, DnsRecord | null>(current.map((r) => [r.id, r]));
     const res = await executeDnsChange(ctx, ops, {
@@ -253,10 +203,10 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       created: res.result.posts.length,
       updated: res.result.puts.length,
       deleted: res.result.deletes.length,
-    });
+    } satisfies DnsImportResult);
   })
 
-  .post('/batch', jsonBody(BatchSchema), async (c) => {
+  .post('/batch', jsonBody(DnsBatchSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'dns:write');
     const body = c.req.valid('json');
     const live = await syncZoneDns(ctx);
@@ -275,7 +225,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       ops.patches = body.recordIds.map((id) => ({ id, ttl: body.ttl! }));
     }
     if (!(ops.patches?.length || ops.deletes?.length)) {
-      return c.json({ snapshotId: null, updated: 0, deleted: 0, skipped });
+      return c.json({ snapshotId: null, updated: 0, deleted: 0, skipped } satisfies DnsBatchResponse);
     }
     const res = await executeDnsChange(ctx, ops, {
       actor: actorFrom(c),
@@ -288,7 +238,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       updated: res.result.patches.length,
       deleted: res.result.deletes.length,
       skipped,
-    });
+    } satisfies DnsBatchResponse);
   })
 
   // --- Record scan ------------------------------------------------------------------------
@@ -298,7 +248,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
   .get('/scan', async (c) => {
     const ctx = await zoneFromRequest(c);
     const [scanned, current] = await Promise.all([listScannedRecords(ctx), liveOrCached(ctx)]);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, records: classifyScanned(scanned, current) });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, records: classifyScanned(scanned, current) } satisfies DnsScanList);
   })
 
   .post('/scan', async (c) => {
@@ -310,7 +260,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
     return c.json({ triggered: true }, 202);
   })
 
-  .post('/scan/review', jsonBody(ScanReviewSchema), async (c) => {
+  .post('/scan/review', jsonBody(DnsScanReviewSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'dns:write');
     const body = c.req.valid('json');
     const actor = actorFrom(c);
@@ -329,13 +279,13 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
         { actor, action: 'dns.scan.review', targetScope: `zone:${ctx.zone.cfZoneId}`, summary: `${summary} (${ctx.zone.name})`, secret: ctx.auth.secret },
         () => reviewScannedRecords(ctx, [], rejects)
       );
-      return c.json({ accepted: [], rejected: res.rejected, snapshotId: null });
+      return c.json({ accepted: [], rejected: res.rejected, snapshotId: null } satisfies DnsScanReview);
     }
     const res = await executeDnsCreation(ctx, { actor, action: 'dns.scan.review', summary }, async () => {
       const out = await reviewScannedRecords(ctx, accepts, rejects);
       return { ...out, created: out.accepted };
     });
-    return c.json({ accepted: res.result.accepted, rejected: res.result.rejected, snapshotId: res.snapshotId });
+    return c.json({ accepted: res.result.accepted, rejected: res.result.rejected, snapshotId: res.snapshotId } satisfies DnsScanReview);
   })
 
   .patch('/:recordId', jsonBody(DnsRecordPatchSchema), async (c) => {
@@ -370,7 +320,7 @@ function zonesVisibleTo(principal: Parameters<typeof principalCan>[0], restrictT
   return listDistinctZones().filter((z) => (!only || only.has(z.cfZoneId)) && principalCan(principal, z, 'asset:read'));
 }
 
-async function planBulkReplace(principal: Parameters<typeof principalCan>[0], body: z.infer<typeof BulkReplaceSchema>) {
+async function planBulkReplace(principal: Parameters<typeof principalCan>[0], body: z.infer<typeof DnsBulkReplaceSchema>) {
   const zones = zonesVisibleTo(principal, body.zoneIds);
   await waitForSyncs(refreshDnsIndex(zones, { maxAgeMs: DNS_CACHE_STALE_MS, priority: 'interactive' }), INDEX_WAIT_MS);
   const hits = reverseSearch(body.find, zones, { mode: body.mode, types: body.types, limit: 5000 });
@@ -386,7 +336,7 @@ async function planBulkReplace(principal: Parameters<typeof principalCan>[0], bo
 export const dnsRoutes = new Hono<AppEnv>()
   .use(requireAuth, requireCapability('asset:read'))
 
-  .get('/reverse-search', queryParams(ReverseQuery), async (c) => {
+  .get('/reverse-search', queryParams(DnsReverseSearchQuerySchema), async (c) => {
     const principal = c.get('principal');
     const { q, mode, types, limit, refresh } = c.req.valid('query');
     const zones = zonesVisibleTo(principal);
@@ -426,10 +376,10 @@ export const dnsRoutes = new Hono<AppEnv>()
       })),
       coverage: dnsIndexCoverage(zones),
       note: 'Results come from the local DNS cache of every visible zone; pass refresh=true to re-sync all of them first.',
-    });
+    } satisfies DnsReverseSearchResult);
   })
 
-  .post('/bulk-replace/preview', jsonBody(BulkReplaceSchema), async (c) => {
+  .post('/bulk-replace/preview', jsonBody(DnsBulkReplaceSchema), async (c) => {
     const body = c.req.valid('json');
     const changes = await planBulkReplace(c.get('principal'), body);
     return c.json({
@@ -441,10 +391,10 @@ export const dnsRoutes = new Hono<AppEnv>()
       writable: changes.filter((ch) => ch.writable).length,
       zones: [...new Set(changes.map((ch) => ch.cfZoneId))].length,
       changes,
-    });
+    } satisfies DnsBulkReplacePreview);
   })
 
-  .post('/bulk-replace/execute', requireCapability('bulk:execute'), jsonBody(BulkExecuteSchema), async (c) => {
+  .post('/bulk-replace/execute', requireCapability('bulk:execute'), jsonBody(DnsBulkReplaceExecuteSchema), async (c) => {
     const principal = c.get('principal');
     if (!hasCapability(principal, 'dns:write')) throw new ApiError(403, "Forbidden: missing capability 'dns:write'");
     const body = c.req.valid('json');
@@ -553,11 +503,11 @@ export const dnsRoutes = new Hono<AppEnv>()
         cfZoneId: it.cfZoneId,
         zoneName: it.zoneName,
         recordId: it.target.slice(4),
-        before: JSON.parse(it.beforeJson ?? 'null'),
-        after: JSON.parse(it.afterJson ?? 'null'),
+        before: JSON.parse(it.beforeJson ?? 'null') as string,
+        after: JSON.parse(it.afterJson ?? 'null') as string,
         status: it.status,
         error: it.error,
         snapshotId: it.snapshotId,
       })),
-    });
+    } satisfies DnsBulkReplaceExecution);
   });

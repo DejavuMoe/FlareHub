@@ -11,7 +11,7 @@ import {
   VaultIcon, WarningIcon, XIcon,
 } from '@phosphor-icons/react';
 import {
-  CreateApiTokenSchema, isIpOrCidr, type ApiTokenPolicyInput, type ApiTokenResource, type CfAuthType, type PermissionScope,
+  CreateApiTokenSchema, isIpOrCidr, type ApiTokenPolicyInput, type ApiTokenResource, type CfAuthType, type EgressIpView, type PermissionScope,
 } from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
@@ -319,7 +319,7 @@ function CreateDialog({ accountId, owner, onClose, onCreated }: {
   });
   const check = useFormCheck(CreateApiTokenSchema, values, save.error);
   const egress = useMutation({
-    mutationFn: () => api<{ ipv4: string | null; ipv6: string | null }>('/credentials/egress-ip'),
+    mutationFn: () => api<EgressIpView>('/credentials/egress-ip'),
     onSuccess: ({ ipv4, ipv6 }) => setIpIn((current) => [...new Set([...current, ...[ipv4, ipv6].filter((ip): ip is string => Boolean(ip))])]),
   });
 

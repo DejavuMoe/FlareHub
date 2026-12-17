@@ -1,9 +1,10 @@
 import type {
+  DeviceBatchFailure, DeviceRevokeResult, DeviceUnrevokeResult,
   DeviceEnrollment, DeviceListQuery, DevicePage, DeviceProfile, DeviceSort, EnrollmentPolicy, EnrollmentRule, UpdateDeviceProfileInput,
   WarpDevice, WarpRegistration, ZeroTrustOrganization,
 } from '@flarehub/shared';
 import { DeviceListQuerySchema, UpdateDeviceProfileSchema } from '@flarehub/shared';
-import { CloudflareApiError, cfFetch, type CfApiMessage } from '../cloudflare/client';
+import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { accountPath, auditedWrite, seg, type AccountContext } from './dev-platform';
 import type { Actor } from './zone-context';
@@ -156,7 +157,7 @@ export async function getDevice(ctx: AccountContext, deviceId: string) {
 
 interface BatchResult {
   done: string[];
-  failed: Array<{ id: string; name: string | null; error: string; cfErrors?: CfApiMessage[] }>;
+  failed: DeviceBatchFailure[];
 }
 
 /** Runs `act` on every device, one audited write each; fails as a whole only when not one of them went through. */
@@ -187,7 +188,7 @@ const owner = (device: WarpDevice) => (device.userEmail ? ` (${device.userEmail}
  * Revokes every registration of each device: WARP on it disconnects and cannot connect again until it is
  * unrevoked or re-enrolled. Devices already revoked are left alone.
  */
-export async function revokeDevices(ctx: AccountContext, actor: Actor, deviceIds: string[]) {
+export async function revokeDevices(ctx: AccountContext, actor: Actor, deviceIds: string[]): Promise<DeviceRevokeResult> {
   const result = await eachDevice(ctx, deviceIds, async (device) => {
     if (device.revoked) return true;
     await auditedWrite(
@@ -200,7 +201,7 @@ export async function revokeDevices(ctx: AccountContext, actor: Actor, deviceIds
 }
 
 /** Restores the revoked registrations of each device, so it connects again without re-enrolling. */
-export async function unrevokeDevices(ctx: AccountContext, actor: Actor, deviceIds: string[]) {
+export async function unrevokeDevices(ctx: AccountContext, actor: Actor, deviceIds: string[]): Promise<DeviceUnrevokeResult> {
   const result = await eachDevice(ctx, deviceIds, async (device) => {
     const revoked = (await listRegistrations(ctx, device.id, 'revoked')).map((registration) => registration.id);
     if (!revoked.length) return true;

@@ -1,6 +1,8 @@
-import { pattern } from '@flarehub/shared';
+import {
+  CertificatePairSchema, OriginPullHostnamesSchema, OriginPullsZoneLevelSchema, type ClientAuthCertificate, type OriginPullHostname,
+  type OriginPullsState,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
 import { inspectCertificatePair } from '../lib/certificate-pem';
@@ -47,7 +49,7 @@ export interface CfHostnameAssociation {
 }
 
 /** Only what is safe to show: never the certificate body, never the key. */
-export function serializeClientAuthCertificate(cert: CfClientAuthCertificate) {
+export function serializeClientAuthCertificate(cert: CfClientAuthCertificate): ClientAuthCertificate {
   return {
     id: cert.id,
     issuer: cert.issuer ?? null,
@@ -59,7 +61,7 @@ export function serializeClientAuthCertificate(cert: CfClientAuthCertificate) {
   };
 }
 
-export function serializeHostnameAssociation(association: CfHostnameAssociation) {
+export function serializeHostnameAssociation(association: CfHostnameAssociation): OriginPullHostname {
   return {
     hostname: association.hostname,
     certificateId: association.cert_id ?? null,
@@ -71,25 +73,6 @@ export function serializeHostnameAssociation(association: CfHostnameAssociation)
 
 const zonePath = (ctx: ZoneContext, sub: string) => `/zones/${seg('zoneId', ctx.zone.cfZoneId)}${sub}`;
 const BASE = '/origin_tls_client_auth';
-const pemText = (max: number) => z.string().trim().min(1).max(max);
-const PairSchema = z.object({ certificate: pemText(65_536), privateKey: pemText(32_768) }).strict();
-const EnableSchema = z.object({ enabled: z.boolean() }).strict();
-const AssociationSchema = z
-  .object({
-    config: z
-      .array(
-        z.object({
-          hostname: z.string().trim().toLowerCase().max(253).regex(...pattern('wildcardHostname')),
-          certificateId: z.string().trim().min(1).max(36),
-          /** `null` removes the association. */
-          enabled: z.boolean().nullable(),
-        }).strict(),
-      )
-      .min(1)
-      .max(100)
-      .refine((config) => new Set(config.map((entry) => entry.hostname)).size === config.length, 'Each hostname may appear once'),
-  })
-  .strict();
 
 /** A pair that will be presented to the origin: its hostnames do not matter, the rest does. */
 function checkPair(body: { certificate: string; privateKey: string }) {
@@ -128,11 +111,11 @@ export const originPullRoutes = new Hono<AppEnv>()
         .filter((association) => association.status !== 'deleted')
         .sort((a, b) => a.hostname.localeCompare(b.hostname))
         .map(serializeHostnameAssociation),
-    });
+    } satisfies OriginPullsState);
   })
 
   /** Zone-level AOP with the zone's own certificate. Turning it off can take the site down, so it needs confirmation. */
-  .put('/zone-level', jsonBody(EnableSchema), async (c) => {
+  .put('/zone-level', jsonBody(OriginPullsZoneLevelSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const { enabled } = c.req.valid('json');
     if (!enabled && c.req.query('confirm') !== 'true') {
@@ -145,7 +128,7 @@ export const originPullRoutes = new Hono<AppEnv>()
     return c.json({ zoneLevel: { enabled: result?.enabled ?? enabled } });
   })
 
-  .post('/zone-certificates', jsonBody(PairSchema), async (c) => {
+  .post('/zone-certificates', jsonBody(CertificatePairSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const body = c.req.valid('json');
     const inspected = checkPair(body);
@@ -170,7 +153,7 @@ export const originPullRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  .post('/hostname-certificates', jsonBody(PairSchema), async (c) => {
+  .post('/hostname-certificates', jsonBody(CertificatePairSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const body = c.req.valid('json');
     const inspected = checkPair(body);
@@ -206,7 +189,7 @@ export const originPullRoutes = new Hono<AppEnv>()
    * Ties hostnames to certificates, switches them on or off, or (`enabled: null`) removes them. Anything that stops a
    * hostname presenting its certificate needs confirmation.
    */
-  .put('/hostnames', jsonBody(AssociationSchema), async (c) => {
+  .put('/hostnames', jsonBody(OriginPullHostnamesSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const { config } = c.req.valid('json');
     const foreign = foreignHosts(ctx.zone.name, config.map((entry) => entry.hostname));

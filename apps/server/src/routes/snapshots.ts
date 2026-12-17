@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { RollbackResult, SnapshotDiff, SnapshotList, SnapshotView, SnapshotWithRollback } from '@flarehub/shared';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
 import { ApiError } from '../lib/errors';
@@ -20,11 +21,11 @@ const DiffQuery = z.object({ against: z.string().trim().min(1).default('current'
 export const zoneSnapshotRoutes = new Hono<AppEnv>().use(requireAuth).get('/', queryParams(ListQuery), async (c) => {
   const ctx = await zoneFromRequest(c);
   const rows = listSnapshots(ctx.zone.cfZoneId, c.req.valid('query').limit);
-  return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name }, snapshots: rows.map((r) => withRollback(serializeSnapshot(r))) });
+  return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name }, snapshots: rows.map((r) => withRollback(serializeSnapshot(r))) } satisfies SnapshotList);
 });
 
 /** Adds the capability a rollback needs, so the UI offers it only to someone the server will let do it. */
-function withRollback<T extends { resourceType: string; resourceKey: string | null }>(snapshot: T) {
+function withRollback(snapshot: SnapshotView): SnapshotWithRollback {
   return { ...snapshot, rollbackCapability: capabilityForResource(snapshot.resourceType as ResourceType, snapshot.resourceKey) };
 }
 
@@ -56,7 +57,7 @@ export const snapshotRoutes = new Hono<AppEnv>()
       against = other;
     }
     const diff = await diffSnapshot(ctx, row, against);
-    return c.json({ snapshot: serializeSnapshot(row), ...diff });
+    return c.json({ snapshot: serializeSnapshot(row), ...diff } satisfies SnapshotDiff);
   })
 
   .post('/:id/rollback', async (c) => {
@@ -69,5 +70,5 @@ export const snapshotRoutes = new Hono<AppEnv>()
       changed: result.changed,
       newSnapshotId: result.snapshotId,
       details: result.details,
-    });
+    } satisfies RollbackResult);
   });

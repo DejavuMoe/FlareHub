@@ -1,5 +1,5 @@
 import { and, eq, gt, lte } from 'drizzle-orm';
-import type { Capability } from '@flarehub/shared';
+import type { ApprovalView, Capability } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from '../auth/rbac';
 import { cfFetch, CloudflareApiError, type CfAuth, type CfFetchOptions } from '../cloudflare/client';
@@ -249,7 +249,7 @@ export function expireApprovals() {
   if (expired || interrupted) publish('approvals');
 }
 
-export function serializeApproval({ requestPayloadJson: _payload, dryRunDiffJson, executionResultJson, ...row }: Approval) {
+export function serializeApproval({ requestPayloadJson: _payload, dryRunDiffJson, executionResultJson, ...row }: Approval): ApprovalView {
   return { ...row, dryRunDiff: JSON.parse(dryRunDiffJson),
     executionResult: executionResultJson ? JSON.parse(executionResultJson) : null };
 }

@@ -4,7 +4,7 @@
  */
 import {
   planR2Multipart,
-  type CompleteR2MultipartInput, type EnableR2SippyInput, type R2CompletedUpload, type R2IncompleteUpload, type R2MultipartSupport,
+  type CompleteR2MultipartInput, type CreateR2MultipartInput, type R2StorageClass, type EnableR2SippyInput, type R2CompletedUpload, type R2IncompleteUpload, type R2MultipartSupport,
   type R2MultipartUpload, type R2SippyStatus, type R2UploadedPart, type R2Usage,
 } from '@flarehub/shared';
 import { ApiError, api, endpoint, qs } from './api';
@@ -35,7 +35,7 @@ export const r2OpsApi = {
     api<{ sippy: R2SippyStatus }>(bucketBase(accountId, ref) + '/sippy' + jq(ref), { method: 'DELETE' }),
   incompleteUploads: (accountId: string, ref: BucketRef, signal?: AbortSignal) =>
     api<{ uploads: R2IncompleteUpload[]; truncated: boolean }>(bucketBase(accountId, ref) + '/uploads' + jq(ref), { signal }),
-  createUpload: (accountId: string, ref: BucketRef, input: { key: string; size: number; contentType?: string; storageClass?: string }) =>
+  createUpload: (accountId: string, ref: BucketRef, input: CreateR2MultipartInput) =>
     api<{ upload: R2MultipartUpload }>(bucketBase(accountId, ref) + '/uploads' + jq(ref), { method: 'POST', body: input }),
   completeUpload: (accountId: string, ref: BucketRef, uploadId: string, input: CompleteR2MultipartInput) =>
     api<{ completed: R2CompletedUpload }>(endpoint(bucketBase(accountId, ref) + '/uploads', uploadId) + '/complete' + jq(ref), { method: 'POST', body: input }),
@@ -61,7 +61,7 @@ export interface LargeUpload {
   ref: BucketRef;
   key: string;
   file: File;
-  storageClass?: string;
+  storageClass?: R2StorageClass;
   signal: AbortSignal;
   onProgress: (progress: TransferProgress) => void;
   /** Parts sent at once. */

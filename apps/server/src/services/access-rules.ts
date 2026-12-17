@@ -1,4 +1,4 @@
-import { FORMATS } from '@flarehub/shared';
+import { FORMATS, type IpAccessRule, type IpAccessRuleScope } from '@flarehub/shared';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { PlanId } from './zone-context';
@@ -15,18 +15,8 @@ export type AccessRuleMode = (typeof ACCESS_RULE_MODES)[number];
 export type AccessRuleTarget = (typeof ACCESS_RULE_TARGETS)[number];
 
 /** Who a rule belongs to: this zone, every zone of the account, or every zone of the Cloudflare user. */
-export type AccessRuleScope = 'zone' | 'account' | 'user';
-
-export interface AccessRuleView {
-  id: string;
-  mode: string;
-  target: string;
-  value: string;
-  notes: string;
-  scope: AccessRuleScope;
-  createdOn: string | null;
-  modifiedOn: string | null;
-}
+export type AccessRuleScope = IpAccessRuleScope;
+export type AccessRuleView = IpAccessRule;
 
 /** IPv4 ranges must be /16 or /24 and IPv6 ranges /32, /48, /64 or /128 (Cloudflare's limits). */
 function validValue(target: AccessRuleTarget, value: string): boolean {

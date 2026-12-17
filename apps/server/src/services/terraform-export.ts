@@ -1,10 +1,11 @@
+import { TERRAFORM_SECTIONS, type TerraformExport, type TerraformSection } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch, type CfResultInfo } from '../cloudflare/client';
 import { DNS_CACHE_STALE_MS, getCachedRecords, listLiveRecords, writableRecord } from './dns';
 import type { ZoneContext } from './zone-context';
 import { readResource, readResources, type RulesetState } from './zone-resources';
 
-export const terraformSections = ['dns', 'settings', 'bot_management', 'rulesets'] as const;
-export type TerraformSection = (typeof terraformSections)[number];
+export const terraformSections = TERRAFORM_SECTIONS;
+export type { TerraformSection };
 
 const zoneSettings = [
   'ssl', 'always_use_https', 'min_tls_version', 'tls_1_3', 'http3', '0rtt', 'early_hints', 'ech', 'brotli',
@@ -77,7 +78,7 @@ async function listEntrypoints(ctx: ZoneContext): Promise<RulesetSummary[]> {
   return [...entries.values()].sort((a, b) => a.phase.localeCompare(b.phase));
 }
 
-export async function exportTerraform(ctx: ZoneContext, sections: readonly TerraformSection[] = terraformSections) {
+export async function exportTerraform(ctx: ZoneContext, sections: readonly TerraformSection[] = terraformSections): Promise<TerraformExport> {
   const lines = [
     '# Cloudflare Terraform provider cloudflare/cloudflare v5.29.',
     '# Import existing Cloudflare resources into Terraform state before applying.',

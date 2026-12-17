@@ -1,69 +1,11 @@
 /** Custom lists and bulk redirect rules API client: /api/accounts/:accountId/rules/{lists,redirects}. */
-import type { CreateBulkRedirectInput, CreateListInput, ListItemInput, ListKind, ListQuota, RedirectStatusCode } from '@flarehub/shared';
+import type {
+  BulkRedirectRule, BulkRedirectsOverview, CreateBulkRedirectInput, CreateListInput, ListItemInput, ListOperation, ListRedirect, ListsOverview,
+  RuleList, RuleListItem,
+} from '@flarehub/shared';
 import { api, endpoint } from './api';
 
-export interface RuleList {
-  id: string;
-  name: string;
-  description: string;
-  kind: ListKind;
-  num_items: number;
-  num_referencing_filters: number;
-  created_on: string;
-  modified_on: string;
-}
-
-export interface ListRedirect {
-  source_url: string;
-  target_url: string;
-  status_code?: RedirectStatusCode;
-  include_subdomains?: boolean;
-  subpath_matching?: boolean;
-  preserve_query_string?: boolean;
-  preserve_path_suffix?: boolean;
-}
-
-export interface RuleListItem {
-  id: string;
-  created_on?: string;
-  modified_on?: string;
-  comment?: string;
-  ip?: string;
-  hostname?: { url_hostname: string; exclude_exact_hostname?: boolean };
-  asn?: number;
-  redirect?: ListRedirect;
-}
-
-export interface ListOperation {
-  id: string;
-  status: 'pending' | 'running' | 'completed' | 'failed';
-  error?: string;
-}
-
-export interface ListsOverview {
-  lists: RuleList[];
-  plan: 'free' | 'pro' | 'business' | 'enterprise';
-  quota: { custom: ListQuota; redirect: ListQuota; kinds: ListKind[] };
-}
-
-export interface BulkRedirectRule {
-  id: string;
-  description: string;
-  enabled: boolean;
-  /** The redirect list the rule looks up, if it names one. */
-  list: string | null;
-  expression: string;
-  /** The expression is not the plain `http.request.full_uri in $list` (written outside FlareHub). */
-  customExpression: boolean;
-  last_updated: string | null;
-}
-
-export interface BulkRedirectsOverview {
-  rulesetId: string | null;
-  plan: ListsOverview['plan'];
-  limit: number;
-  rules: BulkRedirectRule[];
-}
+export type { BulkRedirectRule, BulkRedirectsOverview, ListOperation, ListRedirect, ListsOverview, RuleList, RuleListItem };
 
 const base = (accountId: string) => endpoint('/accounts', accountId) + '/rules/lists';
 const redirectsBase = (accountId: string) => endpoint('/accounts', accountId) + '/rules/redirects';

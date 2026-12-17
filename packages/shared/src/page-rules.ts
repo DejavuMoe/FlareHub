@@ -302,3 +302,24 @@ export function convertPageRule(rule: PageRuleLike, description: string): PageRu
   if (originFrom.length) draft('http_request_origin', 'route', origin, originFrom);
   return out;
 }
+
+// ---- Answers of `/api/zones/:zoneId/page-rules` -----------------------------------------------------
+
+export interface PageRule {
+  id: string;
+  /** The URL pattern (the `matches` constraint of its URL target). */
+  pattern: string;
+  actions: PageRuleAction[];
+  /** Higher runs first; only the first matching Page Rule applies. */
+  priority: number;
+  status: 'active' | 'disabled';
+  created_on: string | null;
+  modified_on: string | null;
+}
+
+export interface PageRulesOverview {
+  plan: PlanTier;
+  limit: number;
+  /** In the order Cloudflare evaluates them. */
+  rules: PageRule[];
+}

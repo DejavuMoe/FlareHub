@@ -19,8 +19,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { loadEnglish } from '../i18n';
 import {
-  api, blueprintsApi, openapiApi, zonesQuery, type AssetMatch, type Principal, type Zone,
+  api, blueprintsApi, openapiApi, zonesQuery, type Principal, type Zone,
 } from '../lib/api';
+import type { AssetSearchResponse } from '@flarehub/shared';
 import { usePageCommands, useRecentZones } from '../lib/commands';
 import { goKeyFor } from '../lib/hotkeys';
 import { encodeQuickRecord, parseIntents, type Intent, type ZoneVerb } from '../lib/intents';
@@ -96,7 +97,7 @@ export function CommandCenter({ open, onClose, user, contextZone, contextAccount
   const enabled = open && query.length > 0 && query === current;
   const results = useQuery({
     queryKey: ['assets', 'search', query],
-    queryFn: ({ signal }) => api<{ results: AssetMatch[] }>('/assets/search?' + new URLSearchParams({ q: query }), { signal }),
+    queryFn: ({ signal }) => api<AssetSearchResponse>('/assets/search?' + new URLSearchParams({ q: query }), { signal }),
     enabled,
   });
   const operations = useQuery({

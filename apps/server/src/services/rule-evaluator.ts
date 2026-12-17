@@ -1,3 +1,4 @@
+import { RULE_EXPRESSION_MAX_LENGTH, type RuleDryRunEvaluation, type RuleDryRunResult, type RuleExplanation, type RuleProbeResult } from '@flarehub/shared';
 import { lookup } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -5,7 +6,7 @@ import { BlockList, isIP } from 'node:net';
 import { Script } from 'node:vm';
 import { ApiError } from '../lib/errors';
 
-export const MAX_EXPRESSION_LENGTH = 4096;
+export const MAX_EXPRESSION_LENGTH = RULE_EXPRESSION_MAX_LENGTH;
 
 const fields: Record<string, [zh: string, en: string]> = {
   'http.host': ['主机名', 'Hostname'],
@@ -238,7 +239,7 @@ function explain(tree: Expression) {
   return { zh: render(tree, 0, clauses), en: render(tree, 1), clauses };
 }
 
-export function explainExpression(expression: string): { zh: string; en: string; clauses: string[] } {
+export function explainExpression(expression: string): RuleExplanation {
   try {
     return explain(parse(expression));
   } catch (err) {
@@ -403,25 +404,11 @@ function simulate(url: URL, request: MockRequest) {
 
 export type DryRunRule = Record<string, unknown>;
 
-interface RuleEvaluation {
-  ruleId: string;
-  description: string;
-  enabled: boolean;
-  matched: boolean;
-  action: string;
-  explanationZh: string;
-  explanationEn: string;
-  error?: string;
-}
+type RuleEvaluation = RuleDryRunEvaluation;
 
 const terminating = new Set(['block', 'challenge', 'js_challenge', 'managed_challenge', 'redirect', 'serve_error']);
 
-export function evaluateRulesetDryRun(rules: DryRunRule[], mockRequest: MockRequest): {
-  matchedRules: RuleEvaluation[];
-  evaluations: RuleEvaluation[];
-  finalAction: string | null;
-  stoppedAtRuleId: string | null;
-} {
+export function evaluateRulesetDryRun(rules: DryRunRule[], mockRequest: MockRequest): RuleDryRunResult {
   const url = httpUrl(mockRequest.url);
   const evaluate = simulate(url, mockRequest);
   let finalAction: string | null = null;
@@ -537,7 +524,7 @@ export async function probeLiveUrl(
   targetUrl: string,
   method: 'HEAD' | 'GET',
   deps = { resolveAddresses, requestPinned }
-) {
+): Promise<RuleProbeResult> {
   const url = httpUrl(targetUrl);
   const hostname = url.hostname;
   const zone = zoneName.toLowerCase().replace(/\.$/, '');

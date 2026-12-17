@@ -1,6 +1,6 @@
 import type {
   CreateWorkflowInstanceInput, WorkflowError, WorkflowInstance, WorkflowInstanceAction, WorkflowInstanceStatus, WorkflowInstanceSummary,
-  WorkflowInstanceQuery, WorkflowList, WorkflowStep, WorkflowSummary, WorkflowTriggerSource, WorkflowVersion,
+  WorkflowInstancePage, WorkflowInstanceQuery, WorkflowList, WorkflowStep, WorkflowSummary, WorkflowTriggerSource, WorkflowVersion,
 } from '@flarehub/shared';
 import { CreateWorkflowInstanceSchema, WORKFLOW_INSTANCE_STATUSES, WORKFLOW_TRIGGER_SOURCES, WorkflowInstanceActionSchema } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
@@ -218,7 +218,7 @@ export async function listVersions(ctx: AccountContext, name: string): Promise<W
 }
 
 /** One page of instances, newest first; `cursor` continues where the previous page stopped. */
-export async function listInstances(ctx: AccountContext, name: string, query: WorkflowInstanceQuery) {
+export async function listInstances(ctx: AccountContext, name: string, query: WorkflowInstanceQuery): Promise<WorkflowInstancePage> {
   const { result, info } = await read<unknown[]>(ctx, workflowPath(ctx, name, '/instances'), 'Workflow', {
     per_page: query.perPage, direction: 'desc', status: query.status, cursor: query.cursor,
   });

@@ -1,4 +1,7 @@
-import { formatted } from '@flarehub/shared';
+import {
+  RuleCreateSchema, RuleDuplicateSchema, RulePatchSchema, RulesetPutSchema, formatted,
+  type RulesOverview, type RulesPhasePutResult, type RulesPhaseState,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -6,7 +9,6 @@ import { CloudflareApiError } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { ApiError } from '../lib/errors';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
-import { MAX_EXPRESSION_LENGTH } from '../services/rule-evaluator';
 import { auditZoneRulesets } from '../services/rule-templates';
 import {
   RULESET_PHASES, SUPPORTED_PHASES, applyRuleOperation, missingAssetIssues, regexAllowed, validateRuleset, type RuleInput,
@@ -28,54 +30,10 @@ import { readResource, type RulesetState } from '../services/zone-resources';
 // ---------------------------------------------------------------------------------------
 
 const RulesetsQuery = z.object({ phase: z.string().trim().optional() });
-const RulesetPutSchema = z.object({
-  description: z.string().max(500).optional(),
-  rules: z.array(z.record(z.string(), z.unknown())).max(1000),
-});
-
 const RuleId = formatted('cfId');
 
-const Position = z.union([
-  z.object({ index: z.number().int().min(1).max(1000) }).strict(),
-  z.object({ before: RuleId }).strict(),
-  z.object({ after: RuleId }).strict(),
-]);
-
-const RuleFields = {
-  description: z.string().max(500),
-  expression: z.string().trim().min(1).max(MAX_EXPRESSION_LENGTH),
-  action: z.string().trim().min(1).max(64).regex(/^[a-z_]+$/, 'Action must be a Rulesets Engine action name'),
-  action_parameters: z.record(z.string(), z.unknown()),
-  enabled: z.boolean(),
-  ratelimit: z.record(z.string(), z.unknown()),
-  logging: z.object({ enabled: z.boolean() }).strict(),
-  exposed_credential_check: z.record(z.string(), z.unknown()),
-  ref: z.string().trim().min(1).max(64),
-};
-
-export const RuleCreateSchema = z.object({
-  rule: z.object({
-    ...RuleFields,
-    description: RuleFields.description.optional(),
-    action_parameters: RuleFields.action_parameters.optional(),
-    enabled: RuleFields.enabled.optional(),
-    ratelimit: RuleFields.ratelimit.optional(),
-    logging: RuleFields.logging.optional(),
-    exposed_credential_check: RuleFields.exposed_credential_check.optional(),
-    ref: RuleFields.ref.optional(),
-  }),
-  position: Position.optional(),
-});
-
-export const RulePatchSchema = z.object({
-  rule: z.object(RuleFields).partial().default({}),
-  position: Position.optional(),
-}).refine((body) => Object.keys(body.rule).length > 0 || body.position, 'Provide rule fields to change or a position');
-
-export const DuplicateSchema = z.object({
-  description: z.string().max(500).optional(),
-  enabled: z.boolean().optional(),
-}).default({});
+/** Shared with the account WAF routes, which edit account rulesets with the same rule shapes. */
+export { RuleCreateSchema, RuleDuplicateSchema as DuplicateSchema, RulePatchSchema };
 
 function phaseParam(phase: string): string {
   if (!RULESET_PHASES[phase]) throw new ApiError(400, `Unsupported phase '${phase}'`, { supported: SUPPORTED_PHASES });
@@ -96,7 +54,7 @@ export const rulesetRoutes = new Hono<AppEnv>()
     const only = c.req.valid('query').phase;
     if (only && !RULESET_PHASES[only]) throw new ApiError(400, `Unsupported phase '${only}'`, { supported: SUPPORTED_PHASES });
     const phases = only ? [only] : SUPPORTED_PHASES;
-    const out = [];
+    const out: RulesPhaseState[] = [];
     for (const phase of phases) {
       const info = RULESET_PHASES[phase]!;
       const limit = info.limits[ctx.plan];
@@ -123,7 +81,7 @@ export const rulesetRoutes = new Hono<AppEnv>()
       regexAllowed: regexAllowed(ctx.plan),
       phases: out,
       audit: auditZoneRulesets(ctx.plan, inspected),
-    });
+    } satisfies RulesOverview);
   })
 
   .put('/:phase', jsonBody(RulesetPutSchema), async (c) => {
@@ -156,7 +114,7 @@ export const rulesetRoutes = new Hono<AppEnv>()
       changed: res.changed,
       ruleset: after,
       quota: { used: after.rules.length, limit, remaining: Math.max(0, limit - after.rules.length) },
-    });
+    } satisfies RulesPhasePutResult);
   })
 
   .post('/:phase/rules', jsonBody(RuleCreateSchema), async (c) => {
@@ -175,7 +133,7 @@ export const rulesetRoutes = new Hono<AppEnv>()
     return c.json(await applyRuleOperation(ctx, phase, { kind: 'update', ruleId, patch: rule as Partial<RuleInput>, position }, actorFrom(c)));
   })
 
-  .post('/:phase/rules/:ruleId/duplicate', jsonBody(DuplicateSchema), async (c) => {
+  .post('/:phase/rules/:ruleId/duplicate', jsonBody(RuleDuplicateSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'rulesets:write');
     const phase = phaseParam(c.req.param('phase'));
     const ruleId = ruleIdParam(c.req.param('ruleId'));

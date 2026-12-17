@@ -1,6 +1,7 @@
 import {
   CUSTOM_ERROR_LIMITS, CUSTOM_ERRORS_PHASE, ERROR_PAGE_IDS, isErrorPageId,
-  type CreateErrorAssetInput, type ErrorPageId, type UpdateErrorAssetInput, type UpdateErrorPageInput,
+  type AssetUse, type CreateErrorAssetInput, type ErrorAsset, type ErrorAssetsOverview, type ErrorPage, type ErrorPagesOverview,
+  type UpdateErrorAssetInput, type UpdateErrorPageInput,
 } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
@@ -12,31 +13,6 @@ import { readResource, zonePath, type RulesetState } from './zone-resources';
 // Custom error assets (`/zones/{zone_id}/custom_pages/assets`): pages Cloudflare fetches from a URL, stores with
 // their images, CSS and scripts inlined, and serves from custom error rules (`asset_name`).
 // ---------------------------------------------------------------------------------------
-
-export interface ErrorAsset {
-  name: string;
-  description: string;
-  url: string;
-  last_updated: string | null;
-  size_bytes: number | null;
-}
-
-/** A rule of the custom errors phase that serves an asset. */
-export interface AssetUse {
-  asset: string;
-  ruleId: string | null;
-  description: string;
-  enabled: boolean;
-}
-
-export interface ErrorAssetsOverview {
-  plan: ZoneContext['plan'];
-  /** Assets this zone may hold (0 on Free). */
-  limit: number;
-  assets: ErrorAsset[];
-  /** Which rules serve which asset. */
-  uses: AssetUse[];
-}
 
 const ASSETS = '/custom_pages/assets';
 const assetPath = (ctx: ZoneContext, name: string) => zonePath(ctx, `${ASSETS}/${encodeURIComponent(name)}`);
@@ -128,24 +104,6 @@ export async function deleteErrorAsset(ctx: ZoneContext, name: string): Promise<
 // Error Pages (`/zones/{zone_id}/custom_pages/{identifier}`): what Cloudflare serves for its own errors, challenges
 // and blocks: its default page, or a page fetched from a URL that holds the page's required token.
 // ---------------------------------------------------------------------------------------
-
-export interface ErrorPage {
-  id: ErrorPageId;
-  description: string;
-  state: 'default' | 'customized';
-  /** The page's URL; may stay set after a return to the default page. */
-  url: string;
-  /** Tokens the custom page must contain, such as `::CAPTCHA_BOX::`. */
-  required_tokens: string[];
-  modified_on: string | null;
-}
-
-export interface ErrorPagesOverview {
-  plan: ZoneContext['plan'];
-  /** Whether the plan lets the zone replace its error pages (Pro and up). */
-  available: boolean;
-  pages: ErrorPage[];
-}
 
 const PAGES = '/custom_pages';
 

@@ -2,7 +2,12 @@
  * Network API client: Cloudflare Tunnels (account level) and Email Routing (zone level, destination
  * addresses at account level). Server routes: apps/server/src/routes/network.ts.
  */
-import type { CreateVirtualNetworkInput, UpdateVirtualNetworkInput } from '@flarehub/shared';
+import type {
+  ComputeWorker, CreateVirtualNetworkInput, EmailCatchAllInput, EmailRouting, EmailRoutingAddress, EmailRoutingCatchAll, EmailRoutingDns,
+  EmailRoutingRule, EmailRoutingRuleInput, EmailRoutingSettings, EmailSettingsUpdateInput, IngressAddInput, IngressUpdateInput, Tunnel,
+  TunnelConfig, TunnelConnector, TunnelDnsRouteOutcome, TunnelHostnameDnsView, TunnelIngressRule, TunnelRoute, TunnelRouteCreateInput,
+  TunnelRouteUpdateInput, UpdateVirtualNetworkInput, VirtualNetwork,
+} from '@flarehub/shared';
 import { api, endpoint } from './api';
 
 const acct = (accountId: string, suffix = '') => endpoint('/accounts', accountId) + suffix;
@@ -18,223 +23,20 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
   return text ? '?' + text : '';
 }
 
-// ---------------------------------------------------------------------------------------
-// Tunnels
-// ---------------------------------------------------------------------------------------
+export type {
+  EmailRouting, Tunnel, TunnelConfig, TunnelConnection, TunnelConnector, TunnelRoute, VirtualNetwork,
+  EmailRoutingAction as EmailAction, EmailRoutingAddress as EmailAddress, EmailRoutingDns as EmailDns,
+  EmailRoutingDnsRecord as EmailDnsRecord, EmailRoutingDnsState as EmailDnsState, EmailRoutingMatcher as EmailMatcher,
+  EmailRoutingRule as EmailRule, EmailRoutingRuleAction as EmailRuleAction, EmailRoutingRuleInput as EmailRuleInput,
+  EmailRoutingSettings as EmailSettings, EmailRoutingCatchAll as CatchAllRule, TunnelDnsRouteOutcome as DnsRouteOutcome,
+  TunnelHostnameDns as HostnameDns, TunnelHostnameDnsStatus as HostnameDnsStatus, TunnelHostnameRuleInput as HostnameRuleInput,
+  TunnelIngressRule as IngressRule, TunnelOriginAccess as OriginAccess, TunnelOriginRequest as OriginRequest,
+} from '@flarehub/shared';
 
-export type TunnelStatus = 'healthy' | 'degraded' | 'down' | 'inactive';
-
-export interface TunnelConnection {
-  id: string;
-  coloName: string | null;
-  clientId: string | null;
-  clientVersion: string | null;
-  originIp: string | null;
-  openedAt: string | null;
-  isPendingReconnect: boolean | null;
-}
-
-export interface Tunnel {
-  id: string;
-  name: string;
-  status: string | null;
-  tunType: string | null;
-  remoteConfig: boolean | null;
-  configSrc: string | null;
-  createdAt: string | null;
-  deletedAt: string | null;
-  connsActiveAt: string | null;
-  connsInactiveAt: string | null;
-  connectorCount: number;
-  connections: TunnelConnection[];
-}
-
-export interface TunnelConnector {
-  id: string;
-  version: string | null;
-  arch: string | null;
-  runAt: string | null;
-  configVersion: number | null;
-  features: string[];
-  connections: TunnelConnection[];
-}
-
-export interface OriginAccess {
-  required?: boolean;
-  teamName: string;
-  audTag: string[];
-  [key: string]: unknown;
-}
-
-export interface OriginRequest {
-  noTLSVerify?: boolean;
-  httpHostHeader?: string;
-  originServerName?: string;
-  caPool?: string;
-  connectTimeout?: number;
-  tlsTimeout?: number;
-  tcpKeepAlive?: number;
-  keepAliveTimeout?: number;
-  keepAliveConnections?: number;
-  noHappyEyeballs?: boolean;
-  disableChunkedEncoding?: boolean;
-  http2Origin?: boolean;
-  matchSNItoHost?: boolean;
-  proxyType?: string;
-  access?: OriginAccess;
-  [key: string]: unknown;
-}
-
-export interface IngressRule {
-  hostname?: string;
-  path?: string;
-  service: string;
-  originRequest?: OriginRequest;
-  [key: string]: unknown;
-}
-
-export interface TunnelConfig {
-  tunnelId: string;
-  version: number | null;
-  source: string | null;
-  createdAt: string | null;
-  config: { ingress?: IngressRule[]; originRequest?: OriginRequest; [key: string]: unknown };
-}
-
-export interface DnsRouteOutcome {
-  hostname: string;
-  zoneId: string;
-  zoneName: string;
-  status: 'created' | 'updated' | 'unchanged' | 'deleted' | 'skipped' | 'conflict' | 'error';
-  recordId?: string | null;
-  previousContent?: string | null;
-  message?: string;
-}
-
-export type HostnameDnsStatus = 'routed' | 'unproxied' | 'elsewhere' | 'missing' | 'no_zone';
-export interface HostnameDns {
-  hostname: string;
-  zoneId: string | null;
-  zoneName: string | null;
-  status: HostnameDnsStatus;
-  content: string | null;
-}
-
-export interface HostnameRuleInput {
-  hostname: string;
-  path?: string;
-  service: string;
-  originRequest?: OriginRequest;
-  [key: string]: unknown;
-}
-
-export interface TunnelRoute {
-  id: string;
-  network: string;
-  comment: string | null;
-  tunnelId: string | null;
-  tunnelName: string | null;
-  tunType: string | null;
-  virtualNetworkId: string | null;
-  virtualNetworkName: string | null;
-  createdAt: string | null;
-  deletedAt: string | null;
-}
-
-export interface VirtualNetwork {
-  id: string;
-  name: string;
-  comment: string | null;
-  isDefault: boolean;
-  createdAt: string | null;
-  /** Private network routes in it; Cloudflare refuses to delete a network while any are left. */
-  routeCount: number;
-}
-
-export interface WorkerScriptRef {
-  id: string;
-  handlers: string[];
-}
-
-// ---------------------------------------------------------------------------------------
-// Email Routing
-// ---------------------------------------------------------------------------------------
-
-export interface EmailSettings {
-  id: string | null;
-  name: string | null;
-  enabled: boolean | null;
-  status: string | null;
-  skipWizard: boolean | null;
-  supportSubaddress: boolean | null;
-  created: string | null;
-  modified: string | null;
-}
-
-export interface EmailRuleAction {
-  type: string | null;
-  value: string[];
-}
-
-export interface EmailRule {
-  id: string;
-  name: string | null;
-  enabled: boolean | null;
-  priority: number | null;
-  source: string | null;
-  matchers: Array<{ type: string | null; field: string | null; value: string | null }>;
-  actions: EmailRuleAction[];
-}
-
-export interface EmailRouting {
-  settings: EmailSettings;
-  rules: EmailRule[];
-}
-
-export type EmailMatcher = { type: 'all' } | { type: 'literal'; field: 'to'; value: string };
-export type EmailAction = { type: 'forward'; value: string[] } | { type: 'worker'; value: [string] } | { type: 'drop' };
-
-export interface EmailRuleInput {
-  name?: string;
-  enabled?: boolean;
-  priority?: number;
-  matchers: EmailMatcher[];
-  actions: EmailAction[];
-}
-
-export type EmailDnsState = 'ok' | 'mismatch' | 'missing';
-export interface EmailDnsRecord {
-  type: string;
-  name: string;
-  content: string;
-  priority: number | null;
-  ttl: number | null;
-  state: EmailDnsState;
-  current: Array<{ id: string; content: string; priority: number | null }>;
-}
-export interface EmailDns {
-  records: EmailDnsRecord[];
-  extra: Array<{ id: string; type: string; name: string; content: string; priority: number | null }>;
-  errors: Array<{ code: string | null; message: string | null }>;
-}
-
-export interface CatchAllRule {
-  id: string | null;
-  name: string | null;
-  enabled: boolean | null;
-  source: string | null;
-  actions: EmailRuleAction[];
-}
-
+/** A Worker script a "send to Worker" email action can name. */
+export type WorkerScriptRef = Pick<ComputeWorker, 'id' | 'handlers'>;
+/** What the catch-all form sends: one destination, exactly as `EmailCatchAllInput` takes it. */
 export type CatchAllAction = { type: 'drop' } | { type: 'forward'; value: [string] } | { type: 'worker'; value: [string] };
-
-export interface EmailAddress {
-  id: string;
-  email: string;
-  verified: string | null;
-  created: string | null;
-  modified: string | null;
-}
 
 // ---------------------------------------------------------------------------------------
 // Query keys + client
@@ -281,14 +83,13 @@ export const netApi = {
   tunnelConfig: (accountId: string, tunnelId: string, signal?: AbortSignal) =>
     api<TunnelConfig>(tun(accountId, tunnelId, '/config'), { signal }),
   hostnameDns: (accountId: string, tunnelId: string, signal?: AbortSignal) =>
-    api<{ target: string; routes: HostnameDns[] }>(tun(accountId, tunnelId, '/hostname-dns'), { signal }),
-  addHostname: (accountId: string, tunnelId: string, body: { version?: number; position?: number; rule: HostnameRuleInput; dns?: { zoneId: string } }) =>
-    api<{ config: TunnelConfig; dns: DnsRouteOutcome | null }>(tun(accountId, tunnelId, '/ingress'), { method: 'POST', body }),
-  updateHostname: (accountId: string, tunnelId: string, index: number,
-    body: { version?: number; rule: HostnameRuleInput; dns?: { zoneId: string }; previousDns?: { zoneId: string } }) =>
-    api<{ config: TunnelConfig; dns: DnsRouteOutcome[] }>(tun(accountId, tunnelId, `/ingress/${index}`), { method: 'PUT', body }),
+    api<TunnelHostnameDnsView>(tun(accountId, tunnelId, '/hostname-dns'), { signal }),
+  addHostname: (accountId: string, tunnelId: string, body: IngressAddInput) =>
+    api<{ config: TunnelConfig; dns: TunnelDnsRouteOutcome | null }>(tun(accountId, tunnelId, '/ingress'), { method: 'POST', body }),
+  updateHostname: (accountId: string, tunnelId: string, index: number, body: IngressUpdateInput) =>
+    api<{ config: TunnelConfig; dns: TunnelDnsRouteOutcome[] }>(tun(accountId, tunnelId, `/ingress/${index}`), { method: 'PUT', body }),
   deleteHostname: (accountId: string, tunnelId: string, index: number, params: { version?: number; dnsZoneId?: string }) =>
-    api<{ config: TunnelConfig; removed: IngressRule | null; dns: DnsRouteOutcome | null }>(
+    api<{ config: TunnelConfig; removed: TunnelIngressRule | null; dns: TunnelDnsRouteOutcome | null }>(
       tun(accountId, tunnelId, `/ingress/${index}`) + qs(params), { method: 'DELETE' }),
   moveHostname: (accountId: string, tunnelId: string, index: number, to: number, version?: number) =>
     api<{ config: TunnelConfig }>(tun(accountId, tunnelId, `/ingress/${index}/move`), { method: 'POST', body: { to, version } }),
@@ -298,9 +99,9 @@ export const netApi = {
   // Private networks
   routes: (accountId: string, tunnelId: string, signal?: AbortSignal) =>
     api<{ routes: TunnelRoute[] }>(tun(accountId, tunnelId, '/routes'), { signal }),
-  createRoute: (accountId: string, tunnelId: string, body: { network: string; comment?: string; virtualNetworkId?: string }) =>
+  createRoute: (accountId: string, tunnelId: string, body: TunnelRouteCreateInput) =>
     api<{ route: TunnelRoute }>(tun(accountId, tunnelId, '/routes'), { method: 'POST', body }),
-  updateRoute: (accountId: string, tunnelId: string, routeId: string, body: { network?: string; comment?: string; virtualNetworkId?: string }) =>
+  updateRoute: (accountId: string, tunnelId: string, routeId: string, body: TunnelRouteUpdateInput) =>
     api<{ route: TunnelRoute }>(endpoint(tun(accountId, tunnelId, '/routes'), routeId), { method: 'PATCH', body }),
   deleteRoute: (accountId: string, tunnelId: string, routeId: string) =>
     api<{ id: string; deleted: true }>(endpoint(tun(accountId, tunnelId, '/routes'), routeId), { method: 'DELETE' }),
@@ -321,30 +122,30 @@ export const netApi = {
 
   // Email Routing (zone)
   emailRouting: (zoneId: string, signal?: AbortSignal) => api<EmailRouting>(mail(zoneId), { signal }),
-  emailDns: (zoneId: string, signal?: AbortSignal) => api<EmailDns>(mail(zoneId, '/dns'), { signal }),
-  enableEmail: (zoneId: string) => api<{ settings: EmailSettings }>(mail(zoneId, '/enable'), { method: 'POST' }),
-  disableEmail: (zoneId: string) => api<{ settings: EmailSettings }>(mail(zoneId, '/disable'), { method: 'POST' }),
-  repairEmailDns: (zoneId: string) => api<{ settings: EmailSettings }>(mail(zoneId, '/dns'), { method: 'POST' }),
-  unlockEmailDns: (zoneId: string) => api<{ settings: EmailSettings }>(mail(zoneId, '/dns/unlock'), { method: 'POST' }),
-  updateEmailSettings: (zoneId: string, body: { supportSubaddress: boolean }) =>
-    api<{ settings: EmailSettings }>(mail(zoneId, '/settings'), { method: 'PATCH', body }),
-  catchAll: (zoneId: string, signal?: AbortSignal) => api<{ rule: CatchAllRule }>(mail(zoneId, '/catch-all'), { signal }),
-  updateCatchAll: (zoneId: string, body: { enabled: boolean; action: CatchAllAction }) =>
-    api<{ rule: CatchAllRule }>(mail(zoneId, '/catch-all'), { method: 'PUT', body }),
-  createEmailRule: (zoneId: string, input: EmailRuleInput) =>
-    api<{ rule: EmailRule }>(mail(zoneId, '/rules'), { method: 'POST', body: input }),
-  updateEmailRule: (zoneId: string, ruleId: string, input: EmailRuleInput) =>
-    api<{ rule: EmailRule }>(endpoint(mail(zoneId, '/rules'), ruleId), { method: 'PUT', body: input }),
+  emailDns: (zoneId: string, signal?: AbortSignal) => api<EmailRoutingDns>(mail(zoneId, '/dns'), { signal }),
+  enableEmail: (zoneId: string) => api<{ settings: EmailRoutingSettings }>(mail(zoneId, '/enable'), { method: 'POST' }),
+  disableEmail: (zoneId: string) => api<{ settings: EmailRoutingSettings }>(mail(zoneId, '/disable'), { method: 'POST' }),
+  repairEmailDns: (zoneId: string) => api<{ settings: EmailRoutingSettings }>(mail(zoneId, '/dns'), { method: 'POST' }),
+  unlockEmailDns: (zoneId: string) => api<{ settings: EmailRoutingSettings }>(mail(zoneId, '/dns/unlock'), { method: 'POST' }),
+  updateEmailSettings: (zoneId: string, body: EmailSettingsUpdateInput) =>
+    api<{ settings: EmailRoutingSettings }>(mail(zoneId, '/settings'), { method: 'PATCH', body }),
+  catchAll: (zoneId: string, signal?: AbortSignal) => api<{ rule: EmailRoutingCatchAll }>(mail(zoneId, '/catch-all'), { signal }),
+  updateCatchAll: (zoneId: string, body: EmailCatchAllInput) =>
+    api<{ rule: EmailRoutingCatchAll }>(mail(zoneId, '/catch-all'), { method: 'PUT', body }),
+  createEmailRule: (zoneId: string, input: EmailRoutingRuleInput) =>
+    api<{ rule: EmailRoutingRule }>(mail(zoneId, '/rules'), { method: 'POST', body: input }),
+  updateEmailRule: (zoneId: string, ruleId: string, input: EmailRoutingRuleInput) =>
+    api<{ rule: EmailRoutingRule }>(endpoint(mail(zoneId, '/rules'), ruleId), { method: 'PUT', body: input }),
   toggleEmailRule: (zoneId: string, ruleId: string, enabled: boolean) =>
-    api<{ rule: EmailRule }>(endpoint(mail(zoneId, '/rules'), ruleId), { method: 'PATCH', body: { enabled } }),
+    api<{ rule: EmailRoutingRule }>(endpoint(mail(zoneId, '/rules'), ruleId), { method: 'PATCH', body: { enabled } }),
   deleteEmailRule: (zoneId: string, ruleId: string) =>
     api<{ id: string; deleted: true }>(endpoint(mail(zoneId, '/rules'), ruleId), { method: 'DELETE' }),
 
   // Destination addresses (account)
   emailAddresses: (accountId: string, signal?: AbortSignal) =>
-    api<{ addresses: EmailAddress[] }>(acct(accountId, '/email-routing/addresses'), { signal }),
+    api<{ addresses: EmailRoutingAddress[] }>(acct(accountId, '/email-routing/addresses'), { signal }),
   createEmailAddress: (accountId: string, email: string) =>
-    api<{ address: EmailAddress }>(acct(accountId, '/email-routing/addresses'), { method: 'POST', body: { email } }),
+    api<{ address: EmailRoutingAddress }>(acct(accountId, '/email-routing/addresses'), { method: 'POST', body: { email } }),
   deleteEmailAddress: (accountId: string, addressId: string) =>
     api<{ id: string; deleted: true }>(endpoint(acct(accountId, '/email-routing/addresses'), addressId), { method: 'DELETE' }),
 };

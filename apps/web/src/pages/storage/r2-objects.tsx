@@ -23,7 +23,7 @@ import { CopyButton, Segmented, formatBytes } from '../../components/workbench-u
 import { queryClient } from '../../lib/api';
 import {
   R2_BULK_DELETE_MAX, R2_DOWNLOAD_LIMIT_BYTES, R2_STORAGE_CLASSES, R2_UPLOAD_LIMIT_BYTES, encodeBucketRef, fileToBase64, storageApi, storageKeys,
-  type BucketRef, type R2Object, type R2ObjectList,
+  type BucketRef, type R2Object, type R2ObjectList, type R2StorageClass,
 } from '../../lib/api-storage';
 import { r2OpsKeys, uploadLargeFile, type TransferProgress } from '../../lib/api-r2-ops';
 import { notify } from '../../lib/toast';
@@ -139,6 +139,7 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
   const [folder, setFolder] = useState(prefix);
   const [singleKey, setSingleKey] = useState('');
   const [storageClass, setStorageClass] = useState('');
+  const chosenClass = (storageClass || undefined) as R2StorageClass | undefined;
   const [status, setStatus] = useState<Record<number, FileStatus>>({});
   const [dragging, setDragging] = useState(false);
   const stopper = useRef<AbortController | null>(null);
@@ -175,7 +176,7 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
           if (inParts(file)) {
             let shown = 0;
             await uploadLargeFile({
-              accountId, ref: bucket, key: keyFor(file), file, storageClass: storageClass || undefined, signal: controller.signal,
+              accountId, ref: bucket, key: keyFor(file), file, storageClass: chosenClass, signal: controller.signal,
               onProgress: (progress) => {
                 // A few repaints a second are enough for a progress bar.
                 const now = performance.now();
@@ -188,7 +189,7 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
             await storageApi.r2Upload(accountId, bucket, keyFor(file), {
               contentBase64: await fileToBase64(file),
               contentType: file.type || undefined,
-              storageClass: storageClass || undefined,
+              storageClass: chosenClass,
             });
           }
           ok += 1;

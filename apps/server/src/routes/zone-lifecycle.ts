@@ -1,5 +1,5 @@
+import { CreateZoneSchema, EditZoneSchema, type ZoneDetails } from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
 import { cfFetch } from '../cloudflare/client';
@@ -17,14 +17,6 @@ import { log } from '../lib/log';
  * create, inspect (name servers / activation), pause, re-run the activation check, delete.
  * Mounted at `/api`.
  */
-
-const ZONE_NAME = /^(?=.{1,253}$)(?!-)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}$/i;
-
-const CreateZoneSchema = z.object({
-  name: z.string().trim().toLowerCase().regex(ZONE_NAME, 'Enter a domain name such as example.com'),
-  type: z.enum(['full', 'partial', 'secondary']).default('full'),
-});
-const EditZoneSchema = z.object({ paused: z.boolean() });
 
 interface CfZoneDetails {
   id: string;
@@ -65,7 +57,7 @@ async function resync(credentialId: string | null): Promise<void> {
   }
 }
 
-function details(raw: CfZoneDetails) {
+function details(raw: CfZoneDetails): ZoneDetails {
   return {
     cfZoneId: raw.id,
     name: raw.name,

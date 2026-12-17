@@ -1,3 +1,4 @@
+import { CredentialDetectionSchema, type CredentialDetection, type LeakedCredentialsState } from '@flarehub/shared';
 import { z } from 'zod';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import type { PlanId, ZoneContext } from './zone-context';
@@ -28,23 +29,13 @@ export const DETECTION_FIELDS = [
 /** Custom detection locations are an Enterprise feature. */
 export const customDetectionsAvailable = (plan: PlanId) => plan === 'enterprise';
 
-const expression = (label: string) => z.string().trim().max(4096, `${label} expression is too long`)
-  .refine((value) => !/[\r\n]/.test(value), `${label} expression must be on one line`);
-
 /** One custom detection: where the username (required) and the password (optional) are in a request. */
-export const DetectionSchema = z.object({
-  username: expression('Username').pipe(z.string().min(1, 'Enter the expression that finds the username')),
-  password: expression('Password').transform((value) => value || undefined).optional(),
-}).strict();
+export const DetectionSchema = CredentialDetectionSchema;
 export type DetectionInput = z.infer<typeof DetectionSchema>;
 
 export const StatusSchema = z.object({ enabled: z.boolean() }).strict();
 
-export interface Detection {
-  id: string;
-  username: string;
-  password: string | null;
-}
+export type Detection = CredentialDetection;
 
 export function serializeDetection(raw: unknown): Detection | null {
   const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
@@ -57,21 +48,12 @@ export function detectionBody(input: DetectionInput) {
   return input.password ? { username: input.username, password: input.password } : { username: input.username };
 }
 
-export interface LeakedCredentialsView {
-  enabled: boolean;
-  /** Custom detection locations can be added (Enterprise). */
-  customAvailable: boolean;
-  /** Custom detections; null where they are not available or could not be read. */
-  detections: Detection[] | null;
-  fields: Array<{ field: string; minPlan: PlanId }>;
-}
-
 export async function listDetections(ctx: ZoneContext): Promise<Detection[]> {
   const { result } = await cfFetch<unknown[]>(ctx.auth, zonePath(ctx, DETECTIONS_PATH), { priority: ctx.priority });
   return (Array.isArray(result) ? result : []).map(serializeDetection).filter((item): item is Detection => item !== null);
 }
 
-export async function readLeakedCredentials(ctx: ZoneContext): Promise<LeakedCredentialsView> {
+export async function readLeakedCredentials(ctx: ZoneContext): Promise<LeakedCredentialsState> {
   const state = await readResource(ctx, { type: 'leaked_credential_checks' }) as { enabled: boolean };
   const customAvailable = customDetectionsAvailable(ctx.plan);
   let detections: Detection[] | null = null;

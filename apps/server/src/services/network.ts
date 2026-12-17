@@ -1,4 +1,12 @@
-import { CidrText, CreateVirtualNetworkSchema, FORMATS, UpdateVirtualNetworkSchema, type CreateVirtualNetworkInput, type UpdateVirtualNetworkInput } from '@flarehub/shared';
+import {
+  CatchAllInputSchema, CatchAllServiceSchema, CreateVirtualNetworkSchema, EmailAddressCreateSchema, EmailRuleInputSchema, EmailRuleToggleSchema,
+  EmailSettingsUpdateSchema, FORMATS, IngressAddSchema, IngressMoveSchema, type IngressRuleInputSchema, IngressUpdateSchema, TunnelRouteCreateSchema,
+  TunnelRouteUpdateSchema, UpdateVirtualNetworkSchema,
+  type CreateVirtualNetworkInput, type EmailRouting, type EmailRoutingAddress, type EmailRoutingCatchAll, type EmailRoutingDns,
+  type EmailRoutingDnsState, type EmailRoutingRule, type EmailRoutingRuleAction, type EmailRoutingSettings, type Tunnel, type TunnelConfig,
+  type TunnelConnection, type TunnelConnector, type TunnelDnsRouteOutcome, type TunnelHostnameDns, type TunnelHostnameDnsView,
+  type TunnelRoute, type UpdateVirtualNetworkInput, type VirtualNetwork,
+} from '@flarehub/shared';
 import { z } from 'zod';
 import type { AuthPrincipal } from '../auth/rbac';
 import { recordAudit } from '../audit/logger';
@@ -9,6 +17,12 @@ import { accountPath, auditedWrite, seg, stripSensitive, type AccountContext } f
 import { normalizeContent, normalizeName, type DnsRecord } from './dns';
 import { executeDnsChange } from './snapshots';
 import { listDistinctZones, principalCan, resolveZoneFor, type Actor, type ZoneContext, type ZoneRow } from './zone-context';
+
+/** Request schemas live in @flarehub/shared; the routes import them from here with the rest of the service. */
+export {
+  CatchAllInputSchema, CatchAllServiceSchema, EmailAddressCreateSchema, EmailRuleInputSchema, EmailRuleToggleSchema, EmailSettingsUpdateSchema,
+  IngressAddSchema, IngressMoveSchema, IngressUpdateSchema, TunnelRouteCreateSchema, TunnelRouteUpdateSchema,
+};
 
 function str(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
@@ -25,7 +39,7 @@ const PRINTABLE_RE = /^[^\u0000-\u001f\u007f]*$/;
 // Cloudflare Tunnels
 // =======================================================================================
 
-function serializeConnection(raw: unknown) {
+function serializeConnection(raw: unknown): TunnelConnection {
   const c = (raw ?? {}) as Record<string, unknown>;
   return {
     id: str(c.id) ?? str(c.uuid) ?? '',
@@ -42,7 +56,7 @@ function serializeConnection(raw: unknown) {
  * A tunnel as exposed to the UI: an explicit whitelist so tunnel secrets, connector tokens
  * or credentials files that Cloudflare may attach are never forwarded.
  */
-export function serializeTunnel(raw: unknown) {
+export function serializeTunnel(raw: unknown): Tunnel {
   const t = (raw ?? {}) as Record<string, any>;
   const connections = (Array.isArray(t.connections) ? t.connections : []).map(serializeConnection);
   const remoteConfig = typeof t.remote_config === 'boolean' ? t.remote_config : null;
@@ -136,7 +150,7 @@ export async function getTunnelToken(ctx: AccountContext, tunnelId: string): Pro
 }
 
 /** One cloudflared replica (connector) and its edge connections. */
-export function serializeConnector(raw: unknown) {
+export function serializeConnector(raw: unknown): TunnelConnector {
   const c = (raw ?? {}) as Record<string, unknown>;
   return {
     id: str(c.id) ?? '',
@@ -198,7 +212,7 @@ function redactConfigUrls(value: unknown, depth = 0): unknown {
   return value;
 }
 
-function serializeTunnelConfig(tunnelId: string, r: TunnelConfigResult | null | undefined) {
+function serializeTunnelConfig(tunnelId: string, r: TunnelConfigResult | null | undefined): TunnelConfig {
   const config = (redactConfigUrls(stripSensitive(r?.config ?? null)) ?? null) as Record<string, unknown> | null;
   return {
     tunnelId: r?.tunnel_id ?? tunnelId,
@@ -403,69 +417,12 @@ export async function updateTunnelConfig(ctx: AccountContext, tunnelId: string, 
 // Public hostnames: rule-level ingress edits
 // ---------------------------------------------------------------------------------------
 
-const seconds = z.number().int().min(0).max(86_400);
-const OriginRequestInputSchema = z
-  .object({
-    noTLSVerify: z.boolean().optional(),
-    httpHostHeader: z.string().trim().min(1).max(255).optional(),
-    originServerName: z.string().trim().min(1).max(255).optional(),
-    caPool: z.string().trim().min(1).max(1024).optional(),
-    connectTimeout: seconds.optional(),
-    tlsTimeout: seconds.optional(),
-    tcpKeepAlive: seconds.optional(),
-    keepAliveTimeout: seconds.optional(),
-    keepAliveConnections: z.number().int().min(0).max(100_000).optional(),
-    noHappyEyeballs: z.boolean().optional(),
-    disableChunkedEncoding: z.boolean().optional(),
-    http2Origin: z.boolean().optional(),
-    matchSNItoHost: z.boolean().optional(),
-    proxyType: z.string().trim().max(32).optional(),
-    access: z
-      .object({
-        required: z.boolean().optional(),
-        teamName: z.string().trim().min(1).max(255),
-        audTag: z.array(z.string().trim().min(1).max(255)).min(1).max(50),
-      })
-      .passthrough()
-      .optional(),
-  })
-  // Options FlareHub has no form field for (bastionMode, proxyAddress …) are carried through.
-  .passthrough();
+export type IngressRuleInput = z.output<typeof IngressRuleInputSchema>;
 
-export const IngressRuleInputSchema = z
-  .object({
-    hostname: z.string().trim().toLowerCase().min(1).max(253),
-    path: z.string().trim().max(1024).optional(),
-    service: z.string().trim().min(1).max(2048),
-    originRequest: OriginRequestInputSchema.optional(),
-  })
-  .passthrough();
-export type IngressRuleInput = z.infer<typeof IngressRuleInputSchema>;
-
-const VersionSchema = z.number().int().min(0).optional();
-const DnsTargetSchema = z.object({ zoneId: z.string().trim().min(1).max(64) });
-
-export const IngressAddSchema = z.object({
-  version: VersionSchema,
-  /** Position among the hostname rules (0 = first); default: last before the catch-all. */
-  position: z.number().int().min(0).max(10_000).optional(),
-  rule: IngressRuleInputSchema,
-  /** Create / update the proxied CNAME `<hostname> → <tunnel>.cfargotunnel.com` in this zone. */
-  dns: DnsTargetSchema.optional(),
-});
-export const IngressUpdateSchema = z.object({
-  version: VersionSchema,
-  rule: IngressRuleInputSchema,
-  dns: DnsTargetSchema.optional(),
-  /** When the hostname changes: remove the old hostname's tunnel CNAME from this zone. */
-  previousDns: DnsTargetSchema.optional(),
-});
-export const IngressMoveSchema = z.object({ version: VersionSchema, to: z.number().int().min(0).max(10_000) });
 export const IngressDeleteQuerySchema = z.object({
   version: z.coerce.number().int().min(0).optional(),
   dnsZoneId: z.string().trim().min(1).max(64).optional(),
 });
-export const CatchAllServiceSchema = z.object({ version: VersionSchema, service: z.string().trim().min(1).max(2048) });
 
 type RawRule = { hostname?: string; path?: string; service: string; originRequest?: Record<string, unknown>; [k: string]: unknown };
 
@@ -645,15 +602,7 @@ export async function resolveTunnelDnsZone(
   return zctx;
 }
 
-export interface DnsRouteOutcome {
-  hostname: string;
-  zoneId: string;
-  zoneName: string;
-  status: 'created' | 'updated' | 'unchanged' | 'deleted' | 'skipped' | 'conflict' | 'error';
-  recordId?: string | null;
-  previousContent?: string | null;
-  message?: string;
-}
+export type DnsRouteOutcome = TunnelDnsRouteOutcome;
 
 async function recordsNamed(zctx: ZoneContext, name: string): Promise<DnsRecord[]> {
   return cfFetchAll<DnsRecord>(zctx.auth, `/zones/${encodeURIComponent(zctx.zone.cfZoneId)}/dns_records`, {
@@ -745,7 +694,7 @@ export async function unrouteHostnameFromTunnel(
  * Live DNS state of every public hostname: routed (CNAME to this tunnel), routed elsewhere,
  * or missing. Hostnames outside the caller's visible zones report `no_zone`.
  */
-export async function hostnameDnsStatus(principal: AuthPrincipal, ctx: AccountContext, tunnelId: string) {
+export async function hostnameDnsStatus(principal: AuthPrincipal, ctx: AccountContext, tunnelId: string): Promise<TunnelHostnameDnsView> {
   const config = await readRawTunnelConfig(ctx, tunnelId);
   const { rules } = splitIngress((config.config ?? {}) as Record<string, unknown>);
   const hostnames = [...new Set(rules.map((r) => (r.hostname ?? '').toLowerCase()).filter((h) => h && h !== '*'))].slice(0, 50);
@@ -754,7 +703,7 @@ export async function hostnameDnsStatus(principal: AuthPrincipal, ctx: AccountCo
     .sort((a, b) => b.name.length - a.name.length);
   const target = tunnelCnameTarget(tunnelId);
   const contexts = new Map<string, ZoneContext>();
-  const routes = [];
+  const routes: TunnelHostnameDns[] = [];
   for (const hostname of hostnames) {
     const zone: ZoneRow | undefined = zones.find((z) => hostnameInZone(hostname, z.name));
     if (!zone) {
@@ -781,18 +730,7 @@ export async function hostnameDnsStatus(principal: AuthPrincipal, ctx: AccountCo
 // Private networks (tunnel routes / virtual networks)
 // ---------------------------------------------------------------------------------------
 
-const RouteCommentSchema = z.string().trim().max(100).regex(PRINTABLE_RE, 'Comment must not contain control characters');
-
-export const TunnelRouteCreateSchema = z.object({
-  network: CidrText,
-  comment: RouteCommentSchema.optional(),
-  virtualNetworkId: z.string().trim().uuid().optional(),
-});
-export const TunnelRouteUpdateSchema = z
-  .object({ network: CidrText.optional(), comment: RouteCommentSchema.optional(), virtualNetworkId: z.string().trim().uuid().optional() })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Nothing to update');
-
-export function serializeTunnelRoute(raw: unknown) {
+export function serializeTunnelRoute(raw: unknown): TunnelRoute {
   const r = (raw ?? {}) as Record<string, unknown>;
   return {
     id: str(r.id) ?? '',
@@ -865,7 +803,7 @@ export async function deleteTunnelRoute(ctx: AccountContext, routeId: string) {
   return { id: routeId, deleted: true as const };
 }
 
-export function serializeVirtualNetwork(raw: unknown, routeCount = 0) {
+export function serializeVirtualNetwork(raw: unknown, routeCount = 0): VirtualNetwork {
   const v = (raw ?? {}) as Record<string, unknown>;
   return {
     id: str(v.id) ?? '',
@@ -1002,34 +940,16 @@ export async function deleteVirtualNetwork(ctx: AccountContext, actor: Actor, vn
 // Email Routing
 // =======================================================================================
 
-const EmailMatcherSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('all') }),
-  z.object({ type: z.literal('literal'), field: z.literal('to'), value: z.string().trim().email().max(320) }),
-]);
+export type EmailRuleInput = z.output<typeof EmailRuleInputSchema>;
 
-const EmailActionSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('forward'), value: z.array(z.string().trim().email().max(320)).min(1).max(25) }),
-  z.object({ type: z.literal('worker'), value: z.array(z.string().trim().min(1).max(255)).length(1) }),
-  z.object({ type: z.literal('drop') }),
-]);
-
-export const EmailRuleInputSchema = z.object({
-  name: z.string().trim().max(256).optional(),
-  enabled: z.boolean().default(true),
-  priority: z.number().int().min(0).max(1_000_000).optional(),
-  matchers: z.array(EmailMatcherSchema).min(1).max(20),
-  actions: z.array(EmailActionSchema).min(1).max(20),
-});
-export type EmailRuleInput = z.infer<typeof EmailRuleInputSchema>;
-
-function serializeEmailAction(a: any) {
+function serializeEmailAction(a: any): EmailRoutingRuleAction {
   return {
     type: str(a?.type),
     value: Array.isArray(a?.value) ? a.value.filter((v: unknown) => typeof v === 'string') : [],
   };
 }
 
-export function serializeEmailRule(raw: unknown) {
+export function serializeEmailRule(raw: unknown): EmailRoutingRule {
   const r = (raw ?? {}) as Record<string, any>;
   return {
     id: str(r.id) ?? str(r.tag) ?? '',
@@ -1045,7 +965,7 @@ export function serializeEmailRule(raw: unknown) {
   };
 }
 
-function serializeEmailSettings(raw: unknown) {
+function serializeEmailSettings(raw: unknown): EmailRoutingSettings {
   const s = (raw ?? {}) as Record<string, unknown>;
   return {
     id: str(s.id) ?? str(s.tag),
@@ -1063,7 +983,7 @@ function emailBase(cfZoneId: string): string {
   return `/zones/${encodeURIComponent(cfZoneId)}/email/routing`;
 }
 
-export async function getEmailRouting(auth: CfAuth, cfZoneId: string) {
+export async function getEmailRouting(auth: CfAuth, cfZoneId: string): Promise<EmailRouting> {
   const base = emailBase(cfZoneId);
   const settings = await cfFetch<Record<string, unknown>>(auth, base);
   const rules = await cfFetchAll<unknown>(auth, `${base}/rules`, { perPage: 50, maxPages: 20 });
@@ -1089,8 +1009,6 @@ export async function deleteEmailRule(auth: CfAuth, cfZoneId: string, ruleId: st
   await cfFetch<unknown>(auth, rulesPath(cfZoneId, ruleId), { method: 'DELETE' });
   return { id: ruleId, deleted: true };
 }
-
-export const EmailRuleToggleSchema = z.object({ enabled: z.boolean() });
 
 /**
  * Enables / disables a rule without the caller re-sending it: the stored rule is read and
@@ -1154,11 +1072,7 @@ export async function unlockEmailRoutingDns(zctx: ZoneContext) {
   return serializeEmailSettings(res.result);
 }
 
-export const EmailSettingsUpdateSchema = z
-  .object({ supportSubaddress: z.boolean().optional() })
-  .refine((v) => v.supportSubaddress !== undefined, 'Nothing to update');
-
-export async function updateEmailRoutingSettings(zctx: ZoneContext, input: z.infer<typeof EmailSettingsUpdateSchema>) {
+export async function updateEmailRoutingSettings(zctx: ZoneContext, input: z.output<typeof EmailSettingsUpdateSchema>) {
   const res = await cfFetch<unknown>(zctx.auth, emailBase(zctx.zone.cfZoneId), {
     method: 'PATCH',
     body: { support_subaddress: input.supportSubaddress },
@@ -1167,7 +1081,7 @@ export async function updateEmailRoutingSettings(zctx: ZoneContext, input: z.inf
   return serializeEmailSettings(res.result);
 }
 
-type RecordState = 'ok' | 'mismatch' | 'missing';
+type RecordState = EmailRoutingDnsState;
 
 /** Identity of a TXT record's purpose (`v=spf1`, `v=DKIM1` …) for "same record, other value". */
 function txtKind(content: string): string {
@@ -1179,7 +1093,7 @@ function txtKind(content: string): string {
  * `ok` (present), `mismatch` (a record of the same kind holds another value) or `missing`.
  * MX records at those names that Email Routing does not use are reported as `extra`.
  */
-export async function getEmailRoutingDns(zctx: ZoneContext) {
+export async function getEmailRoutingDns(zctx: ZoneContext): Promise<EmailRoutingDns> {
   const res = await cfFetch<unknown>(zctx.auth, `${emailBase(zctx.zone.cfZoneId)}/dns`, { priority: zctx.priority });
   const raw = res.result as unknown;
   let required: Array<Record<string, unknown>> = [];
@@ -1230,20 +1144,9 @@ export async function getEmailRoutingDns(zctx: ZoneContext) {
 // Email Routing: catch-all rule
 // ---------------------------------------------------------------------------------------
 
-const DestinationEmail = z.string().trim().email().max(90);
+export type CatchAllInput = z.output<typeof CatchAllInputSchema>;
 
-export const CatchAllInputSchema = z.object({
-  enabled: z.boolean(),
-  name: z.string().trim().max(256).optional(),
-  action: z.discriminatedUnion('type', [
-    z.object({ type: z.literal('drop') }),
-    z.object({ type: z.literal('forward'), value: z.array(DestinationEmail).length(1) }),
-    z.object({ type: z.literal('worker'), value: z.array(z.string().trim().min(1).max(90)).length(1) }),
-  ]),
-});
-export type CatchAllInput = z.infer<typeof CatchAllInputSchema>;
-
-function serializeCatchAll(raw: unknown) {
+function serializeCatchAll(raw: unknown): EmailRoutingCatchAll {
   const r = (raw ?? {}) as Record<string, any>;
   return {
     id: str(r.id) ?? str(r.tag),
@@ -1282,7 +1185,7 @@ export function describeCatchAll(input: CatchAllInput): string {
 // Email Routing: destination addresses (account level)
 // ---------------------------------------------------------------------------------------
 
-function serializeAddress(a: Record<string, unknown>) {
+function serializeAddress(a: Record<string, unknown>): EmailRoutingAddress {
   return {
     id: str(a.id) ?? str(a.tag) ?? '',
     email: str(a.email) ?? '',
@@ -1300,8 +1203,6 @@ export async function listEmailAddresses(ctx: AccountContext) {
   });
   return { addresses: items.map(serializeAddress) };
 }
-
-export const EmailAddressCreateSchema = z.object({ email: DestinationEmail });
 
 /** Adds a destination address; Cloudflare emails it a verification link. */
 export async function createEmailAddress(ctx: AccountContext, email: string) {

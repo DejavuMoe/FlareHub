@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { and, asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { BulkJobListQuerySchema, ZONE_SETTINGS, findZoneSetting, type BulkJobDetail, type BulkJobSummary } from '@flarehub/shared';
+import {
+  ApplyTweakSchema, BulkJobListQuerySchema, CreateBlueprintSchema, ZONE_SETTINGS, findZoneSetting, type ApplyTweakResult, type Blueprint,
+  type BlueprintApplyQueued, type BlueprintDryRun, type BlueprintTweakTarget, type BlueprintValue, type BulkJobDetail, type BulkJobSummary,
+  type TweaksResponse,
+} from '@flarehub/shared';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { db } from '../db';
 import { driftMonitors } from '../db/drift-tables';
@@ -35,12 +39,6 @@ import { log } from '../lib/log';
 // `/api/zones/:zoneId/tweaks`
 // ---------------------------------------------------------------------------------------
 
-const ApplyTweakSchema = z.object({
-  value: z.union([z.string(), z.boolean()]).optional(),
-  /** Apply even when the Plan Matrix says the plan lacks the feature. */
-  force: z.boolean().optional(),
-});
-
 export const zoneTweakRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
@@ -55,7 +53,7 @@ export const zoneTweakRoutes = new Hono<AppEnv>()
         compliant: tweaks.filter((t) => t.compliant === true).length,
         actionable: tweaks.filter((t) => t.compliant === false && (t.availability === 'available' || t.availability === 'api_only')).length,
       },
-    });
+    } satisfies TweaksResponse);
   })
 
   .post('/:tweakId/apply', jsonBody(ApplyTweakSchema), async (c) => {
@@ -73,18 +71,14 @@ export const zoneTweakRoutes = new Hono<AppEnv>()
       purgeHint: res.purgeRecommended
         ? 'Cached HTML may still contain the previous markup/script. Purge the cache (POST /api/zones/:zoneId/cache/purge with {"purge_everything": true}) to take effect immediately.'
         : null,
-    });
+    } satisfies ApplyTweakResult);
   });
 
 // ---------------------------------------------------------------------------------------
 // `/api/zones/:zoneId/settings` — every zone setting, like the dashboard's settings pages
 // ---------------------------------------------------------------------------------------
 
-const ZoneSettingPatchSchema = z.object({
-  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.string(), z.unknown())]),
-  /** Apply even when the catalogue says the zone's plan lacks the setting. */
-  force: z.boolean().optional(),
-});
+import { ZoneSettingPatchSchema, type ZoneSettingApplyResult, type ZoneSettingsList } from '@flarehub/shared';
 
 export const zoneSettingRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -101,7 +95,7 @@ export const zoneSettingRoutes = new Hono<AppEnv>()
           ? { id: setting.id, value: state.state, available: true as const }
           : { id: setting.id, value: null, available: false as const, error: sanitizeUpstreamMessage(state?.error ?? 'unavailable', [ctx.auth.secret]) };
       }),
-    });
+    } satisfies ZoneSettingsList);
   })
 
   .patch('/:settingId', jsonBody(ZoneSettingPatchSchema), async (c) => {
@@ -112,28 +106,19 @@ export const zoneSettingRoutes = new Hono<AppEnv>()
     const def = resolveTarget(`setting:${setting.id}`)!;
     const body = c.req.valid('json');
     const res = await applyTarget(ctx, def, body.value, actorFrom(c), { force: body.force, action: 'zone_setting.update' });
-    return c.json(res);
+    return c.json(res satisfies ZoneSettingApplyResult);
   });
 
 // ---------------------------------------------------------------------------------------
 // `/api/blueprints`
 // ---------------------------------------------------------------------------------------
 
-const ItemSchema = z.object({
-  target: z.string().trim().min(1).max(100),
-  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.string(), z.unknown())]),
-});
-const CreateBlueprintSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  description: z.string().max(500).optional(),
-  items: z.array(ItemSchema).min(1).max(50),
-});
 const ZonesSchema = z.object({ zoneIds: z.array(z.string().min(1)).min(1).max(500) });
 const ApplyQuery = z.object({ wait: z.enum(['true', 'false']).optional() });
 
 type BlueprintRow = typeof blueprints.$inferSelect;
 
-function serializeBlueprint(row: BlueprintRow) {
+function serializeBlueprint(row: BlueprintRow): Blueprint {
   const items = JSON.parse(row.tweaksJson) as BlueprintItem[];
   return {
     id: row.id,
@@ -144,7 +129,8 @@ function serializeBlueprint(row: BlueprintRow) {
     updatedAt: row.updatedAt,
     items: items.map((i) => {
       const def = resolveTarget(i.target);
-      return { ...i, title: def?.title ?? i.target, api: def?.api ?? null };
+      // Items were checked against CreateBlueprintSchema when they were saved.
+      return { target: i.target, value: i.value as BlueprintValue, title: def?.title ?? i.target, api: def?.api ?? null };
     }),
   };
 }
@@ -172,7 +158,7 @@ export const blueprintRoutes = new Hono<AppEnv>()
 
   /** Power Tweaks a blueprint can target; raw zone settings come from the shared catalogue (`ZONE_SETTINGS`). */
   .get('/targets', (c) => c.json({
-    tweaks: POWER_TWEAKS.map((tweak) => ({
+    tweaks: POWER_TWEAKS.map((tweak): BlueprintTweakTarget => ({
       id: tweak.id,
       title: tweak.title,
       description: tweak.description,
@@ -287,7 +273,7 @@ export const blueprintRoutes = new Hono<AppEnv>()
         changes: ok.reduce((n, z) => n + z.changes, 0),
         errors: zones.length - ok.length,
       },
-    });
+    } satisfies BlueprintDryRun);
   })
 
   .post('/:id/apply', requireCapability('bulk:execute'), queryParams(ApplyQuery), jsonBody(ZonesSchema), async (c) => {
@@ -345,7 +331,7 @@ export const blueprintRoutes = new Hono<AppEnv>()
       return c.json(serializeJob(jobId), 200);
     }
     run.catch((err) => log.error(`bulk job ${jobId} crashed:`, err));
-    return c.json({ jobId, status: 'queued' }, 202);
+    return c.json({ jobId, status: 'queued' } satisfies BlueprintApplyQueued, 202);
   });
 
 // ---------------------------------------------------------------------------------------
