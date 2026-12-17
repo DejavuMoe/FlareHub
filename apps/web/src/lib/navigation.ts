@@ -1,8 +1,8 @@
 import {
   ArchiveIcon, ArrowsSplitIcon, BrainIcon, FlowArrowIcon, RobotIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
-  IdentificationCardIcon, LightningIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
-  StackIcon, TerminalWindowIcon, TrafficSignalIcon, TrayArrowUpIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
+  IdentificationCardIcon, ImageIcon, LightningIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
+  FilmStripIcon, StackIcon, TerminalWindowIcon, TrafficSignalIcon, TrayArrowUpIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
 import { formatSort, parseSort } from './table-sort';
@@ -48,6 +48,8 @@ export const NAV_ICONS = {
   vectorize: VectorThreeIcon,
   secretsStore: VaultIcon,
   workflows: FlowArrowIcon, aiModels: BrainIcon, aiGateway: RobotIcon,
+  images: ImageIcon,
+  stream: FilmStripIcon,
   tunnels: PathIcon,
   emailRouting: EnvelopeSimpleIcon,
   lists: ListChecksIcon,
@@ -101,6 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
       item('workflows', '/workflows'), item('aiModels', '/ai-models'), item('aiGateway', '/ai-gateway'),
     ],
   },
+  { id: 'media', label: 'navg_media', items: [item('images', '/images'), item('stream', '/stream')] },
   { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },
   { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists'), item('bulkRedirects', '/bulk-redirects'), item('accountWaf', '/account-waf'), item('turnstile', '/turnstile')] },
   { id: 'analytics', label: 'navg_analytics', items: [item('webAnalytics', '/web-analytics'), item('logpush', '/logpush')] },

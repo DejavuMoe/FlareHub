@@ -48,6 +48,8 @@ import { emailSendingAccountRoutes, zoneEmailSendingRoutes } from './routes/emai
 import { hyperdriveRoutes } from './routes/hyperdrive';
 import { vectorizeRoutes } from './routes/vectorize';
 import { secretsStoreRoutes } from './routes/secrets-store';
+import { imagesRoutes } from './routes/images';
+import { streamRoutes } from './routes/stream';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { spectrumRoutes, waitingRoomRoutes, zarazRoutes } from './routes/traffic-apps';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
@@ -264,6 +266,8 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/hyperdrive', hyperdriveRoutes)
     .route('/api/accounts/:accountId/vectorize', vectorizeRoutes)
     .route('/api/accounts/:accountId/secrets-store', secretsStoreRoutes)
+    .route('/api/accounts/:accountId/images', imagesRoutes)
+    .route('/api/accounts/:accountId/stream', streamRoutes)
     .route('/api/accounts/:accountId/r2-ops', r2OpsRoutes)
     .route('/api/accounts/:accountId', aiProductRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots

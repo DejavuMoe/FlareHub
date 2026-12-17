@@ -15,6 +15,7 @@ import { zhCNTurnstile } from './turnstile';
 import { zhCNLoadBalancing } from './load-balancing';
 import { zhCNCustomHostnames } from './custom-hostnames';
 import { zhCNLogpush } from './logpush';
+import { zhCNMedia } from './media';
 import { zhCNWorkerVersions } from './worker-versions';
 import { zhCNTransfer } from './transfer';
 import { zhCNAiProducts } from './ai-products';
@@ -50,5 +51,5 @@ import { zhCNV4 } from './v4';
 
 export default {
   ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNApiTokens, ...zhCNMembers, ...zhCNBilling, ...zhCNTurnstile, ...zhCNCustomHostnames, ...zhCNLogpush, ...zhCNLoadBalancing, ...zhCNTrafficApps, ...zhCNAiProducts, ...zhCNWorkerVersions, ...zhCNWorkerBindings, ...zhCNEmailSending, ...zhCNQueues, ...zhCNCfAudit, ...zhCNRegistrar, ...zhCNAlerts, ...zhCNR2Ops, ...zhCNDevProducts, ...zhCNHttpBreakdown, ...zhCNJobs, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNTransfer, ...zhCNUx,
+  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNApiTokens, ...zhCNMembers, ...zhCNBilling, ...zhCNTurnstile, ...zhCNMedia, ...zhCNCustomHostnames, ...zhCNLogpush, ...zhCNLoadBalancing, ...zhCNTrafficApps, ...zhCNAiProducts, ...zhCNWorkerVersions, ...zhCNWorkerBindings, ...zhCNEmailSending, ...zhCNQueues, ...zhCNCfAudit, ...zhCNRegistrar, ...zhCNAlerts, ...zhCNR2Ops, ...zhCNDevProducts, ...zhCNHttpBreakdown, ...zhCNJobs, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNTransfer, ...zhCNUx,
 };

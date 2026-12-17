@@ -136,3 +136,5 @@ export * from './spectrum';
 export * from './zaraz';
 export * from './custom-hostnames';
 export * from './logpush';
+export * from './images';
+export * from './stream';
