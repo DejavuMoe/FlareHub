@@ -1,7 +1,7 @@
 import { setCloudflareFetch } from '../cloudflare/client';
 import { cfRateLimiter } from '../cloudflare/rate-limiter';
-import openapiSeed from '../data/openapi-seed.json';
 import { setOpenApiFetch } from '../services/openapi-engine';
+import { loadBundledIndex, type OpenApiOperation } from '../services/openapi-index';
 import { EGRESS_IP } from './data';
 import { registerFakeRoutes } from './fake-routes';
 import { refusedLookups } from './offline';
@@ -23,40 +23,22 @@ export const blockedFetches: string[] = [];
 /** Notification deliveries swallowed by the guard, newest last (`host path`). */
 export const deliveredWebhooks: string[] = [];
 
-interface SeedOperation {
-  operationId: string;
-  method: string;
-  path: string;
-  tag: string;
-  summary: string;
-  description?: string;
-  parameters?: unknown[];
-  requestBody?: unknown;
-  permissions?: string[];
-}
-
-/** Rebuilds a minimal OpenAPI document from the curated seed so "sync schema" works offline. */
+/** Rebuilds an OpenAPI document from the bundled index so "sync schema" works offline. */
 function openApiDocument(): Record<string, unknown> {
   const paths: Record<string, Record<string, unknown>> = {};
-  for (const op of (openapiSeed as { operations: SeedOperation[] }).operations) {
-    const pathParams = [...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
-      name: m[1],
-      in: 'path',
-      required: true,
-      schema: { type: 'string' },
-    }));
+  for (const op of loadBundledIndex().operations as OpenApiOperation[]) {
     const item = (paths[op.path] ??= {});
     item[op.method.toLowerCase()] = {
       operationId: op.operationId,
       tags: [op.tag],
       summary: op.summary,
       description: op.description ?? '',
-      parameters: op.parameters?.length ? op.parameters : pathParams,
+      parameters: op.parameters ?? [],
       ...(op.requestBody ? { requestBody: { content: { 'application/json': { schema: op.requestBody } } } } : {}),
       ...(op.permissions?.length ? { 'x-api-token-group': op.permissions } : {}),
     };
   }
-  return { openapi: '3.0.3', info: { title: 'Cloudflare API (demo offline subset)', version: 'demo' }, paths };
+  return { openapi: '3.0.3', info: { title: 'Cloudflare API (demo offline copy)', version: 'demo' }, paths };
 }
 
 const openApiFetch: FetchLike = async (input) => {

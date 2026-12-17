@@ -1226,7 +1226,7 @@ describe('OpenAPI engine', () => {
 
     const op = await viewer.get('/api/openapi/operations/bot-management-for-a-zone-update-config');
     expect(op.body.operation).toMatchObject({ method: 'PUT', path: '/zones/{zone_id}/bot_management', requiredCapability: 'openapi:execute_write' });
-    expect(op.body.operation.parameters).toEqual([{ name: 'zone_id', in: 'path', required: true }]);
+    expect(op.body.operation.parameters).toEqual([expect.objectContaining({ name: 'zone_id', in: 'path', required: true })]);
     expect(riskLevelFor('POST', '/graphql')).toBe('L0');
     // Reads that return secrets need openapi:execute_write, not just openapi:read.
     expect(riskLevelFor('GET', '/accounts/{account_id}/cfd_tunnel/{tunnel_id}/token')).toBe('L1');

@@ -1,4 +1,7 @@
 import type { Database } from 'bun:sqlite';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import bundledMeta from '../data/openapi-index.meta.json';
 
 /**
  * Pure (database-handle–parameterised) helpers for the M5 OpenAPI index. Kept free of the
@@ -109,6 +112,15 @@ export function pathParamNames(path: string): string[] {
  */
 export function isRetiredOperation(method: string, path: string): boolean {
   return method.toUpperCase() === 'PATCH' && /^\/zones\/\{[^}]+\}\/settings\/?$/.test(path);
+}
+
+/** The commit of the index bundled with this release (`bun run api:routes` refreshes it). */
+export const BUNDLED_SCHEMA_SHA: string | null = bundledMeta.schemaCommitSha;
+
+/** The full operation index bundled with this release, unpacked. */
+export function loadBundledIndex(): OpenApiSeedFile {
+  const bytes = readFileSync(new URL('../data/openapi-index.json.gz', import.meta.url));
+  return JSON.parse(gunzipSync(bytes).toString('utf8')) as OpenApiSeedFile;
 }
 
 export function replaceOpenApiIndex(
