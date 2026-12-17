@@ -3,12 +3,14 @@
  * Power Tweaks and ruleset rules, previewed and applied per zone or rolled out to many zones as a bulk job.
  */
 import type {
-  ImportRulePackInput, RulePack, RulePackApplyResult, RulePackDetail, RulePackPreview, RulePackPreviewItem,
-  RulePackRemoveResult, RulePackSummary,
+  ImportRulePackInput, RulePack, RulePackApplyResult, RulePackDetail, RulePackDryRun, RulePackPreview, RulePackPreviewItem,
+  RulePackRemoveResult, RulePackSummary, RulePackZoneDryRun,
 } from '@flarehub/shared';
 import { api, endpoint } from './api';
 
-export type { RulePack, RulePackApplyResult, RulePackDetail, RulePackPreview, RulePackPreviewItem, RulePackSummary };
+export type {
+  RulePack, RulePackApplyResult, RulePackDetail, RulePackDryRun, RulePackPreview, RulePackPreviewItem, RulePackSummary, RulePackZoneDryRun,
+};
 
 const base = '/rule-packs';
 const zoneBase = (zoneId: string, packId: string) => endpoint(endpoint('/zones', zoneId) + '/rule-packs', packId);
@@ -18,21 +20,6 @@ export const rulePackKeys = {
   detail: (packId: string) => ['rule-packs', packId] as const,
   preview: (zoneId: string, packId: string) => ['zone', zoneId, 'rule-packs', packId] as const,
 };
-
-export interface RulePackZoneDryRun {
-  cfZoneId: string;
-  zoneName: string;
-  plan: string;
-  changes: number;
-  unchanged: number;
-  blocked: number;
-  items: Array<Pick<RulePackPreviewItem, 'id' | 'title' | 'status' | 'reason' | 'blockedBy'>>;
-}
-
-export interface RulePackDryRun {
-  pack: { id: string; name: string; version: string };
-  zones: Array<RulePackZoneDryRun | { cfZoneId: string; error: string }>;
-}
 
 export const rulePacksApi = {
   list: (signal?: AbortSignal) => api<{ packs: RulePackSummary[] }>(base, { signal }),

@@ -7,11 +7,10 @@ import type {
   CreateDeploymentInput, UpdateDeploymentInput,
 } from '@flarehub/shared';
 import { api, endpoint } from './api';
-import type { RuleInput, RuleOperationResult, RulePosition, RulesetRule } from './api-rules';
+import type { RuleCreateInput, RuleDuplicateInput, RuleInput, RuleOperationResult, RulePosition } from '@flarehub/shared';
 
-/** The server passes the rules through as Cloudflare returns them: read with the rule editor's type. */
-export type AccountRuleset = SharedAccountRuleset<RulesetRule>;
-export type AccountWafOverview = SharedAccountWafOverview<RulesetRule>;
+export type AccountRuleset = SharedAccountRuleset;
+export type AccountWafOverview = SharedAccountWafOverview;
 export type Deployment = AccountWafDeployment;
 
 const base = (accountId: string) => endpoint('/accounts', accountId) + '/rules/waf';
@@ -32,13 +31,13 @@ export const accountWafApi = {
   removeRuleset: (accountId: string, rulesetId: string) =>
     api<{ deleted: true; id: string }>(rulesetBase(accountId, rulesetId), { method: 'DELETE' }),
 
-  createRule: (accountId: string, rulesetId: string, input: { rule: RuleInput; position?: RulePosition }) =>
+  createRule: (accountId: string, rulesetId: string, input: RuleCreateInput) =>
     api<RuleOperationResult>(rulesetBase(accountId, rulesetId) + '/rules', { method: 'POST', body: input }),
   updateRule: (accountId: string, rulesetId: string, ruleId: string, input: { rule?: Partial<RuleInput>; position?: RulePosition }) =>
     api<RuleOperationResult>(ruleBase(accountId, rulesetId, ruleId), {
       method: 'PATCH', body: { rule: input.rule ?? {}, ...(input.position ? { position: input.position } : {}) },
     }),
-  duplicateRule: (accountId: string, rulesetId: string, ruleId: string, input: { description?: string; enabled?: boolean } = {}) =>
+  duplicateRule: (accountId: string, rulesetId: string, ruleId: string, input: RuleDuplicateInput = {}) =>
     api<RuleOperationResult>(ruleBase(accountId, rulesetId, ruleId) + '/duplicate', { method: 'POST', body: input }),
   removeRule: (accountId: string, rulesetId: string, ruleId: string) =>
     api<RuleOperationResult>(ruleBase(accountId, rulesetId, ruleId), { method: 'DELETE' }),

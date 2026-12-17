@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PlanTier } from './zone-settings';
 
 /**
  * Zone-wide settings of the rules engine: Managed Transforms (`/zones/{zone_id}/managed_headers`), preset header
@@ -47,3 +48,25 @@ export const UrlNormalizationSchema = z.object({
   scope: z.enum(URL_NORMALIZATION_SCOPES),
 }).strict();
 export type UrlNormalizationInput = z.input<typeof UrlNormalizationSchema>;
+
+// ---- Answers of `/api/zones/:zoneId/{managed-transforms,url-normalization}` ------------------------------
+
+export interface ManagedTransform {
+  id: string;
+  direction: ManagedTransformDirection;
+  enabled: boolean;
+  /** On while a transform it conflicts with is on: it cannot be turned on until that one is off. */
+  has_conflict: boolean;
+  conflicts_with: string[];
+}
+
+export interface ManagedTransforms {
+  plan: PlanTier;
+  /** Only the transforms the zone's plan and products allow, request ones first, each in display order. */
+  transforms: ManagedTransform[];
+}
+
+export interface UrlNormalization {
+  type: UrlNormalizationType;
+  scope: UrlNormalizationScope;
+}

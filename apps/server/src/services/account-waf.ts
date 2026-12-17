@@ -8,7 +8,7 @@ import { sqlite } from '../db';
 import { ApiError } from '../lib/errors';
 import { accountPath, type AccountContext } from './dev-platform';
 import { accountPlan } from './rule-lists';
-import { validateRule, type RuleInput, type RulePosition } from './rulesets';
+import { validateRule, type RuleInput, type RuleOperationResult, type RulePosition } from './rulesets';
 import { normalizePlan } from './zone-context';
 import { writableRule } from './zone-resources';
 
@@ -31,9 +31,9 @@ interface RawRuleset {
   rules?: RawRule[];
 }
 
-export type AccountRuleset = SharedAccountRuleset<RawRule>;
+export type AccountRuleset = SharedAccountRuleset;
 export type Deployment = AccountWafDeployment;
-export type AccountWafOverview = SharedAccountWafOverview<RawRule>;
+export type AccountWafOverview = SharedAccountWafOverview;
 
 const PHASE = ACCOUNT_WAF_PHASE;
 const rulesetsPath = (ctx: AccountContext) => accountPath(ctx, '/rulesets');
@@ -182,15 +182,8 @@ export async function deleteAccountRuleset(ctx: AccountContext, ruleset: Account
 
 // ---- Rules of a ruleset ----------------------------------------------------------------------------------------
 
-/** What the rule editor expects back from a write: the zone rules API's `RuleOperationResult`. */
-export interface AccountRuleResult {
-  phase: string;
-  snapshotId: null;
-  changed: boolean;
-  rule: RawRule | null;
-  ruleset: { id: string; description: string; rules: RawRule[] };
-  quota: { used: number; limit: number; remaining: number };
-}
+/** What the rule editor expects back from a write: the zone rules API's answer. */
+export type AccountRuleResult = RuleOperationResult;
 
 function result(ruleset: AccountRuleset, rule: RawRule | null, changed = true): AccountRuleResult {
   const used = ruleset.rules.length;

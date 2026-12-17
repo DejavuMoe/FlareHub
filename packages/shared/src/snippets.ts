@@ -82,3 +82,42 @@ export const SNIPPET_TEMPLATE = `export default {
   },
 };
 `;
+
+// ---- Answers of `/api/zones/:zoneId/{snippets,snippet-rules}` ----------------------------------------
+
+export interface SnippetSummary {
+  name: string;
+  created_on: string | null;
+  modified_on: string | null;
+}
+
+export interface SnippetRule {
+  id: string | null;
+  snippet_name: string;
+  expression: string;
+  description: string;
+  enabled: boolean;
+  last_updated: string | null;
+}
+
+export interface SnippetsOverview {
+  plan: PlanTier;
+  /** Snippets this zone may hold (0 on Free). */
+  limit: number;
+  maxBytes: number;
+  subrequests: number;
+  snippets: SnippetSummary[];
+  /** In execution order. */
+  rules: SnippetRule[];
+}
+
+export interface SnippetModule {
+  name: string;
+  content: string;
+}
+
+export interface SnippetCode {
+  name: string;
+  mainModule: string;
+  modules: SnippetModule[];
+}

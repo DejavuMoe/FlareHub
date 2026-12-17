@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
-  CreateListSchema, DeleteListItemsSchema, LIST_QUOTAS, ListItemsBodySchema, UpdateListSchema, listItemKey,
+  CreateListSchema, DeleteListItemsSchema, LIST_QUOTAS, ListItemsBodySchema, UpdateListSchema, listItemKey, type ListsOverview,
 } from '@flarehub/shared';
 import { requireAuth } from '../auth/session';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
@@ -36,7 +36,7 @@ export const ruleListRoutes = new Hono<AppEnv>()
   .get('/', async (c) => {
     const ctx = await accountFromRequest(c);
     const plan = accountPlan(ctx.cfAccountId);
-    return c.json({ lists: await listLists(ctx), plan, quota: LIST_QUOTAS[plan] });
+    return c.json({ lists: await listLists(ctx), plan, quota: LIST_QUOTAS[plan] } satisfies ListsOverview);
   })
 
   .post('/', jsonBody(CreateListSchema), async (c) => {

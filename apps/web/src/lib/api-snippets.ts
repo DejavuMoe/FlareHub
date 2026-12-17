@@ -1,43 +1,10 @@
 /** Snippets API client: /api/zones/:zoneId/snippets and /api/zones/:zoneId/snippet-rules. */
-import type { CreateSnippetInput, SaveSnippetInput, SnippetRuleInput } from '@flarehub/shared';
-import { api, endpoint, type PlanId } from './api';
+import type {
+  CreateSnippetInput, SaveSnippetInput, SnippetCode, SnippetModule, SnippetRule, SnippetRuleInput, SnippetSummary, SnippetsOverview,
+} from '@flarehub/shared';
+import { api, endpoint } from './api';
 
-export interface SnippetSummary {
-  name: string;
-  created_on: string | null;
-  modified_on: string | null;
-}
-
-export interface SnippetRule {
-  id: string | null;
-  snippet_name: string;
-  expression: string;
-  description: string;
-  enabled: boolean;
-  last_updated: string | null;
-}
-
-export interface SnippetsOverview {
-  plan: PlanId;
-  /** Snippets the zone may hold; 0 on Free. */
-  limit: number;
-  maxBytes: number;
-  subrequests: number;
-  snippets: SnippetSummary[];
-  /** In execution order. */
-  rules: SnippetRule[];
-}
-
-export interface SnippetModule {
-  name: string;
-  content: string;
-}
-
-export interface SnippetCode {
-  name: string;
-  mainModule: string;
-  modules: SnippetModule[];
-}
+export type { SnippetCode, SnippetModule, SnippetRule, SnippetSummary, SnippetsOverview };
 
 const base = (zoneId: string) => endpoint('/zones', zoneId) + '/snippets';
 

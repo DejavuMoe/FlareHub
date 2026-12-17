@@ -380,3 +380,20 @@ export interface RulePackRemoveResult {
   removed: Array<{ phase: string; ref: string; snapshotId: string | null }>;
   failed: Array<{ phase: string; ref: string; error: string }>;
 }
+
+/** One zone of a pack's dry run on several zones (`POST /api/rule-packs/:id/dry-run`). */
+export interface RulePackZoneDryRun {
+  cfZoneId: string;
+  zoneName: string;
+  plan: PlanTier;
+  changes: number;
+  unchanged: number;
+  blocked: number;
+  items: Array<Pick<RulePackPreviewItem, 'id' | 'title' | 'status' | 'reason' | 'blockedBy'>>;
+}
+
+export interface RulePackDryRun {
+  dryRun: true;
+  pack: { id: string; name: string; version: string };
+  zones: Array<RulePackZoneDryRun | { cfZoneId: string; error: string }>;
+}

@@ -1,4 +1,7 @@
-import { DnssecPatchSchema, type DnssecState } from '@flarehub/shared';
+import {
+  DnssecPatchSchema, RuleDryRunSchema, RuleExplainSchema, RuleProbeSchema, RuleTemplateImportSchema, RuleTemplateInputSchema,
+  type DnssecState, type RuleTemplateExport,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth, requireCapability } from '../auth/session';
@@ -6,32 +9,12 @@ import { cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
 import { auditedWrite } from '../services/dev-platform';
-import { evaluateRulesetDryRun, explainExpression, MAX_EXPRESSION_LENGTH, probeLiveUrl } from '../services/rule-evaluator';
+import { evaluateRulesetDryRun, explainExpression, probeLiveUrl } from '../services/rule-evaluator';
 import {
-  TemplateImportSchema, TemplateInputSchema, createTemplate, deleteTemplate, exportTemplates, getTemplate, importTemplates,
-  listTemplates, updateTemplate,
+  createTemplate, deleteTemplate, exportTemplates, getTemplate, importTemplates, listTemplates, updateTemplate,
 } from '../services/rule-templates';
-import { SUPPORTED_PHASES } from '../services/rulesets';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
 import { readResource, zonePath, type RulesetState } from '../services/zone-resources';
-
-const DryRun = z.object({
-  phase: z.string().refine((phase) => SUPPORTED_PHASES.includes(phase), 'Unsupported ruleset phase').optional(),
-  rules: z.array(z.record(z.string(), z.unknown())).max(1000).optional(),
-  request: z.object({
-    url: z.string().max(8192),
-    method: z.string().regex(/^[a-z]+$/i).max(32).optional(),
-    ip: z.union([z.ipv4(), z.ipv6()]).optional(),
-    country: z.string().regex(/^(?:[a-z]{2}|t1)$/i).optional(),
-    userAgent: z.string().max(8192).optional(),
-    headers: z.record(z.string(), z.union([z.string().max(8192), z.array(z.string().max(8192)).max(100)])).optional(),
-    cookie: z.string().max(8192).optional(),
-    threatScore: z.number().int().min(0).max(100).optional(),
-    botScore: z.number().int().min(0).max(99).optional(),
-    verifiedBot: z.boolean().optional(),
-    verifiedBotCategory: z.string().max(100).optional(),
-  }),
-});
 
 const TemplateId = z.string().uuid();
 const ExportQuery = z.object({ ids: z.string().max(20_000).optional() });
@@ -48,13 +31,13 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
   .get('/rules/templates', requireAuth, (c) => c.json({ templates: listTemplates() }))
   .get('/rules/templates/export', requireAuth, queryParams(ExportQuery), (c) => {
     const ids = c.req.valid('query').ids?.split(',').map((id) => id.trim()).filter(Boolean);
-    return c.json(exportTemplates(ids));
+    return c.json(exportTemplates(ids) satisfies RuleTemplateExport);
   })
-  .post('/rules/templates/import', requireAuth, requireCapability('rulesets:write'), jsonBody(TemplateImportSchema), async (c) => {
+  .post('/rules/templates/import', requireAuth, requireCapability('rulesets:write'), jsonBody(RuleTemplateImportSchema), async (c) => {
     const { templates, onConflict } = c.req.valid('json');
     return c.json(await importTemplates(templates, onConflict, actorFrom(c)));
   })
-  .post('/rules/templates', requireAuth, requireCapability('rulesets:write'), jsonBody(TemplateInputSchema), async (c) =>
+  .post('/rules/templates', requireAuth, requireCapability('rulesets:write'), jsonBody(RuleTemplateInputSchema), async (c) =>
     c.json({ template: await createTemplate(c.req.valid('json'), actorFrom(c)) }, 201)
   )
   .get('/rules/templates/:id', requireAuth, (c) => {
@@ -62,7 +45,7 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
     if (!template) throw new ApiError(404, 'Rule template not found');
     return c.json({ template });
   })
-  .put('/rules/templates/:id', requireAuth, requireCapability('rulesets:write'), jsonBody(TemplateInputSchema), async (c) =>
+  .put('/rules/templates/:id', requireAuth, requireCapability('rulesets:write'), jsonBody(RuleTemplateInputSchema), async (c) =>
     c.json({ template: await updateTemplate(templateIdParam(c.req.param('id')), c.req.valid('json'), actorFrom(c)) })
   )
   .delete('/rules/templates/:id', requireAuth, requireCapability('rulesets:write'), async (c) => {
@@ -70,10 +53,10 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
     await deleteTemplate(id, actorFrom(c));
     return c.json({ deleted: true, id });
   })
-  .post('/rules/explain', requireAuth, jsonBody(z.object({ expression: z.string().min(1).max(MAX_EXPRESSION_LENGTH) })), (c) =>
+  .post('/rules/explain', requireAuth, jsonBody(RuleExplainSchema), (c) =>
     c.json(explainExpression(c.req.valid('json').expression))
   )
-  .post('/zones/:zoneId/rulesets/dry-run', requireAuth, jsonBody(DryRun), async (c) => {
+  .post('/zones/:zoneId/rulesets/dry-run', requireAuth, jsonBody(RuleDryRunSchema), async (c) => {
     const ctx = await zoneFromRequest(c);
     const { phase = 'http_request_firewall_custom', rules, request } = c.req.valid('json');
     const draft = rules ?? ((await readResource(ctx, { type: 'ruleset', key: phase })) as RulesetState).rules;
@@ -82,7 +65,7 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
   .post(
     '/zones/:zoneId/rulesets/probe',
     requireAuth,
-    jsonBody(z.object({ url: z.string().max(8192), method: z.enum(['HEAD', 'GET']).default('HEAD') })),
+    jsonBody(RuleProbeSchema),
     async (c) => {
       const ctx = await zoneFromRequest(c);
       const { url, method } = c.req.valid('json');

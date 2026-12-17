@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RulesetRule } from './rulesets';
 import { pattern } from './validation';
 import type { PlanTier } from './zone-settings';
 
@@ -18,17 +19,14 @@ export const ACCOUNT_WAF_LIMITS = {
   rulesPerRuleset: 100,
 } as const;
 
-/**
- * A custom ruleset of the account. The server passes its rules through as Cloudflare returns them; the web app reads
- * them with the rule editor's type (`Rule`).
- */
-export interface AccountRuleset<Rule = Record<string, unknown>> {
+/** A custom ruleset of the account; its rules pass through as Cloudflare returns them. */
+export interface AccountRuleset {
   id: string;
   name: string;
   description: string;
   version: string | null;
   last_updated: string | null;
-  rules: Rule[];
+  rules: RulesetRule[];
 }
 
 /** A deployment: an `execute` rule of the account entry point. */
@@ -45,12 +43,12 @@ export interface AccountWafDeployment {
 }
 
 /** `GET /api/accounts/:accountId/rules/waf`. */
-export interface AccountWafOverview<Rule = Record<string, unknown>> {
+export interface AccountWafOverview {
   plan: PlanTier;
   /** Account rulesets need an Enterprise zone in the account. */
   available: boolean;
   limits: { rulesets: number; rulesPerRuleset: number };
-  rulesets: Array<AccountRuleset<Rule>>;
+  rulesets: AccountRuleset[];
   entrypointId: string | null;
   /** In evaluation order. */
   deployments: AccountWafDeployment[];

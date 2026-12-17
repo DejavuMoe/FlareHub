@@ -166,3 +166,4 @@ export * from './zones';
 export * from './ssl';
 export * from './analytics';
 export * from './dns-settings';
+export * from './rulesets';

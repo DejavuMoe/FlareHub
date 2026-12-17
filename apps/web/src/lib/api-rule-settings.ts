@@ -2,28 +2,10 @@
  * Rules settings API client: Managed Transforms (/api/zones/:zoneId/managed-transforms) and URL normalization
  * (/api/zones/:zoneId/url-normalization).
  */
-import type { ManagedTransformDirection, UpdateManagedTransformsInput, UrlNormalizationInput, UrlNormalizationScope, UrlNormalizationType } from '@flarehub/shared';
-import { api, endpoint, type PlanId } from './api';
+import type { ManagedTransform, ManagedTransforms, UpdateManagedTransformsInput, UrlNormalization, UrlNormalizationInput } from '@flarehub/shared';
+import { api, endpoint } from './api';
 
-export interface ManagedTransform {
-  id: string;
-  direction: ManagedTransformDirection;
-  enabled: boolean;
-  /** A transform it conflicts with is on: it cannot be turned on until that one is off. */
-  has_conflict: boolean;
-  conflicts_with: string[];
-}
-
-export interface ManagedTransforms {
-  plan: PlanId;
-  /** Only the transforms the zone's plan and products allow; request ones first. */
-  transforms: ManagedTransform[];
-}
-
-export interface UrlNormalization {
-  type: UrlNormalizationType;
-  scope: UrlNormalizationScope;
-}
+export type { ManagedTransform, ManagedTransforms, UrlNormalization };
 
 const zone = (zoneId: string) => endpoint('/zones', zoneId);
 

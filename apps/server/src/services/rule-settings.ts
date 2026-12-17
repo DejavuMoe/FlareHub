@@ -1,7 +1,7 @@
 import {
   MANAGED_REQUEST_TRANSFORMS, MANAGED_RESPONSE_TRANSFORMS, URL_NORMALIZATION_SCOPES, URL_NORMALIZATION_TYPES,
-  type ManagedTransformDirection, type UpdateManagedTransformsInput, type UrlNormalizationInput,
-  type UrlNormalizationScope, type UrlNormalizationType,
+  type ManagedTransform, type ManagedTransformDirection, type ManagedTransforms, type UpdateManagedTransformsInput, type UrlNormalization,
+  type UrlNormalizationInput, type UrlNormalizationScope,
 } from '@flarehub/shared';
 import { cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
@@ -11,26 +11,6 @@ import { zonePath } from './zone-resources';
 // ---------------------------------------------------------------------------------------
 // Managed Transforms (`/zones/{zone_id}/managed_headers`) and URL normalization (`/zones/{zone_id}/url_normalization`).
 // ---------------------------------------------------------------------------------------
-
-export interface ManagedTransform {
-  id: string;
-  direction: ManagedTransformDirection;
-  enabled: boolean;
-  /** On while a transform it conflicts with is on: it cannot be turned on until that one is off. */
-  has_conflict: boolean;
-  conflicts_with: string[];
-}
-
-export interface ManagedTransforms {
-  plan: ZoneContext['plan'];
-  /** Only the transforms the zone's plan and products allow, request ones first, each in display order. */
-  transforms: ManagedTransform[];
-}
-
-export interface UrlNormalization {
-  type: UrlNormalizationType;
-  scope: UrlNormalizationScope;
-}
 
 const HEADERS = '/managed_headers';
 const NORMALIZATION = '/url_normalization';

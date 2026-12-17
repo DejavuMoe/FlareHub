@@ -95,3 +95,49 @@ export const UpdateErrorPageSchema = z.object({
   }
 });
 export type UpdateErrorPageInput = z.input<typeof UpdateErrorPageSchema>;
+
+// ---- Answers of `/api/zones/:zoneId/{error-assets,error-pages}` --------------------------------------
+
+export interface ErrorAsset {
+  name: string;
+  description: string;
+  url: string;
+  last_updated: string | null;
+  size_bytes: number | null;
+}
+
+/** A rule of the custom errors phase that serves an asset. */
+export interface AssetUse {
+  asset: string;
+  ruleId: string | null;
+  description: string;
+  enabled: boolean;
+}
+
+export interface ErrorAssetsOverview {
+  plan: PlanTier;
+  /** Assets this zone may hold (0 on Free). */
+  limit: number;
+  assets: ErrorAsset[];
+  /** Which rules serve which asset. */
+  uses: AssetUse[];
+}
+
+/** One of Cloudflare's own error, challenge or block pages. */
+export interface ErrorPage {
+  id: ErrorPageId;
+  description: string;
+  state: 'default' | 'customized';
+  /** The page's URL; may stay set after a return to the default page. */
+  url: string;
+  /** Tokens the custom page must contain, such as `::CAPTCHA_BOX::`. */
+  required_tokens: string[];
+  modified_on: string | null;
+}
+
+export interface ErrorPagesOverview {
+  plan: PlanTier;
+  /** Whether the plan lets the zone replace its error pages (Pro and up). */
+  available: boolean;
+  pages: ErrorPage[];
+}

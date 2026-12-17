@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
-  BULK_REDIRECT_KEY, BULK_REDIRECT_PHASE, BULK_REDIRECT_RULE_LIMITS, bulkRedirectExpression,
+  BULK_REDIRECT_KEY, BULK_REDIRECT_PHASE, BULK_REDIRECT_RULE_LIMITS, bulkRedirectExpression, type BulkRedirectRule, type BulkRedirectsOverview,
 } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { accountPath, type AccountContext } from './dev-platform';
 import { accountPlan, listLists, type RuleList } from './rule-lists';
 import { writableRule } from './zone-resources';
-import type { PlanId } from './zone-context';
 
 // ---------------------------------------------------------------------------------------
 // Bulk Redirects: /accounts/{account_id}/rulesets/phases/http_request_redirect/entrypoint
@@ -17,25 +16,6 @@ import type { PlanId } from './zone-context';
 // ---------------------------------------------------------------------------------------
 
 type RawRule = Record<string, unknown>;
-
-export interface BulkRedirectRule {
-  id: string;
-  description: string;
-  enabled: boolean;
-  /** The redirect list the rule looks up, if it names one. */
-  list: string | null;
-  expression: string;
-  /** The expression is not the plain `http.request.full_uri in $list` (written elsewhere, kept as it is). */
-  customExpression: boolean;
-  last_updated: string | null;
-}
-
-export interface BulkRedirectsOverview {
-  rulesetId: string | null;
-  plan: PlanId;
-  limit: number;
-  rules: BulkRedirectRule[];
-}
 
 export interface BulkRedirectInput {
   description: string;

@@ -1,6 +1,9 @@
 import {
   LIST_QUOTAS, listItemKey, listItemsSchema, type ListItemInput, type ListKind, type FieldIssue, fieldIssues,
+  type ListOperation, type RuleList, type RuleListItem,
 } from '@flarehub/shared';
+
+export type { ListOperation, RuleList, RuleListItem };
 import { sqlite } from '../db';
 import { cfFetch, type CfEnvelope } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
@@ -15,34 +18,6 @@ import { normalizePlan, type PlanId } from './zone-context';
 // a few seconds for the operation so the usual edit reads back at once; a slow one is returned still pending and
 // the panel polls `/operations/:id`.
 // ---------------------------------------------------------------------------------------
-
-export interface RuleList {
-  id: string;
-  name: string;
-  description: string;
-  kind: ListKind;
-  num_items: number;
-  num_referencing_filters: number;
-  created_on: string;
-  modified_on: string;
-}
-
-export interface RuleListItem {
-  id: string;
-  created_on?: string;
-  modified_on?: string;
-  comment?: string;
-  ip?: string;
-  hostname?: { url_hostname: string; exclude_exact_hostname?: boolean };
-  asn?: number;
-  redirect?: Record<string, unknown>;
-}
-
-export interface ListOperation {
-  id: string;
-  status: 'pending' | 'running' | 'completed' | 'failed';
-  error?: string;
-}
 
 const LISTS = '/rules/lists';
 const ITEMS_PAGE = 500;
