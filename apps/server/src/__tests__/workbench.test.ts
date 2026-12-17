@@ -444,6 +444,7 @@ describe('workbench setup', () => {
       'analytics_archive_policies',
       'analytics_http_series',
       'analytics_dns_series',
+      'analytics_security_series',
       'openapi_meta',
       'openapi_operations',
       'openapi_operations_fts',

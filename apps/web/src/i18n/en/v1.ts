@@ -258,7 +258,7 @@ export const enV1 = {
   cachedPercent: "Cached %",
   statusCodes: "Status codes",
   longTermArchive: "Long-term archive",
-  longTermArchiveDescription: "Opt-in: periodically copy analytics into local SQLite to keep history beyond Cloudflare's retention.",
+  longTermArchiveDescription: "Opt-in: periodically copy analytics and security event counts into local SQLite to keep history beyond Cloudflare's retention.",
   archiveEnabled: "Archive analytics locally",
   lastPulled: "Last pulled",
   granularity: "Granularity",
@@ -268,7 +268,7 @@ export const enV1 = {
   daysCount: "{{count}} days",
   daysCount_one: "{{count}} day",
   archiveNow: "Archive now",
-  archivePulled: "Archived {{http}} HTTP and {{dns}} DNS buckets ({{pruned}} pruned).",
+  archivePulled: "Archived {{http}} HTTP, {{dns}} DNS and {{security}} security event buckets ({{pruned}} pruned).",
 
   // Snapshots
   snapshots: "Snapshots",

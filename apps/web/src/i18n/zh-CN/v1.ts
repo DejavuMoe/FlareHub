@@ -252,7 +252,7 @@ export const zhCNV1 = {
   cachedPercent: "缓存占比",
   statusCodes: "状态码分布",
   longTermArchive: "长期归档",
-  longTermArchiveDescription: "可选：定期将分析数据复制到本地 SQLite，突破 Cloudflare 官方留存期限。",
+  longTermArchiveDescription: "可选：定期将分析数据与安全事件计数复制到本地 SQLite，突破 Cloudflare 官方留存期限。",
   archiveEnabled: "本地归档分析数据",
   lastPulled: "上次拉取",
   granularity: "粒度",
@@ -262,7 +262,7 @@ export const zhCNV1 = {
   daysCount: "{{count}} 天",
   daysCount_one: "{{count}} 天",
   archiveNow: "立即归档",
-  archivePulled: "已归档 {{http}} 个 HTTP 与 {{dns}} 个 DNS 时间桶（清理 {{pruned}} 个）。",
+  archivePulled: "已归档 {{http}} 个 HTTP、{{dns}} 个 DNS 与 {{security}} 个安全事件时间桶（清理 {{pruned}} 个）。",
 
   snapshots: "快照",
   snapshotsDescription: "每次写入前自动保存的状态。可与实时状态对比，并一键回滚。",
