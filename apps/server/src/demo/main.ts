@@ -11,6 +11,7 @@ import { startDriftScheduler } from '../services/drift';
 import { startRegistrarReminders } from '../services/registrar-reminders';
 import { ACCOUNTS, OWNER } from './data';
 import { demoStats, installFakeCloudflare } from './fake-cloudflare';
+import { answerDemoStreamUpload, DEMO_STREAM_UPLOAD_PATH } from './fake-stream';
 import { dnsLookupsOffline } from './offline';
 import { configuredLatencyMs, setLatencyEnabled } from './router';
 import { DEMO_USERS, failedSeedSteps, seedDemo } from './seed';
@@ -35,7 +36,10 @@ const server = Bun.serve({
   idleTimeout: 60,
   fetch(request) {
     // Diagnostics for the verification script; not part of the product API.
-    if (new URL(request.url).pathname === '/__demo/stats') return Response.json(demoStats());
+    const { pathname } = new URL(request.url);
+    if (pathname === '/__demo/stats') return Response.json(demoStats());
+    // Stands in for Stream's one-time upload URL, so a browser upload in the demo stays on this machine.
+    if (pathname.startsWith(DEMO_STREAM_UPLOAD_PATH)) return answerDemoStreamUpload(request);
     return app.fetch(request);
   },
 });

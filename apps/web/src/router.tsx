@@ -306,6 +306,18 @@ const secretsStore = createRoute({
   validateSearch: resourceSearch,
   component: lazyRouteComponent(() => import('./pages/secrets-store'), 'SecretsStorePage'),
 });
+const images = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/images',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/images'), 'ImagesPage'),
+});
+const stream = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/stream',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/stream'), 'StreamPage'),
+});
 const tunnels = createRoute({
   getParentRoute: () => authLayout,
   path: '/tunnels',
@@ -359,7 +371,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, hyperdrive, vectorize, secretsStore, queues, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, apiTokens, members, billing, turnstile, logpush, workflows, aiModels, aiGateway, registrar, alerts, jobs, legacyDev, legacyNetwork, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, hyperdrive, vectorize, secretsStore, images, stream, queues, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, apiTokens, members, billing, turnstile, logpush, workflows, aiModels, aiGateway, registrar, alerts, jobs, legacyDev, legacyNetwork, drift, ...legacy,
   ]),
 ]);
 
