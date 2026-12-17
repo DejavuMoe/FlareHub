@@ -80,6 +80,7 @@ export const enForm = {
   fv_tokenPermissions: "Choose at least one permission",
   fv_tokenExpiry: "Pick an expiry date in the future, after the start date",
   fv_tokenScope: "These permissions do not apply to the chosen resources",
+  fv_splitTotal: "The shares must add up to 100%",
   fv_rulePath: "Use * or a path starting with /",
   fv_pageAddress: "Enter a page address, such as example.com/pricing",
   fv_outsideZone: "Only pages of this domain and its subdomains can be tested",

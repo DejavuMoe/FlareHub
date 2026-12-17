@@ -11,6 +11,7 @@ import { enCachePerformance } from './cache-performance';
 import { enObservatory } from './observatory';
 import { enWebAnalytics } from './web-analytics';
 import { enTurnstile } from './turnstile';
+import { enWorkerVersions } from './worker-versions';
 import { enRegistrar } from './registrar';
 import { enAlerts } from './alerts';
 import { enBilling } from './billing';
@@ -40,5 +41,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enApiTokens, ...enMembers, ...enBilling, ...enTurnstile, ...enEmailSending, ...enQueues, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enApiTokens, ...enMembers, ...enBilling, ...enTurnstile, ...enWorkerVersions, ...enEmailSending, ...enQueues, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
 };

@@ -120,3 +120,4 @@ export * from './cf-audit';
 export * from './members';
 export * from './api-tokens';
 export * from './queues';
+export * from './worker-versions';

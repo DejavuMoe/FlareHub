@@ -302,8 +302,6 @@ export const computeApi = {
   versions: (accountId: string, name: string, page: number, signal?: AbortSignal) =>
     api<{ versions: WorkerVersion[]; page: number; hasMore: boolean }>(
       worker(accountId, name, '/versions') + qs({ page, perPage: WORKER_VERSIONS_PAGE_SIZE }), { signal }),
-  deployVersion: (accountId: string, name: string, input: { versionId: string; message?: string }) =>
-    api<{ deployment: WorkerDeployment }>(worker(accountId, name, '/deployments'), { method: 'POST', body: input }),
   content: (accountId: string, name: string, signal?: AbortSignal) =>
     api<WorkerContent>(worker(accountId, name, '/content'), { signal }),
   putContent: (accountId: string, name: string, input: { format: 'modules' | 'service-worker'; mainModule: string; modules: Array<{ name: string; contentType: string; content: string }> }) =>
