@@ -15,7 +15,7 @@ const SECRET_PATTERNS: RegExp[] = [
   /\b(x-auth-key|x-auth-user-service-key|authorization|api[_-]?key|api[_-]?token|token|secret|password)\b(\s*["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi,
   // Long opaque token-like runs (Cloudflare API tokens are 40 chars, Global API Keys 37 hex).
   // 32-char hex ids (zone/account ids) are shorter than the threshold and stay readable.
-  /[A-Za-z0-9_\-]{36,}/g,
+  /[A-Za-z0-9_-]{36,}/g,
 ];
 
 function escapeRegExp(s: string): string {

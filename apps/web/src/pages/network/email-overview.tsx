@@ -23,7 +23,7 @@ import { DataTable } from '../../components/data-table';
 const dnsVariants: Record<EmailDnsState, 'success' | 'warning' | 'error'> = { ok: 'success', mismatch: 'warning', missing: 'error' };
 
 function StatValue({ loading, children }: { loading: boolean; children: ReactNode }) {
-  return loading ? <span className="fh-skeleton inline-block h-6 w-10 align-middle" /> : <>{children}</>;
+  return loading ? <span className="fh-skeleton inline-block h-6 w-10 align-middle" /> : children;
 }
 
 /** Writes that return fresh settings: update the cached overview and re-check DNS. */

@@ -174,6 +174,7 @@ export function R2CorsTab({ accountId, bucket }: { accountId: string; bucket: Bu
     setJsonError(null);
     setShowErrors(false);
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load fresh server rules unless the user is editing
   useEffect(() => { if (cors.data && !dirty) reset(cors.data.rules); }, [cors.data]);
 
   const save = useMutation({

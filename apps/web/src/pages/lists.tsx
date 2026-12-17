@@ -329,6 +329,7 @@ function ItemsPanel({ accountId, list, canWrite }: { accountId: string; list: Ru
   const search = useDebounced(input.trim());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ item?: RuleListItem } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear the selection when the listing changes
   useEffect(() => setSelected(new Set()), [search, list.id]);
 
   const items = useInfiniteQuery({

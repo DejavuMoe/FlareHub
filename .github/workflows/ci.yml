@@ -23,6 +23,7 @@ jobs:
           node-version: 24
       - uses: jdx/mise-action@v3
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
       - run: pnpm -r typecheck
       - run: bun test
         working-directory: apps/server

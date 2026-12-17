@@ -5,7 +5,7 @@ import { Collapsible } from '@cloudflare/kumo/components/collapsible';
 import { Input } from '@cloudflare/kumo/components/input';
 import { LayerCard } from '@cloudflare/kumo/components/layer-card';
 import { Table } from '@cloudflare/kumo/components/table';
-import { CF_AUTH_TYPES, CreateCredentialSchema, UpdateCredentialSchema } from '@flarehub/shared';
+import { type CF_AUTH_TYPES, CreateCredentialSchema, UpdateCredentialSchema } from '@flarehub/shared';
 import {
   ArrowClockwiseIcon, ArrowSquareOutIcon, BookOpenTextIcon, CaretDownIcon, GlobeSimpleIcon, KeyIcon, PencilSimpleIcon,
   PlusIcon, SealCheckIcon, TrashIcon,

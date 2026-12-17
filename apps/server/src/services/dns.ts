@@ -406,7 +406,7 @@ export async function reviewScannedRecords(
 // ---------------------------------------------------------------------------------------
 
 export function normalizeName(name: string, zoneName: string): string {
-  let n = name.trim().toLowerCase();
+  const n = name.trim().toLowerCase();
   const zone = zoneName.toLowerCase().replace(/\.$/, '');
   if (n === '@' || n === '') return zone;
   if (n.endsWith('.')) return n.slice(0, -1);

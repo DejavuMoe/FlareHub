@@ -74,7 +74,7 @@ export function CachePerformancePanel({ zoneId }: { zoneId: string }) {
     mutationFn: () => cachePerformanceApi.clearReserve(zoneId),
     onSuccess: ({ clear: started }) => {
       setConfirmClear(false);
-      queryClient.setQueryData<CachePerformance>(key, (data) => data && data.cacheReserve.available
+      queryClient.setQueryData<CachePerformance>(key, (data) => data?.cacheReserve.available
         ? { ...data, cacheReserve: { ...data.cacheReserve, clear: started } } : data);
       void queryClient.invalidateQueries({ queryKey: key });
     },

@@ -23,7 +23,7 @@ export interface AuthPrincipal {
 export async function loadPrincipal(userId: string): Promise<AuthPrincipal | null> {
   const userRows = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   const user = userRows[0];
-  if (!user || user.status !== 'active') return null;
+  if (user?.status !== 'active') return null;
 
   const bindingRows = await db
     .select({

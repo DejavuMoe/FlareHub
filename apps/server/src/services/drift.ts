@@ -64,7 +64,7 @@ export function serializeDriftRun({ diffJson, ...run }: Run) {
   return { ...run, diff: JSON.parse(diffJson) as DriftDiff[] };
 }
 
-async function dispatchDriftAlert(zone: ZoneContext['zone'], diff: DriftDiff[], runId: string): Promise<boolean> {
+async function dispatchDriftAlert(zone: ZoneContext['zone'], diff: DriftDiff[]): Promise<boolean> {
   const title = `Configuration drift detected on ${zone.name}`;
   const body = diff.map(({ target, actual, expected }) =>
     `${target}: ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`
@@ -125,7 +125,7 @@ async function saveRun(monitor: Monitor, priority: RequestPriority, ctx?: ZoneCo
   });
 
   if (zone && diff.length && monitor.alertOnDrift) {
-    const notified = await dispatchDriftAlert(zone, diff, run.id).catch(() => {
+    const notified = await dispatchDriftAlert(zone, diff).catch(() => {
       log.warn('drift alert could not be dispatched', run.id);
       return false;
     });

@@ -122,7 +122,7 @@ export async function startReserveClear(ctx: ZoneContext, actor: Actor): Promise
   const value = await readResource(ctx, { type: 'cache_reserve' });
   if (value === 'on') throw new ApiError(409, 'Turn Cache Reserve off before clearing it', { code: 'reserve_on' });
   const current = await reserveClearStatus(ctx);
-  if (current && current.state.toLowerCase().startsWith('in')) {
+  if (current?.state.toLowerCase().startsWith('in')) {
     throw new ApiError(409, 'A Cache Reserve clear is already running', { code: 'clear_running' });
   }
   return auditedWrite(

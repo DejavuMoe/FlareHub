@@ -82,7 +82,7 @@ const aliases: Record<string, string> = {
 };
 
 function tokenize(expression: string) {
-  const lex = /\s+|r(#{0,255})"|"(?:(?:[^"\\]|\\[\s\S]))*"|&&|\|\||==|!=|>=|<=|[!~<>(){},\[\]]|[^\s"(){}\[\],!~<>=&|]+/gy;
+  const lex = /\s+|r(#{0,255})"|"(?:(?:[^"\\]|\\[\s\S]))*"|&&|\|\||==|!=|>=|<=|[!~<>(){},[\]]|[^\s"(){}[\],!~<>=&|]+/gy;
   const tokens: { raw: string; start: number; end: number; string?: string }[] = [];
   while (lex.lastIndex < expression.length) {
     const start = lex.lastIndex;

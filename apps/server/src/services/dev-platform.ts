@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import type { Capability } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, type AuthPrincipal } from '../auth/rbac';
-import { cfFetch, cfFetchAll, cfSendOk, CloudflareApiError, type CfAuth, type CfResultInfo } from '../cloudflare/client';
+import { cfSendOk, CloudflareApiError, type CfAuth, type CfResultInfo } from '../cloudflare/client';
 import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
 import type { RequestPriority } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';

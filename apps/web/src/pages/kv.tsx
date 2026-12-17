@@ -252,7 +252,7 @@ function KeyDetail({ accountId, namespace, keyItem, canWrite, onClose, onEdit, o
   });
   const data = value.data;
   const pretty = useMemo(() => {
-    if (!data || data.encoding !== 'utf8' || data.truncated) return null;
+    if (data?.encoding !== 'utf8' || data.truncated) return null;
     try { return JSON.stringify(JSON.parse(data.value), null, 2); } catch { return null; }
   }, [data]);
   const [mode, setMode] = useState<'pretty' | 'raw'>('pretty');
@@ -318,9 +318,11 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
   const { t, i18n } = useTranslation();
   const [input, setInput] = useState(prefix);
   const debounced = useDebounced(input);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: react to the debounced input only
   useEffect(() => { if (debounced !== prefix) onPrefix(debounced); }, [debounced]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<KeyDialog | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear the selection when the listing changes
   useEffect(() => setSelected(new Set()), [prefix, namespace.id]);
 
   const keys = useInfiniteQuery({

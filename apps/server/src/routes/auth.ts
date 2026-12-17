@@ -309,7 +309,7 @@ export const authRoutes = new Hono<AppEnv>()
     const principal = c.get('principal');
     const body = c.req.valid('json');
     const user = db.select().from(users).where(eq(users.id, principal.userId)).get();
-    if (!user || !user.totpEnabled || !user.totpSecretEnc) return c.json({ error: 'TOTP is not enabled' }, 400);
+    if (!user?.totpEnabled || !user.totpSecretEnc) return c.json({ error: 'TOTP is not enabled' }, 400);
 
     let ok = false;
     if (body.code) {
@@ -451,7 +451,7 @@ export const authRoutes = new Hono<AppEnv>()
     }
 
     const user = db.select().from(users).where(eq(users.id, passkey.userId)).get();
-    if (!user || user.status !== 'active') {
+    if (user?.status !== 'active') {
       noteAuthFailure({ ip });
       return c.json({ error: 'User disabled or not found' }, 401);
     }

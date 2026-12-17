@@ -330,8 +330,10 @@ export function ExpressionField({ zoneId, accountId, phase, value, onChange, reg
           onBlur={() => setCaret(null)}
           onKeyDown={onKeyDown}
         />
+        {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: an ARIA combobox listbox; focus stays in the input */}
         {suggestions.length > 0 && <ul id={listboxId} role="listbox" aria-label={t('rul_listSuggestions')}
           className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-lg border border-kumo-line bg-kumo-base p-1 shadow-lg">
+          {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole lint/a11y/useFocusableInteractive: options are reached through aria-activedescendant, never focused */}
           {suggestions.map((choice, index) => <li key={choice.name} id={`${listboxId}-${index}`} role="option" aria-selected={index === highlighted}
             className={'flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm ' + (index === highlighted ? 'bg-kumo-tint' : '')}
             onMouseDown={(event) => {

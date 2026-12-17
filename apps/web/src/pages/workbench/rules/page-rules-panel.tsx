@@ -186,7 +186,7 @@ function ConvertDialog({ rule, canWrite, onClose, onDraft, onSettings }: {
             onClick={() => onDraft(draft.phase, draft.rule as RulesetRule)}>{t('pr_openDraft')}</Button>}
         </div>
         <pre className="code-block m-0 max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs">{draft.rule.expression}</pre>
-        <pre className="code-block m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs" aria-label={t('pr_parameters')}>
+        <pre className="code-block m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs" role="region" tabIndex={0} aria-label={t('pr_parameters')}>
           {JSON.stringify(draft.rule.action_parameters, null, 2)}
         </pre>
       </section>)}

@@ -252,7 +252,7 @@ function OrderDialog({ zoneId, certificates, onClose }: { zoneId: string; certif
       <ol className="m-0 grid list-none gap-2 p-0" aria-label={t('cc_orderTitle')}>
         {order.map((certificate, index) => <li key={certificate.id}
           className="flex items-center gap-3 rounded-md border border-kumo-line px-3 py-2">
-          <span className="w-6 shrink-0 text-center font-mono text-sm tabular-nums text-kumo-subtle" aria-label={t('cc_priorityN', { n: index + 1 })}>{index + 1}</span>
+          <span className="w-6 shrink-0 text-center font-mono text-sm tabular-nums text-kumo-subtle"><span aria-hidden="true">{index + 1}</span><span className="sr-only">{t('cc_priorityN', { n: index + 1 })}</span></span>
           <div className="min-w-0 flex-1"><Hosts hosts={certificate.hosts} /></div>
           <span className="flex shrink-0 gap-1">
             <Button size="xs" shape="square" icon={ArrowUpIcon} disabled={index === 0 || save.isPending}

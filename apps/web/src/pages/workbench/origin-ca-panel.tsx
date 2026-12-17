@@ -84,7 +84,7 @@ export function PemBlock({ label, text, filename }: { label: string; text: strin
         <Button size="xs" icon={DownloadSimpleIcon} onClick={() => downloadText(filename, text, 'application/x-pem-file')}>{t('oca_download')}</Button>
       </span>
     </div>
-    <pre className="code-block max-h-40 overflow-auto text-xs" tabIndex={0} aria-label={label}>{text}</pre>
+    <pre className="code-block max-h-40 overflow-auto text-xs" role="region" tabIndex={0} aria-label={label}>{text}</pre>
   </div>;
 }
 

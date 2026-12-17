@@ -252,7 +252,7 @@ export async function auditTweaks(ctx: ZoneContext): Promise<TweakAuditEntry[]> 
       recommended: t.recommended,
       purgeRecommended: t.purgeRecommended,
     };
-    if (!s || !s.ok) {
+    if (!s?.ok) {
       return { ...base, current: null, compliant: null, error: s ? errorText(s.error, ctx) : 'Not read' };
     }
     const current = t.read(s.state);
@@ -391,7 +391,7 @@ export async function dryRunBlueprintOnZone(ctx: ZoneContext, items: BlueprintIt
       return { ...base, before: null, action: 'skip' as const, reason: `Not available on the ${ctx.plan} plan` };
     }
     const s = states.get(refId(def.resource));
-    if (!s || !s.ok) {
+    if (!s?.ok) {
       return { ...base, before: null, action: 'error' as const, reason: s ? errorText(s.error, ctx) : 'Not read' };
     }
     const before = def.read(s.state);
@@ -605,7 +605,7 @@ export async function runBlueprintJob(
           zoneItems.map((i) => resolveTarget(i.target)?.resource).filter((x): x is ResourceRef => !!x)
         );
         const s = states.get(refId(def.resource));
-        if (!s || !s.ok) throw s ? s.error : new Error('State not read');
+        if (!s?.ok) throw s ? s.error : new Error('State not read');
         const res = await applyTarget(ctx, def, valueOf.get(r.target), actor, {
           currentState: s.state,
           action: 'blueprint.apply',
