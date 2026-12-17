@@ -271,6 +271,29 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     await ctx.send('DELETE', `/api/rules/templates/${templateId}`);
   }
   ctx.check(templateId, 'rule template create returns an id', JSON.stringify(template).slice(0, 160));
+  // Web Analytics: every account reads; on Northwind a host site is added, gets a rule refused, and is deleted, and a
+  // rule is added to and removed from the apex site.
+  for (const account of ctx.accounts) {
+    const rum = `/api/accounts/${account.cfAccountId}/web-analytics`;
+    const overview = await ctx.get(rum);
+    ctx.check(Array.isArray(overview?.sites) && Array.isArray(overview?.zones), `${account.name}: Web Analytics sites`, JSON.stringify(overview).slice(0, 160));
+    if (account.name !== 'Northwind Trading') continue;
+    const apex = overview.sites.find((site: any) => site.name === 'northwind.example');
+    ctx.check(apex?.autoInstall && apex.rules?.length > 0 && apex.snippet?.includes('cloudflareinsights'), 'the Northwind apex has an injected Web Analytics site with rules', JSON.stringify(apex).slice(0, 160));
+    const added = await ctx.send('POST', `${rum}/sites`, { kind: 'host', host: 'verify.example.org' }, { expect: 201 });
+    const tag = added?.site?.siteTag;
+    ctx.check(tag && added.site.autoInstall === false, 'a host Web Analytics site is added', JSON.stringify(added).slice(0, 160));
+    if (tag) {
+      await ctx.send('POST', `${rum}/sites/${tag}/rules`, { host: 'verify.example.org', paths: ['*'] }, { expect: 400 });
+      await ctx.send('PATCH', `${rum}/sites/${tag}`, { enabled: false }, { expect: 400 });
+      await ctx.send('DELETE', `${rum}/sites/${tag}`, undefined, { expect: 204 });
+    }
+    if (apex) {
+      const rule = (await ctx.send('POST', `${rum}/sites/${apex.siteTag}/rules`, { host: 'northwind.example', paths: ['/verify/*'], inclusive: false }, { expect: 201 }))?.rule;
+      ctx.check(rule?.id && rule.inclusive === false, 'a Web Analytics rule is added', JSON.stringify(rule).slice(0, 160));
+      if (rule?.id) await ctx.send('DELETE', `${rum}/sites/${apex.siteTag}/rules/${rule.id}`, undefined, { expect: 204 });
+    }
+  }
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);
