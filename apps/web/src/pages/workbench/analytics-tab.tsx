@@ -11,6 +11,29 @@ import { Panel, Segmented, SettingRow, compactNumber, formatBytes, niceCeil } fr
 import { analyticsApi, queryClient, type AnalyticsRange, type ArchivePolicy, type Granularity } from '../../lib/api';
 import { notify } from '../../lib/toast';
 import { useCan } from '../../components/access';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { SpeedView } from './speed-view';
+
+const route = getRouteApi('/_app/zones/$zoneId');
+const VIEWS = ['traffic', 'speed'] as const;
+type View = (typeof VIEWS)[number];
+
+/** `view`: traffic (the default) or Observatory speed tests (`speed`, with `item` the chosen page). */
+export function AnalyticsTab({ zoneId }: { zoneId: string }) {
+  const { t } = useTranslation();
+  const search = route.useSearch();
+  const navigate = useNavigate();
+  const view: View = search.view === 'speed' ? 'speed' : 'traffic';
+  const setView = (next: View) => void navigate({
+    to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'analytics' as const, view: next === 'traffic' ? undefined : next, item: undefined }),
+    replace: true,
+  });
+  return <div className="grid gap-4">
+    <Segmented label={t('an_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
+      options={VIEWS.map((value) => ({ value, label: t('an_view_' + value) }))} />
+    {view === 'traffic' ? <TrafficView zoneId={zoneId} /> : <SpeedView zoneId={zoneId} />}
+  </div>;
+}
 
 const RANGES: AnalyticsRange[] = ['24h', '7d', '30d', 'archive'];
 
@@ -127,7 +150,7 @@ function ArchivePanel({ zoneId, canWrite }: { zoneId: string; canWrite: boolean 
   </Panel>;
 }
 
-export function AnalyticsTab({ zoneId }: { zoneId: string }) {
+function TrafficView({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
   const canWrite = useCan('tweaks:write');
   const [range, setRange] = useState<AnalyticsRange>('24h');

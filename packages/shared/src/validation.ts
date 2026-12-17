@@ -145,7 +145,8 @@ export function optionalFormatted(name: PatternName) {
  * key from this list (the web has a message for each).
  */
 export type IssueKey = 'required' | 'ipv4' | 'ipv6' | 'mismatch' | 'json' | 'nothingToUpdate' | 'httpsUrl' | 'scopeRequired'
-  | 'samePassword' | 'wrongPassword' | 'taken' | 'duplicate' | 'noSuchList' | 'notRedirectList' | 'tooBig' | 'quota' | 'webUrl';
+  | 'samePassword' | 'wrongPassword' | 'taken' | 'duplicate' | 'noSuchList' | 'notRedirectList' | 'tooBig' | 'quota' | 'webUrl'
+  | 'pageAddress' | 'outsideZone' | 'regionNotInPlan';
 
 export function keyed(key: IssueKey) {
   return { params: { key } };

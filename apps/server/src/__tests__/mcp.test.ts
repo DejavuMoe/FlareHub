@@ -76,6 +76,11 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       const result = path.endsWith('/dns_records') && method === 'GET' ? []
         : path.endsWith('/settings/http3') ? { id: 'http3', value: 'off', editable: true }
         : path.endsWith('/argo/smart_routing') ? { id: 'smart_routing', value: 'off', editable: false }
+        : path.endsWith('/speed_api/availabilities') ? { quota: { remainingTests: 7, quotasPerPlan: { value: { free: 10 } }, remainingSchedules: 1, scheduleQuotasPerPlan: { value: { free: 1 } } },
+          regions: [{ value: 'us-central1', label: 'Iowa, USA' }], regionsPerPlan: { free: [{ value: 'us-central1', label: 'Iowa, USA' }] } }
+        : path.endsWith('/speed_api/pages') ? [{ url: 'a.example.test', region: { value: 'us-central1', label: 'Iowa, USA' }, scheduleFrequency: 'WEEKLY',
+          tests: [{ id: 't1', date: '2026-12-16T00:00:00Z', url: 'a.example.test', region: { value: 'us-central1', label: 'Iowa, USA' },
+            mobileReport: { state: 'COMPLETE', performanceScore: 71, lcp: 2400 }, desktopReport: { state: 'FAILED', error: { code: 'NOT_REACHABLE', detail: 'down' } } }] }]
         : path.endsWith('/client_certificates') ? [{ id: 'mtls-1', common_name: 'device-1', status: 'active', certificate: 'CLIENT-PEM', expires_on: '2027-02-01T00:00:00Z' }]
         : path.endsWith('/certificate_authorities/hostname_associations') ? { hostnames: ['api.a.example.test'] }
         : path.endsWith('/secondary_dns/outgoing/status') ? 'Enabled'
@@ -226,7 +231,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(31);
+      expect((await discovered.json() as any).result.tools).toHaveLength(32);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -395,6 +400,13 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         '/zones/zone-a/argo/smart_routing', '/zones/zone-a/cache/cache_reserve', '/zones/zone-a/cache/cache_reserve_clear',
       ]);
       expect((await call(row.token, 'get_cache_performance', { zone_id: 'zone-b' })).isError).toBe(true);
+      expect((await call(row.token, 'get_speed_tests', { zone_id: 'zone-a' })).structuredContent).toMatchObject({
+        zone: 'a.example.test', plan: 'free',
+        tests: { remaining: 7, perPlan: 10 }, schedules: { remaining: 1, perPlan: 1 },
+        regions: [{ value: 'us-central1', label: 'Iowa, USA', available: true }],
+        pages: [{ url: 'a.example.test', frequency: 'WEEKLY', latest: { id: 't1', mobile: { state: 'COMPLETE', performanceScore: 71, lcp: 2400 },
+          desktop: { state: 'FAILED', error: { code: 'NOT_REACHABLE', detail: 'down' } } } }],
+      });
       expect((await call(row.token, 'get_client_side_security', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await call(row.token, 'get_api_shield', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
