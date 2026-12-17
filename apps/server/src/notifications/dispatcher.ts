@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import {
-  APPROVAL_EVENT, CHANNEL_CONFIG_SCHEMAS, channelConfigSchema, CREDENTIAL_EVENT, DRIFT_EVENT, fieldIssues,
+  APPROVAL_EVENT, CHANNEL_CONFIG_SCHEMAS, channelConfigSchema, CREDENTIAL_EVENT, DRIFT_EVENT, fieldIssues, REGISTRAR_EVENT,
   type FeishuAppConfigSchema, type FieldIssue, type TelegramConfigSchema,
 } from '@flarehub/shared';
 import type { z } from 'zod';
@@ -20,6 +20,8 @@ export const approvalEvent = APPROVAL_EVENT;
 export const driftEvent = DRIFT_EVENT;
 /** A stored Cloudflare credential needs attention: it expires soon, or Cloudflare stopped accepting it. */
 export const credentialEvent = CREDENTIAL_EVENT;
+/** A domain registered with Cloudflare Registrar expires soon. */
+export const registrarEvent = REGISTRAR_EVENT;
 const channelConfigSchemas = CHANNEL_CONFIG_SCHEMAS;
 
 export type Channel = typeof notificationChannels.$inferSelect;
@@ -82,7 +84,7 @@ async function sendWebhook(url: string, payload: unknown, headers?: Record<strin
 }
 
 export type Notification = {
-  event: typeof approvalEvent | typeof driftEvent | typeof credentialEvent | 'notification.test';
+  event: typeof approvalEvent | typeof driftEvent | typeof credentialEvent | typeof registrarEvent | 'notification.test';
   title: string;
   body: string;
   approvalId?: string;

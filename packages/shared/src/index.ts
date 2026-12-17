@@ -112,3 +112,4 @@ export * from './web-analytics';
 export * from './audit';
 export * from './turnstile';
 export * from './worker-tail';
+export * from './registrar';

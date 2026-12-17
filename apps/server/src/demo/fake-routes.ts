@@ -7,6 +7,7 @@ import { registerStorageRoutes } from './fake-storage';
 import { registerObservatoryRoutes } from './fake-observatory';
 import { registerWebAnalyticsRoutes } from './fake-web-analytics';
 import { registerTurnstileRoutes } from './fake-turnstile';
+import { registerRegistrarRoutes } from './fake-registrar';
 import { registerZoneRoutes } from './fake-zone';
 
 let registered = false;
@@ -22,6 +23,7 @@ export function registerFakeRoutes(): void {
   registerObservatoryRoutes();
   registerWebAnalyticsRoutes();
   registerTurnstileRoutes();
+  registerRegistrarRoutes();
   registerFirewallToolRoutes();
   registerZoneProtectionRoutes();
   registerClientSecurityRoutes();
