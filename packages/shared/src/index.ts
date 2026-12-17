@@ -109,3 +109,4 @@ export * from './cache-performance';
 export * from './observatory';
 export * from './http-breakdown';
 export * from './web-analytics';
+export * from './audit';
