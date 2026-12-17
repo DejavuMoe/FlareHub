@@ -271,6 +271,29 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     await ctx.send('DELETE', `/api/rules/templates/${templateId}`);
   }
   ctx.check(templateId, 'rule template create returns an id', JSON.stringify(template).slice(0, 160));
+  // Live events: the stream opens with `ready`; the global job list answers.
+  const stream = new AbortController();
+  const opened = await (async () => {
+    const timer = setTimeout(() => stream.abort(), 5_000);
+    try {
+      const res = await fetch(`${ctx.baseUrl}/api/events`, { headers: { Cookie: ctx.cookie() }, signal: stream.signal });
+      if (res.status !== 200 || !res.headers.get('content-type')?.includes('text/event-stream')) return `HTTP ${res.status}`;
+      const reader = res.body!.getReader();
+      const { value } = await reader.read();
+      await reader.cancel();
+      return new TextDecoder().decode(value);
+    } catch (err) {
+      return String(err);
+    } finally {
+      clearTimeout(timer);
+      stream.abort();
+    }
+  })();
+  ctx.check(opened.includes('event: ready'), 'the live event stream opens', opened.slice(0, 120));
+  const jobList = await ctx.get('/api/bulk-jobs');
+  ctx.check(Array.isArray(jobList?.jobs), 'the global bulk job list answers', JSON.stringify(jobList).slice(0, 160));
+  await ctx.get('/api/bulk-jobs?status=bogus', { expect: 400 });
+
   // Web Analytics: every account reads; on Northwind a host site is added, gets a rule refused, and is deleted, and a
   // rule is added to and removed from the apex site.
   for (const account of ctx.accounts) {

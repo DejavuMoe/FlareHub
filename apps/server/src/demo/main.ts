@@ -30,6 +30,8 @@ setLatencyEnabled(true);
 const server = Bun.serve({
   port: config.port,
   hostname: config.host,
+  // Live event streams (`/api/events`) send a heartbeat every 25 s; Bun's default would close them after 10 s.
+  idleTimeout: 60,
   fetch(request) {
     // Diagnostics for the verification script; not part of the product API.
     if (new URL(request.url).pathname === '/__demo/stats') return Response.json(demoStats());

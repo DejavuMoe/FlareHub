@@ -1,3 +1,4 @@
+import { pollUnlessLive } from './live-state';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import type { Capability, CfAuthType, ScopeType } from '@flarehub/shared';
 import { createCacheOverlay } from './cache-overlay';
@@ -299,7 +300,7 @@ export const zoneAdminApi = {
     api<{ ok: true }>(zonePath(zoneId) + '?' + new URLSearchParams({ confirm: name }), { method: 'DELETE' }),
 };
 
-function qs(params: Record<string, string | number | boolean | undefined | null>) {
+export function qs(params: Record<string, string | number | boolean | undefined | null>) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') search.set(key, String(value));
@@ -1426,13 +1427,13 @@ export const notificationsApi = {
 export const approvalsQuery = queryOptions({
   queryKey: ['approvals', 'list'],
   queryFn: ({ signal }) => mcpApi.approvals({ limit: 100 }, signal),
-  refetchInterval: 30_000,
+  refetchInterval: pollUnlessLive(30_000),
 });
 
 export const inboxQuery = queryOptions({
   queryKey: ['notifications', 'inbox'],
   queryFn: ({ signal }) => notificationsApi.inbox({ limit: 100 }, signal),
-  refetchInterval: 30_000,
+  refetchInterval: pollUnlessLive(30_000),
 });
 
 /** Cloudflare zone id → cached zone row lookup (zone list is keyed by internal id). */
