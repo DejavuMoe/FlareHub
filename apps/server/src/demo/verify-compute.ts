@@ -42,6 +42,31 @@ export async function verifyCompute(ctx: VerifyContext): Promise<void> {
     ctx.check(seen.includes('event: ready') && seen.includes('event: log'), 'Worker live logs stream an invocation', seen.slice(0, 160));
   }
 
+  // ---- Versions, gradual deployments and analytics: Northwind's storefront-api runs a 90/10 split; its canary's
+  // detail hides secret values, analytics break the traffic down by version, an invalid split is refused, and a
+  // new split is deployed and the original put back.
+  if (tailAccount) {
+    const one = `/api/accounts/${tailAccount.cfAccountId}/workers/storefront-api`;
+    const wv = `/api/accounts/${tailAccount.cfAccountId}/worker-versions/storefront-api`;
+    const split: Array<{ versionId: string; percentage: number }> = (await ctx.get(`${one}/deployments`))?.deployments?.[0]?.versions ?? [];
+    ctx.check(split.length === 2 && split.map((v) => v.percentage).sort((a, b) => a - b).join('/') === '10/90', 'storefront-api runs a 90/10 gradual deployment', JSON.stringify(split));
+    const canary = split.find((v) => v.percentage < 50)?.versionId;
+    const detail = canary ? (await ctx.get(`${wv}/versions/${canary}`))?.version : null;
+    ctx.check(detail?.bindings?.some((b: any) => b.type === 'secret_text' && b.redacted && !('text' in b)) && detail.compatibilityDate,
+      'a Worker version shows its bindings without secret values', JSON.stringify(detail).slice(0, 160));
+    const analytics = await ctx.get(`${wv}/analytics?range=24h`);
+    ctx.check(analytics?.series?.length === 24 && analytics.totals?.requests > 0 && analytics.versions?.length >= 2,
+      'Worker analytics: 24 hourly points, broken down by version', JSON.stringify(analytics?.totals));
+    const month = await ctx.get(`${wv}/analytics?range=30d`);
+    ctx.check(month?.series?.length === 30 && month.granularity === 'day', 'Worker analytics: 30 daily points', JSON.stringify(month?.totals));
+    if (split.length === 2) {
+      await ctx.send('POST', `${wv}/deployments`, { versions: split.map((v, i) => ({ versionId: v.versionId, percentage: i ? 40 : 50 })) }, { expect: 400 });
+      const moved = await ctx.send('POST', `${wv}/deployments`, { versions: split.map((v) => ({ versionId: v.versionId, percentage: v.versionId === canary ? 25 : 75 })), intent: 'gradual' }, { expect: 201 });
+      ctx.check(moved?.deployment?.versions?.some((v: any) => v.versionId === canary && v.percentage === 25), 'a gradual deployment moves the canary to 25%', JSON.stringify(moved).slice(0, 160));
+      await ctx.send('POST', `${wv}/deployments`, { versions: split, message: 'verify: restore the 90/10 split' }, { expect: 201 });
+    }
+  }
+
   // ---- Reads: every account, every script and project -------------------------------------------
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}`;

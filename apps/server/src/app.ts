@@ -32,6 +32,7 @@ import { bulkRedirectRoutes } from './routes/bulk-redirects';
 import { accountWafRoutes } from './routes/account-waf';
 import { webAnalyticsRoutes } from './routes/web-analytics';
 import { turnstileRoutes } from './routes/turnstile';
+import { workerVersionRoutes } from './routes/worker-versions';
 import { registrarRoutes } from './routes/registrar';
 import { alertRoutes } from './routes/alerts';
 import { billingRoutes, zonePlanRoutes } from './routes/billing';
@@ -218,6 +219,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/email-sending', zoneEmailSendingRoutes)
     // V2 Developer Platform & Network (account scoped)
     .route('/api/accounts/:accountId', computeAccountRoutes)
+    .route('/api/accounts/:accountId/worker-versions/:scriptName', workerVersionRoutes)
     .route('/api/accounts/:accountId', storageAccountRoutes)
     .route('/api/accounts/:accountId', networkAccountRoutes)
     .route('/api/accounts/:accountId/dns', dnsAccountRoutes)

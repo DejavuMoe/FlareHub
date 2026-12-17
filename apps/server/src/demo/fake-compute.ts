@@ -54,6 +54,11 @@ export const demoWorkerScripts = (account: DemoAccount): WorkerScriptState[] => 
 // Workers
 // =======================================================================================
 
+/** A Worker of the account as the fake holds it (versions, deployments), for the version and analytics fakes. */
+export function workerScriptOf(account: DemoAccount, name: string): WorkerScriptState | undefined {
+  return stateOf(account).scripts.get(name);
+}
+
 function scriptOf(req: FakeRequest): WorkerScriptState {
   const script = stateOf(req.account).scripts.get(req.params.scriptName ?? '');
   if (!script) fail(404, 10007, 'This Worker does not exist on your account.');
@@ -400,7 +405,11 @@ function registerWorkerRoutes(): void {
     const body = (req.body ?? {}) as Record<string, any>;
     const split = (Array.isArray(body.versions) ? body.versions : []) as Array<{ version_id?: string; percentage?: number }>;
     if (!split.length) fail(400, 10021, 'A deployment needs at least one version.');
-    if (split.reduce((sum, v) => sum + (Number(v.percentage) || 0), 0) !== 100) fail(400, 10021, 'Version percentages must add up to 100.');
+    if (body.strategy !== undefined && body.strategy !== 'percentage') fail(400, 10021, "strategy must be 'percentage'.");
+    if (split.length > 2) fail(400, 10021, 'A deployment can split traffic between at most two versions.');
+    if (new Set(split.map((v) => v.version_id)).size !== split.length) fail(400, 10021, 'A version can appear only once in a deployment.');
+    if (split.some((v) => typeof v.percentage !== 'number' || v.percentage < 0.01 || v.percentage > 100)) fail(400, 10021, 'Each percentage must be between 0.01 and 100.');
+    if (split.reduce((sum, v) => sum + Math.round(Number(v.percentage) * 100), 0) !== 10_000) fail(400, 10021, 'Version percentages must add up to 100.');
     const versions = split.map((v) => {
       const version = script.versions.find((known) => known.id === v.version_id);
       if (!version) fail(404, 10021, `Version '${String(v.version_id)}' does not exist on this Worker.`);

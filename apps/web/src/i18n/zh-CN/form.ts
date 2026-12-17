@@ -82,6 +82,7 @@ export const zhCNForm = {
   fv_tokenPermissions: "请至少选择一项权限",
   fv_tokenExpiry: "到期日期须晚于今天，也须晚于生效日期",
   fv_tokenScope: "这些权限不适用于所选资源",
+  fv_splitTotal: "各版本占比之和必须为 100%",
   fv_rulePath: "请使用 * 或以 / 开头的路径",
   fv_pageAddress: "请输入页面地址，例如 example.com/pricing",
   fv_outsideZone: "只能测试此域名及其子域名下的页面",

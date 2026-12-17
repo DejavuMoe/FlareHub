@@ -1,202 +1,79 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button, LinkButton } from '@cloudflare/kumo/components/button';
-import { Input, InputArea } from '@cloudflare/kumo/components/input';
-import { Table } from '@cloudflare/kumo/components/table';
+import { InputArea } from '@cloudflare/kumo/components/input';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
 import {
-  ArrowLeftIcon, ArrowSquareOutIcon, ArrowsClockwiseIcon, CopyIcon, FileCodeIcon, PencilSimpleIcon, RocketLaunchIcon, TrashIcon,
+  ArrowLeftIcon, ArrowSquareOutIcon, ArrowsClockwiseIcon, FileCodeIcon, GitBranchIcon, PencilSimpleIcon, RocketLaunchIcon, TrashIcon,
 } from '@phosphor-icons/react';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CodeViewer, DetailHeader, Trunc, useCanWriteCompute } from '../../components/compute-ui';
-import { DetailList, EmptyState, Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows, TypedConfirm } from '../../components/layout';
+import { CodeViewer, DetailHeader, useCanWriteCompute } from '../../components/compute-ui';
+import { DetailList, EmptyState, Panel, RowActions, SkeletonBlock, TypedConfirm } from '../../components/layout';
 import { IsoDate } from '../../components/platform-ui';
-import { ErrorNotice, FormActions, Modal, Select } from '../../components/ui';
+import { ErrorNotice, Modal, Select } from '../../components/ui';
 import { formatBytes } from '../../components/workbench-ui';
 import { queryClient } from '../../lib/api';
 import {
-  computeApi, computeKeys, invalidateWorker, type ComputeWorker, type WorkerContent, type WorkerDeployment, type WorkerVersion,
+  computeApi, computeKeys, invalidateWorker, type ComputeWorker, type WorkerContent,
 } from '../../lib/api-compute';
 import { notify } from '../../lib/toast';
 import { WorkerSettingsTab } from './worker-settings';
 import { WorkerLogs } from './worker-logs';
 import { WorkerTriggersTab } from './worker-triggers';
-import { DataTable } from '../../components/data-table';
+import { WorkerAnalyticsTab } from './worker-analytics';
+import { byAge, SplitBar, useReleases, versionColor, WorkerVersionsTab } from './worker-versions';
 
-export type WorkerView = 'overview' | 'settings' | 'triggers' | 'code' | 'logs';
-
-const shortId = (id: string) => id.slice(0, 8);
-
-function copyText(text: string, done: string) {
-  void navigator.clipboard.writeText(text).then(() => notify.success(done), () => undefined);
-}
+export type WorkerView = 'overview' | 'versions' | 'analytics' | 'settings' | 'triggers' | 'code' | 'logs';
 
 // =======================================================================================
-// Overview: details, active deployment, versions, deployment history
+// Overview: details and the active deployment (versions, rollouts and history live in the Versions tab)
 // =======================================================================================
 
-function DeployVersionDialog({ accountId, name, version, onClose }: {
+function WorkerOverview({ accountId, name, script, onView }: {
   accountId: string;
   name: string;
-  version: WorkerVersion;
-  onClose: () => void;
+  script: ComputeWorker | undefined;
+  onView: (view: WorkerView) => void;
 }) {
   const { t } = useTranslation();
-  const [message, setMessage] = useState('');
-  const deploy = useMutation({
-    mutationFn: () => computeApi.deployVersion(accountId, name, { versionId: version.id, message: message.trim() || undefined }),
-    onSuccess: () => {
-      void invalidateWorker(accountId, name);
-      void queryClient.invalidateQueries({ queryKey: computeKeys.workers(accountId) });
-      notify.success(t('cmp_versionDeployed', { version: version.number ?? shortId(version.id) }));
-      onClose();
-    },
-  });
-  return <Modal title={t('cmp_deployVersionTitle', { version: version.number ?? shortId(version.id) })} busy={deploy.isPending} onClose={onClose}
-    description={t('cmp_deployVersionDescription')}>
-    <form className="grid gap-4" onSubmit={(event: FormEvent) => { event.preventDefault(); deploy.mutate(); }}>
-      <DetailList items={[
-        [t('cmp_versionId'), <span className="fh-mono">{version.id}</span>],
-        [t('created'), <IsoDate value={version.createdOn} />],
-        [t('cmp_author'), version.authorEmail ?? '—'],
-        version.message ? [t('cmp_message'), version.message] : null,
-      ]} />
-      <Input label={t('cmp_deploymentMessage')} value={message} maxLength={1000} placeholder={t('cmp_deploymentMessagePlaceholder')}
-        onChange={(event) => setMessage(event.target.value)} description={t('cmp_deploymentMessageHelp')} />
-      <ErrorNotice error={deploy.error} />
-      <FormActions submit={t('cmp_deploy')} onClose={onClose} busy={deploy.isPending} />
-    </form>
-  </Modal>;
-}
+  const { deployments, versions, versionList, active, numberOf, label } = useReleases(accountId, name);
+  const messageOf = (id: string) => versionList.find((v) => v.id === id)?.message ?? null;
 
-function trafficOf(deployment: WorkerDeployment | undefined, versionId: string) {
-  return deployment?.versions.find((v) => v.versionId === versionId)?.percentage ?? 0;
-}
-
-function WorkerOverview({ accountId, name, script }: { accountId: string; name: string; script: ComputeWorker | undefined }) {
-  const { t } = useTranslation();
-  const canWrite = useCanWriteCompute();
-  const [deploying, setDeploying] = useState<WorkerVersion | null>(null);
-  const deployments = useQuery({
-    queryKey: computeKeys.worker(accountId, name, 'deployments'),
-    queryFn: ({ signal }) => computeApi.workerDeployments(accountId, name, signal),
-  });
-  const versions = useInfiniteQuery({
-    queryKey: computeKeys.worker(accountId, name, 'versions'),
-    queryFn: ({ pageParam, signal }) => computeApi.versions(accountId, name, pageParam, signal),
-    initialPageParam: 1,
-    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
-  });
-  const versionList = useMemo(() => versions.data?.pages.flatMap((page) => page.versions) ?? [], [versions.data]);
-  const numbers = useMemo(() => new Map(versionList.map((v) => [v.id, v.number])), [versionList]);
-  const active = deployments.data?.deployments[0];
-  const label = (id: string) => (numbers.get(id) != null ? `#${numbers.get(id)}` : shortId(id));
-
-  const versionColumns = [
-    { header: t('cmp_version'), width: '9rem' },
-    { header: t('created'), width: '11.5rem' },
-    { header: t('cmp_author'), width: '13rem' },
-    { header: t('source'), width: '7.5rem' },
-    { header: t('cmp_message') },
-    { header: t('cmp_traffic'), width: '6.5rem' },
-    { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
-  ];
-  const deploymentColumns = [
-    { header: t('created'), width: '11.5rem' },
-    { header: t('cmp_versions'), width: '12rem' },
-    { header: t('cmp_author'), width: '13rem' },
-    { header: t('source'), width: '7.5rem' },
-    { header: t('cmp_message') },
-  ];
-
-  return <div className="grid gap-4">
-    <div className="grid gap-4 xl:grid-cols-2">
-      <Panel title={t('cmp_details')}>
-        <div className="p-4">
-          {!script ? <SkeletonBlock className="h-40" /> : <DetailList items={[
-            [t('name'), <span className="fh-mono">{script.id}</span>],
-            [t('created'), <IsoDate value={script.createdOn} />],
-            [t('cmp_lastModified'), <IsoDate value={script.modifiedOn} />],
-            [t('cmp_handlers'), script.handlers.length ? <span className="flex flex-wrap gap-1">{script.handlers.map((h) => <Badge key={h} variant="outline">{h}</Badge>)}</span> : '—'],
-            [t('cmp_usageModel'), script.usageModel ? t('cmp_usage_' + script.usageModel, { defaultValue: script.usageModel }) : '—'],
-            [t('cmp_compatDate'), <span className="fh-mono">{script.compatibilityDate ?? '—'}</span>],
-            script.lastDeployedFrom ? [t('cmp_deployedFrom'), script.lastDeployedFrom] : null,
-            script.placementMode ? [t('cmp_placement'), script.placementMode] : null,
-          ]} />}
-        </div>
-      </Panel>
-      <Panel title={t('cmp_activeDeployment')} description={t('cmp_activeDeploymentHelp')}
-        actions={<Button size="sm" icon={ArrowsClockwiseIcon} loading={deployments.isFetching || versions.isFetching}
-          onClick={() => { void deployments.refetch(); void versions.refetch(); }}>{t('refresh')}</Button>}>
-        <div className="p-4">
-          {deployments.isPending ? <SkeletonBlock className="h-40" />
-            : deployments.isError ? <ErrorNotice error={deployments.error} retry={() => void deployments.refetch()} />
-              : !active ? <p className="text-sm text-kumo-subtle">{t('cmp_noDeployments')}</p>
-                : <DetailList items={[
-                  [t('cmp_versions'), <span className="flex flex-wrap gap-1.5">{active.versions.map((v) => <Badge key={v.versionId} variant="info">
-                    <span className="tabular">{label(v.versionId)} · {v.percentage}%</span></Badge>)}</span>],
+  return <div className="grid gap-4 xl:grid-cols-2">
+    <Panel title={t('cmp_details')}>
+      <div className="p-4">
+        {!script ? <SkeletonBlock className="h-40" /> : <DetailList items={[
+          [t('name'), <span className="fh-mono">{script.id}</span>],
+          [t('created'), <IsoDate value={script.createdOn} />],
+          [t('cmp_lastModified'), <IsoDate value={script.modifiedOn} />],
+          [t('cmp_handlers'), script.handlers.length ? <span className="flex flex-wrap gap-1">{script.handlers.map((h) => <Badge key={h} variant="outline">{h}</Badge>)}</span> : '—'],
+          [t('cmp_usageModel'), script.usageModel ? t('cmp_usage_' + script.usageModel, { defaultValue: script.usageModel }) : '—'],
+          [t('cmp_compatDate'), <span className="fh-mono">{script.compatibilityDate ?? '—'}</span>],
+          script.lastDeployedFrom ? [t('cmp_deployedFrom'), script.lastDeployedFrom] : null,
+          script.placementMode ? [t('cmp_placement'), script.placementMode] : null,
+        ]} />}
+      </div>
+    </Panel>
+    <Panel title={t('cmp_activeDeployment')} description={t('cmp_activeDeploymentHelp')}
+      actions={<Button size="sm" icon={GitBranchIcon} onClick={() => onView('versions')}>{t('wv_manageVersions')}</Button>}>
+      <div className="grid gap-4 p-4">
+        {deployments.isPending || versions.isPending ? <SkeletonBlock className="h-40" />
+          : deployments.isError ? <ErrorNotice error={deployments.error} retry={() => void deployments.refetch()} />
+            : !active ? <p className="text-sm text-kumo-subtle">{t('cmp_noDeployments')}</p>
+              : <>
+                <SplitBar split={byAge(active.versions, numberOf)} label={label} colorOf={versionColor(active, numberOf)} describe={messageOf} />
+                <DetailList items={[
                   [t('cmp_deployedAt'), <IsoDate value={active.createdOn} />],
                   [t('cmp_author'), active.authorEmail ?? '—'],
                   [t('source'), active.source ?? '—'],
                   active.message ? [t('cmp_message'), active.message] : null,
-                ]} />}
-        </div>
-      </Panel>
-    </div>
-
-    <Panel title={t('cmp_versionHistory')} description={t('cmp_versionHistoryHelp')}>
-      {versions.isPending ? <SkeletonRows rows={4} columns={6} />
-        : versions.isError ? <PanelError error={versions.error} retry={() => void versions.refetch()} />
-          : <DataTable label={t('cmp_versionHistory')} columns={versionColumns} minWidth="56rem"
-            empty={versionList.length ? undefined : t('cmp_noVersions')}>
-            {versionList.map((version) => {
-              const traffic = trafficOf(active, version.id);
-              return <Table.Row key={version.id}>
-                <Table.Cell>
-                  <span className="tabular font-medium">{version.number != null ? `#${version.number}` : '—'}</span>
-                  <span className="fh-mono ml-2 text-kumo-subtle" title={version.id}>{shortId(version.id)}</span>
-                </Table.Cell>
-                <Table.Cell><IsoDate value={version.createdOn} /></Table.Cell>
-                <Table.Cell><Trunc>{version.authorEmail ?? '—'}</Trunc></Table.Cell>
-                <Table.Cell><Trunc>{version.source ?? '—'}</Trunc></Table.Cell>
-                <Table.Cell><Trunc title={version.message ?? undefined}>{version.message ?? <span className="text-kumo-subtle">—</span>}</Trunc></Table.Cell>
-                <Table.Cell>{traffic > 0 ? <Badge variant="success"><span className="tabular">{traffic}%</span></Badge> : <span className="text-kumo-subtle">—</span>}</Table.Cell>
-                <Table.Cell className="text-right">
-                  <RowActions actions={[
-                    canWrite && traffic < 100 && { label: t('cmp_deployThisVersion'), icon: RocketLaunchIcon, onSelect: () => setDeploying(version) },
-                    { label: t('cmp_copyVersionId'), icon: CopyIcon, onSelect: () => copyText(version.id, t('cmp_copied')) },
-                  ]} />
-                </Table.Cell>
-              </Table.Row>;
-            })}
-          </DataTable>}
-      {versions.hasNextPage && <div className="flex justify-center border-t border-kumo-hairline p-2.5">
-        <Button size="sm" icon={ArrowsClockwiseIcon} loading={versions.isFetchingNextPage} onClick={() => void versions.fetchNextPage()}>{t('cmp_loadMore')}</Button>
-      </div>}
+                ]} />
+              </>}
+      </div>
     </Panel>
-
-    <Panel title={t('cmp_deploymentHistory')}>
-      {deployments.isPending ? <SkeletonRows rows={3} columns={5} />
-        : deployments.isError ? <PanelError error={deployments.error} retry={() => void deployments.refetch()} />
-          : <DataTable label={t('cmp_deploymentHistory')} columns={deploymentColumns} minWidth="52rem"
-            empty={deployments.data.deployments.length ? undefined : t('cmp_noDeployments')}>
-            {deployments.data.deployments.map((deployment) => <Table.Row key={deployment.id}>
-              <Table.Cell><IsoDate value={deployment.createdOn} /></Table.Cell>
-              <Table.Cell>
-                <Trunc title={deployment.versions.map((v) => `${v.versionId} ${v.percentage}%`).join(', ')}>
-                  <span className="tabular">{deployment.versions.map((v) => `${label(v.versionId)} ${v.percentage}%`).join(' · ')}</span>
-                </Trunc>
-              </Table.Cell>
-              <Table.Cell><Trunc>{deployment.authorEmail ?? '—'}</Trunc></Table.Cell>
-              <Table.Cell><Trunc>{deployment.source ?? '—'}</Trunc></Table.Cell>
-              <Table.Cell><Trunc title={deployment.message ?? undefined}>{deployment.message ?? deployment.triggeredBy ?? <span className="text-kumo-subtle">—</span>}</Trunc></Table.Cell>
-            </Table.Row>)}
-          </DataTable>}
-    </Panel>
-    {deploying && <DeployVersionDialog accountId={accountId} name={name} version={deploying} onClose={() => setDeploying(null)} />}
   </div>;
 }
 
@@ -355,13 +232,17 @@ export function WorkerDetail({ accountId, name, view, onView, onDeleted }: {
       </>} />
     <Tabs variant="underline" value={view} onValueChange={(next) => onView(next as WorkerView)} tabs={[
       { value: 'overview', label: t('cmp_tabOverview') },
+      { value: 'versions', label: t('wv_tabVersions') },
+      { value: 'analytics', label: t('wa_tab') },
       { value: 'settings', label: t('cmp_tabSettings') },
       { value: 'triggers', label: t('cmp_tabTriggers') },
       { value: 'code', label: t('cmp_tabCode') },
       { value: 'logs', label: t('cmp_tabLogs') },
     ]} />
     {workers.isError && <ErrorNotice error={workers.error} retry={() => void workers.refetch()} />}
-    {view === 'overview' && <WorkerOverview accountId={accountId} name={name} script={script} />}
+    {view === 'overview' && <WorkerOverview accountId={accountId} name={name} script={script} onView={onView} />}
+    {view === 'versions' && <WorkerVersionsTab accountId={accountId} name={name} onView={onView} />}
+    {view === 'analytics' && <WorkerAnalyticsTab accountId={accountId} name={name} onView={onView} />}
     {view === 'settings' && <WorkerSettingsTab accountId={accountId} name={name} workers={workers.data?.scripts ?? []} />}
     {view === 'triggers' && <WorkerTriggersTab accountId={accountId} name={name} script={script} workers={workers.data?.scripts ?? []}
       accountSubdomain={accountSubdomain.data?.subdomain ?? null} />}

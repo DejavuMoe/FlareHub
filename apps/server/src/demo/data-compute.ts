@@ -741,7 +741,7 @@ function northwindWorkers(catalog: DemoCatalog): Record<string, WorkerSeed> {
         ),
         commit(4, NW.mei, 'wrangler', 'Experiment: one-page checkout behind the checkout_v2 flag', { undeployed: true }),
         commit(2, NW.riley, 'dash', undefined, { triggeredBy: 'secret' }),
-        { hoursAgo: 26, author: NW.ci, source: 'wrangler', message: 'Release v1.6.0', tag: 'v1.6.0' },
+        { hoursAgo: 26, author: NW.ci, source: 'wrangler', message: 'Release v1.6.0: gradual rollout, 10% first', tag: 'v1.6.0', rollout: 10 },
       ],
     },
     'edge-auth': {
@@ -772,7 +772,7 @@ function northwindWorkers(catalog: DemoCatalog): Record<string, WorkerSeed> {
         commit(37, NW.ci, 'wrangler', 'Shorten the session lifetime to 24 hours'),
         commit(19, NW.riley, 'dash', undefined, { triggeredBy: 'secret' }),
         commit(6, NW.ci, 'wrangler', 'Forward the user id header to the origin'),
-        { hoursAgo: 5, author: NW.sam, source: 'wrangler', message: 'Gradual rollout: accept tokens signed with the rotated key', rollout: 10 },
+        { hoursAgo: 5, author: NW.sam, source: 'wrangler', message: 'Accept tokens signed with the rotated key' },
       ],
     },
     'image-resizer': {
