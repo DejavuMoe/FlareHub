@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lte } from 'drizzle-orm';
+import { and, eq, gt, lte } from 'drizzle-orm';
 import type { Capability } from '@flarehub/shared';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from '../auth/rbac';
@@ -31,8 +31,19 @@ export type Operation = ScopeTarget & {
 type Approval = typeof approvalRequests.$inferSelect;
 type Via = 'web' | 'telegram' | 'feishu';
 
+/**
+ * Copies of one zone or account mirrored by several credentials, in the order FlareHub prefers those credentials:
+ * the one connected first leads, as `PREFERRED_CREDENTIAL_ORDER` does for the web routes (callers skip inactive ones).
+ */
+function preferredFirst<T extends { credentialId: string }>(rows: T[]): T[] {
+  if (rows.length < 2) return rows;
+  const created = new Map(db.select({ id: cfCredentials.id, createdAt: cfCredentials.createdAt }).from(cfCredentials).all()
+    .map((row) => [row.id, row.createdAt]));
+  return [...rows].sort((a, b) => (created.get(a.credentialId) ?? 0) - (created.get(b.credentialId) ?? 0) || a.credentialId.localeCompare(b.credentialId));
+}
+
 export function resolveZone(cfZoneId: string, cfAccountId?: string, credentialId?: string) {
-  const rows = db.select().from(cfZones).where(eq(cfZones.cfZoneId, cfZoneId)).orderBy(desc(cfZones.syncedAt)).all();
+  const rows = preferredFirst(db.select().from(cfZones).where(eq(cfZones.cfZoneId, cfZoneId)).all());
   const zone = rows.find((row) => (!credentialId || row.credentialId === credentialId) &&
     (!cfAccountId || row.cfAccountId === cfAccountId) && credentialIsActive(row.credentialId));
   if (!zone || rows.some((row) => row.cfAccountId !== zone.cfAccountId)) throw new McpError(404, 'Zone unavailable');
@@ -40,8 +51,7 @@ export function resolveZone(cfZoneId: string, cfAccountId?: string, credentialId
 }
 
 export function resolveAccount(cfAccountId: string, credentialId?: string) {
-  const rows = db.select().from(cfAccounts).where(eq(cfAccounts.cfAccountId, cfAccountId))
-    .orderBy(desc(cfAccounts.syncedAt)).all();
+  const rows = preferredFirst(db.select().from(cfAccounts).where(eq(cfAccounts.cfAccountId, cfAccountId)).all());
   const account = rows.find((row) => (!credentialId || row.credentialId === credentialId) && credentialIsActive(row.credentialId));
   if (!account) throw new McpError(404, 'Account unavailable');
   return account;
