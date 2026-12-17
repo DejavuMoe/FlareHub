@@ -4,6 +4,7 @@ import { verifyHub } from './verify-hub';
 import { createVerifyContext } from './verify-lib';
 import { verifyNetwork } from './verify-network';
 import { verifyStorage } from './verify-storage';
+import { verifyTransfer } from './verify-transfer';
 import { verifyZones } from './verify-zone';
 
 /**
@@ -51,6 +52,7 @@ const areas: Array<[string, () => Promise<void>]> = [
   ['zones', () => verifyZones(ctx)],
   ['compute', () => verifyCompute(ctx)],
   ['storage', () => verifyStorage(ctx)],
+  ['transfer', () => verifyTransfer(ctx)],
   ['network', () => verifyNetwork(ctx)],
 ];
 for (const [name, run] of areas) {

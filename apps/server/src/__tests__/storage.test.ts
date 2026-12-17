@@ -177,7 +177,7 @@ describe('kv keys', () => {
     expect((await owner.post(`${A}/kv/${scratchNs}/bulk-delete`, { keys: ['c', 'zz'] })).body).toEqual({ requested: 2, deleted: 1, unsuccessfulKeys: ['zz'] });
 
     expect((await owner.post(`${A}/kv/${scratchNs}/bulk-delete`, { keys: [] })).status).toBe(400);
-    expect((await owner.post(`${A}/kv/${scratchNs}/bulk-delete`, { keys: Array.from({ length: 1001 }, (_, i) => `k${i}`) })).status).toBe(400);
+    expect((await owner.post(`${A}/kv/${scratchNs}/bulk-delete`, { keys: Array.from({ length: 10_001 }, (_, i) => `k${i}`) })).status).toBe(400);
   });
 
   test('writes with an absolute expiration and refuses ttl + expiration together', async () => {

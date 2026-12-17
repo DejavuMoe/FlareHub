@@ -1,6 +1,6 @@
 /**
  * D1 console: databases (create / delete / read replication), table browser, SQL console with an explicit write
- * mode, and Time Travel.
+ * mode, Time Travel, and import / export.
  */
 import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
@@ -28,9 +28,10 @@ import {
 } from '../lib/api-storage';
 import { notify } from '../lib/toast';
 import { D1ConsoleTab, D1TablesTab, D1TimeTravelTab, type HistoryEntry } from './storage/d1-tools';
+import { D1TransferTab } from './storage/d1-transfer';
 
 const route = getRouteApi('/_app/d1');
-const VIEWS = ['overview', 'tables', 'console', 'time-travel', 'settings'] as const;
+const VIEWS = ['overview', 'tables', 'console', 'time-travel', 'transfer', 'settings'] as const;
 type D1View = (typeof VIEWS)[number];
 const HISTORY_LIMIT = 20;
 
@@ -208,6 +209,7 @@ function DatabaseDetail({ accountId, database, view, table, onView, onTable, onD
           { value: 'tables', label: t('sto_d1Tables') },
           { value: 'console', label: t('sto_d1Console') },
           { value: 'time-travel', label: t('sto_d1TimeTravel') },
+          { value: 'transfer', label: t('d1x_tab') },
           { value: 'settings', label: t('sto_settings') },
         ]} />
       </div>
@@ -217,6 +219,7 @@ function DatabaseDetail({ accountId, database, view, table, onView, onTable, onD
     {view === 'console' && <D1ConsoleTab accountId={accountId} databaseId={database.uuid} databaseName={database.name}
       sql={sql} onSql={setSql} writeMode={writeMode} onWriteMode={setWriteMode} history={history} onHistory={onHistory} />}
     {view === 'time-travel' && <D1TimeTravelTab accountId={accountId} databaseId={database.uuid} databaseName={database.name} />}
+    {view === 'transfer' && <D1TransferTab accountId={accountId} databaseId={database.uuid} databaseName={database.name} />}
     {view === 'settings' && <SettingsTab accountId={accountId} database={database} onDelete={onDelete} />}
   </>;
 }

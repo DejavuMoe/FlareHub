@@ -106,8 +106,8 @@ export const KV_PREVIEW_LIMIT_BYTES = 64 * 1024;
 export const KV_WRITE_LIMIT_BYTES = 1024 * 1024;
 /** Cloudflare's KV value limit; downloads stream through the server up to this size. */
 export const KV_DOWNLOAD_LIMIT_BYTES = 25 * 1024 * 1024;
-/** Keys per bulk delete request from the UI (Cloudflare accepts up to 10,000). */
-export const KV_BULK_DELETE_MAX = 1000;
+/** Keys per bulk delete request (Cloudflare's limit); the key table's selection stays at 1,000. */
+export const KV_BULK_DELETE_MAX = 10_000;
 export const KV_JURISDICTIONS = ['eu', 'fedramp', 'us'] as const;
 
 function kvNamespacePath(ctx: AccountContext, namespaceId: string): string {

@@ -23,6 +23,7 @@ import {
 import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
 import { DataTable } from '../../components/data-table';
+import { GitSourcePanel } from './pages-git';
 
 type PagesVarKind = 'plain_text' | 'secret_text';
 
@@ -109,7 +110,7 @@ function BuildPanel({ accountId, project }: { accountId: string; project: PagesP
     () => t('cmp_buildConfigSaved'));
   return <Panel title={t('cmp_buildConfig')} description={git ? t('cmp_buildConfigHelp') : t('cmp_buildConfigDirectUpload')}>
     <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (dirty && editable) save.mutate(undefined); }}>
-      <div className="grid gap-4 p-4 md:grid-cols-3">
+      <div className="grid gap-4 p-4 2xl:grid-cols-3 [&>*]:min-w-0">
         <Input label={t('cmp_buildCommand')} value={command} placeholder="npm run build" disabled={!editable} spellCheck={false} autoComplete="off"
           maxLength={1000} className="fh-mono" onChange={(event) => setCommand(event.target.value)} />
         <Input label={t('cmp_outputDir')} value={output} placeholder="dist" disabled={!editable} spellCheck={false} autoComplete="off"
@@ -311,6 +312,7 @@ export function PagesSettingsTab({ accountId, project, onPurge, onDelete }: {
       <GeneralPanel key={'g' + (project.productionBranch ?? '')} accountId={accountId} project={project} />
       <BuildPanel key={'b' + buildStamp} accountId={accountId} project={project} />
     </div>
+    <GitSourcePanel key={'s' + JSON.stringify(project.source)} accountId={accountId} project={project} />
     <PagesVariablesPanel accountId={accountId} project={project} />
     <RuntimePanel accountId={accountId} project={project} />
     <PagesBindingsPanel project={project} />

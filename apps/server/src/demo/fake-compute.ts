@@ -706,6 +706,18 @@ function patchDeploymentConfig(config: Record<string, any>, patch: Record<string
   }
 }
 
+/** Applies a `source.config` patch (deployment triggers); the repository itself cannot be changed this way. */
+function patchSource(project: PagesProjectState, patch: Record<string, unknown>): void {
+  if (!project.source) fail(400, 8000069, 'This project is not connected to a Git repository.');
+  const setting = patch.preview_deployment_setting;
+  if (setting !== undefined && !['all', 'none', 'custom'].includes(String(setting))) fail(400, 8000000, 'preview_deployment_setting must be all, none or custom.');
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'owner' || key === 'repo_name' || key === 'owner_id' || key === 'repo_id') continue;
+    project.source.config[key] = value;
+  }
+  if (typeof patch.production_branch === 'string' && patch.production_branch) project.productionBranch = patch.production_branch;
+}
+
 /** Custom domains added at runtime become active a short while after they were added. */
 const DOMAIN_ACTIVATION_MS = 20_000;
 const domainActivation = new Map<string, number>();
@@ -764,6 +776,7 @@ function registerPagesRoutes(): void {
       if (project.source) project.source.config.production_branch = body.production_branch;
     }
     if (body.build_config && typeof body.build_config === 'object') project.buildConfig = { ...project.buildConfig, ...body.build_config };
+    if (body.source?.config && typeof body.source.config === 'object') patchSource(project, body.source.config as Record<string, unknown>);
     for (const env of ['production', 'preview'] as PagesEnvName[]) {
       const patch = body.deployment_configs?.[env];
       if (patch && typeof patch === 'object') patchDeploymentConfig(project.deploymentConfigs[env], patch);
@@ -831,6 +844,46 @@ function registerPagesRoutes(): void {
     project.deployments.unshift(retry);
     settle(project);
     return pagesDeploymentObject(project, retry);
+  });
+
+  // A deployment of the latest commit of a branch (Git projects); Direct Upload needs a manifest of uploaded files.
+  route('POST', '/accounts/:accountId/pages/projects/:projectName/deployments', async (req) => {
+    const project = projectOf(req);
+    if (!/multipart\/form-data/i.test(req.contentType)) fail(400, 8000096, 'The request body must be multipart/form-data.');
+    const form = await req.formData();
+    if (!project.source) {
+      fail(400, 8000096, 'A manifest of uploaded files is required to deploy a Direct Upload project. Deploy with Wrangler instead.');
+    }
+    const branch = String(form.get('branch') || project.productionBranch).trim();
+    const previous = project.deployments.find((d) => d.trigger.branch === branch);
+    if (!previous && branch !== project.productionBranch) {
+      fail(400, 8000097, `Could not find the branch '${branch}' in ${String(project.source.config.owner)}/${String(project.source.config.repo_name)}.`);
+    }
+    const id = newUuid(`pages-deployment:${project.name}`);
+    const started = Date.now();
+    const deployment: PagesDeploymentState = {
+      id,
+      shortId: id.slice(0, 8),
+      environment: branch === project.productionBranch ? 'production' : 'preview',
+      url: `https://${id.slice(0, 8)}.${project.name}.pages.dev`,
+      createdOn: new Date(started).toISOString(),
+      trigger: {
+        type: 'ad_hoc',
+        branch,
+        commitHash: previous?.trigger.commitHash ?? hex(`pages-commit:${project.name}:${branch}`, 40),
+        commitMessage: previous?.trigger.commitMessage ?? `Latest commit on ${branch}`,
+        commitDirty: false,
+      },
+      outcome: 'active',
+      failedStage: 'build',
+      stages: buildStages('active', 'build', started, RUNTIME_STAGE_MS),
+      skipReason: null,
+      aliases: [],
+      completesAt: started + RUNTIME_BUILD_MS,
+    };
+    project.deployments.unshift(deployment);
+    settle(project);
+    return pagesDeploymentObject(project, deployment);
   });
 
   route('POST', '/accounts/:accountId/pages/projects/:projectName/deployments/:deploymentId/rollback', (req) => {
