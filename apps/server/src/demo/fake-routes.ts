@@ -9,6 +9,7 @@ import { registerStorageTransferRoutes } from './fake-storage-transfer';
 import { registerObservatoryRoutes } from './fake-observatory';
 import { registerWebAnalyticsRoutes } from './fake-web-analytics';
 import { registerTurnstileRoutes } from './fake-turnstile';
+import { registerZeroTrustRoutes } from './fake-zero-trust';
 import { registerAiProductRoutes } from './fake-ai-products';
 import { registerLoadBalancingRoutes } from './fake-load-balancing';
 import { registerCustomHostnameRoutes } from './fake-custom-hostnames';
@@ -46,6 +47,7 @@ export function registerFakeRoutes(): void {
   registerObservatoryRoutes();
   registerWebAnalyticsRoutes();
   registerTurnstileRoutes();
+  registerZeroTrustRoutes();
   registerAiProductRoutes();
   registerLoadBalancingRoutes();
   registerCustomHostnameRoutes();

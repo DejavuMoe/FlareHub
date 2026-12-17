@@ -2,6 +2,7 @@ import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Table } from '@cloudflare/kumo/components/table';
+import { Tabs } from '@cloudflare/kumo/components/tabs';
 import {
   ArrowSquareOutIcon, ArrowsClockwiseIcon, CopyIcon, DownloadSimpleIcon, GlobeIcon, PencilSimpleIcon, PlugsConnectedIcon, PlusIcon, TrashIcon,
 } from '@phosphor-icons/react';
@@ -15,6 +16,7 @@ import { AccountPage, IsoDate } from '../components/platform-ui';
 import { netApi, netKeys, type Tunnel } from '../lib/api-network';
 import { CreateTunnelDialog, DeleteTunnelDialog, InstallConnectorDialog, RenameTunnelDialog } from './network/tunnel-dialogs';
 import { ConfigSourceBadge, TUNNEL_VIEWS, TunnelDetail, TunnelStatusBadge, type TunnelView } from './network/tunnel-detail';
+import { VirtualNetworksPanel } from './network/virtual-networks';
 import { DataTable } from '../components/data-table';
 import { sortRows, useUrlSort } from '../lib/table-sort';
 
@@ -35,13 +37,22 @@ export function TunnelsPage() {
   const go = (next: { account?: string; item?: string; view?: string; q?: string; sort?: string }, replace = false) =>
     void navigate({ to: '/tunnels', search: next, replace });
   const view: TunnelView = TUNNEL_VIEWS.includes(search.view as TunnelView) ? (search.view as TunnelView) : 'overview';
+  // Without a tunnel open, `view=networks` shows the account's virtual networks instead of its tunnels.
+  const networks = !search.item && search.view === 'networks';
+  const [creatingVnet, setCreatingVnet] = useState(false);
   const close = () => setDialog(null);
 
   return <AccountPage title={t('nav_tunnels')} description={t('tunnelsPageDescription')} account={search.account} needs={['dns:write']}
-    actions={(_, canWrite) => canWrite && !search.item
-      ? <Button variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'create' })}>{t('net_createTunnel')}</Button> : null}>
+    actions={(_, canWrite) => !canWrite || search.item ? null
+      : networks ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreatingVnet(true)}>{t('zt_vnetCreate')}</Button>
+        : <Button variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'create' })}>{t('net_createTunnel')}</Button>}>
     {(accountId) => <>
-      {search.item
+      {!search.item && <Tabs variant="underline" value={networks ? 'networks' : 'tunnels'} tabs={[
+        { value: 'tunnels', label: t('zt_tabTunnels') },
+        { value: 'networks', label: t('zt_tabVirtualNetworks') },
+      ]} onValueChange={(next) => go({ account: search.account, view: next === 'networks' ? 'networks' : undefined }, true)} />}
+      {networks ? <VirtualNetworksPanel key={accountId} accountId={accountId} creating={creatingVnet} onCreating={setCreatingVnet} />
+        : search.item
         ? <TunnelDetail key={accountId + ':' + search.item} accountId={accountId} tunnelId={search.item} view={view}
           onView={(next) => go({ account: search.account, item: search.item, view: next === 'overview' ? undefined : next }, true)}
           onInstall={(tunnel) => setDialog({ kind: 'install', tunnel })}

@@ -3,7 +3,7 @@ import type { VerifyContext } from './verify-lib';
 /**
  * Network area: Cloudflare Tunnel (tunnels, connectors, ingress, hostname DNS, private
  * routes, virtual networks), Email Routing (zone status, DNS, rules, catch-all, addresses) and Email Sending
- * (sending subdomains and their records, suppressions).
+ * (sending subdomains and their records, suppressions), and Zero Trust (virtual networks, WARP devices, enrollment).
  * Every write is undone so the fixture stays as seeded.
  */
 export async function verifyNetwork(ctx: VerifyContext): Promise<void> {
@@ -206,5 +206,61 @@ export async function verifyNetwork(ctx: VerifyContext): Promise<void> {
   if (suppressed?.id) {
     await ctx.send('PATCH', `${suppressions}/${suppressed.id}`, { note: 'verify (edited)' });
     await ctx.send('DELETE', `${suppressions}/${suppressed.id}`, undefined, { expect: 204 });
+  }
+
+  // ---- Zero Trust: virtual networks ----------------------------------------------------------------
+  // Northwind has three networks: the default, one holding the warehouse route and an unused one. A network is
+  // created, renamed, made the default and back, and deleted; deleting one still in use is refused with its routes.
+  const vnetsUrl = `${base}/virtual-networks`;
+  const listed: any[] = (await ctx.get(vnetsUrl))?.virtualNetworks ?? [];
+  ctx.check(listed.map((v) => `${v.name}:${v.routeCount}`).join(',') === 'default:3,staging-lab:0,warehouse:1', 'Northwind: three virtual networks with their route counts', listed.map((v) => v.name).join(','));
+  const defaultVnet = listed.find((v) => v.isDefault);
+  const warehouse = listed.find((v) => v.name === 'warehouse');
+  if (warehouse) {
+    const refused = await ctx.send('DELETE', `${vnetsUrl}/${warehouse.id}`, undefined, { expect: 409 });
+    ctx.check(refused?.code === 'vnet_in_use' && refused.routes?.length === 1, 'a virtual network in use is not deleted, and its routes are named', JSON.stringify(refused).slice(0, 200));
+  }
+  await ctx.send('POST', vnetsUrl, { name: '' }, { expect: 400 });
+  const vnet = (await ctx.send('POST', vnetsUrl, { name: 'verify-vnet', comment: 'verify' }, { expect: 201 }))?.virtualNetwork;
+  ctx.check(vnet?.id && vnet.isDefault === false, 'a virtual network is created', JSON.stringify(vnet).slice(0, 160));
+  if (vnet?.id) {
+    const renamed = (await ctx.send('PATCH', `${vnetsUrl}/${vnet.id}`, { name: 'verify-vnet-renamed' }))?.virtualNetwork;
+    ctx.check(renamed?.name === 'verify-vnet-renamed', 'a virtual network is renamed', JSON.stringify(renamed).slice(0, 160));
+    const made = (await ctx.send('PATCH', `${vnetsUrl}/${vnet.id}`, { isDefault: true }))?.virtualNetwork;
+    ctx.check(made?.isDefault === true, 'a virtual network is made the default', JSON.stringify(made).slice(0, 160));
+    if (defaultVnet) await ctx.send('PATCH', `${vnetsUrl}/${defaultVnet.id}`, { isDefault: true });
+    await ctx.send('DELETE', `${vnetsUrl}/${vnet.id}`);
+  }
+  const after: any[] = (await ctx.get(vnetsUrl))?.virtualNetworks ?? [];
+  ctx.check(after.length === 3 && after.find((v) => v.isDefault)?.id === defaultVnet?.id, 'the virtual networks are as seeded again', after.map((v) => v.name).join(','));
+
+  // ---- Zero Trust: devices ---------------------------------------------------------------------------
+  // Northwind lists 25 devices (one revoked, one not seen for 60 days) and an enrollment policy; Kite Labs has no
+  // Zero Trust organization. One device is revoked and unrevoked again.
+  for (const account of ctx.accounts) {
+    const zt = `/api/accounts/${account.cfAccountId}/zero-trust`;
+    const organization = (await ctx.get(zt))?.organization;
+    if (account.name === 'Kite Labs') {
+      ctx.check(organization?.available === false && organization.reason === 'not_set_up', 'Kite Labs: Zero Trust is not set up', JSON.stringify(organization));
+      continue;
+    }
+    ctx.check(organization?.available === true, `${account.name}: Zero Trust organization`, JSON.stringify(organization));
+    await ctx.get(`${zt}/device-profile`);
+    const enrollment = (await ctx.get(`${zt}/enrollment`))?.enrollment;
+    if (account.name === 'Northwind Trading') ctx.check(enrollment?.policies?.length === 2, 'Northwind: two enrollment policies', JSON.stringify(enrollment).slice(0, 160));
+  }
+  const zt = `${base}/zero-trust`;
+  const devices: any[] = (await ctx.get(`${zt}/devices?perPage=100`))?.devices ?? [];
+  ctx.check(devices.length === 25 && devices.filter((d) => d.revoked).length === 1, 'Northwind: 25 devices, one revoked', `${devices.length}`);
+  ctx.check(devices.some((d) => Date.now() - Date.parse(d.lastSeenAt) > 59 * 86_400_000), 'Northwind: a device not seen for 60 days', '');
+  const target = devices.find((d) => !d.revoked && d.name === 'NW-LT-024');
+  if (target) {
+    const detail = await ctx.get(`${zt}/devices/${target.id}`);
+    ctx.check(detail?.registrations?.length === 1, 'a device detail lists its registration', JSON.stringify(detail).slice(0, 160));
+    const revoked = await ctx.send('POST', `${zt}/devices/revoke`, { deviceIds: [target.id] });
+    ctx.check(revoked?.revoked?.[0] === target.id, 'a device is revoked', JSON.stringify(revoked).slice(0, 160));
+    const unrevoked = await ctx.send('POST', `${zt}/devices/unrevoke`, { deviceIds: [target.id] });
+    ctx.check(unrevoked?.unrevoked?.[0] === target.id, 'a device is unrevoked', JSON.stringify(unrevoked).slice(0, 160));
+    ctx.check((await ctx.get(`${zt}/devices/${target.id}`))?.device?.revoked === false, 'the device connects again', '');
   }
 }
