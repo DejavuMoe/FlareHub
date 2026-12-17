@@ -97,7 +97,13 @@ export function getCachedRecords(cfZoneId: string): { records: DnsRecord[]; sync
   };
 }
 
+/** When a zone was last synced, also for zones without a record to carry `synced_at`. Belongs to the open database. */
 const zoneSyncMarker = new Map<string, number>();
+
+/** Forgets every sync marker: the database they describe was closed (tests open one per file). */
+export function forgetDnsSyncMarkers(): void {
+  zoneSyncMarker.clear();
+}
 
 /** When the zone's DNS cache was last fully synced (also covers zones with zero records). */
 export function lastDnsSync(cfZoneId: string): number | null {

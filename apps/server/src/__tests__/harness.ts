@@ -74,6 +74,8 @@ export async function demoHarness(name: string) {
   const database = await import('../db');
   database.openDatabase(config.dbPath);
   database.initDatabase();
+  // Module state outlives the previous file's database: a zone synced there is not synced here.
+  (await import('../services/dns')).forgetDnsSyncMarkers();
 
   const { createApp } = await import('../app');
   const { setCloudflareFetch } = await import('../cloudflare/client');
