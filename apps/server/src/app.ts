@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { config } from './config';
 import { sqlite } from './db';
@@ -175,6 +176,9 @@ export function handleAppError(err: Error, c: Context): Response {
   return c.json({ error: 'Internal server error', requestId: currentRequestId() }, 500);
 }
 
+/** Upper bound for any `/api/auth` request body. */
+export const AUTH_BODY_LIMIT = 64 * 1024;
+
 export function createApp(opts: { webDistDir?: string } = {}) {
   const webDistDir = resolve(opts.webDistDir ?? config.webDistDir);
 
@@ -193,6 +197,9 @@ export function createApp(opts: { webDistDir?: string } = {}) {
         return c.json({ status: 'unavailable', ...base }, 503);
       }
     })
+    // Sign-in, bootstrap and passkey bodies are a few KB and most of them arrive before any session exists: keep an
+    // anonymous client from making the server buffer the runtime's whole default body size.
+    .use('/api/auth/*', bodyLimit({ maxSize: AUTH_BODY_LIMIT, onError: (c) => c.json({ error: 'Request body is too large' }, 413) }))
     .route('/api/auth', authRoutes)
     .route('/api/access-tokens', accessTokenRoutes)
     .route('/api/auth/oidc', oidcRoutes)
