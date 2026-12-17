@@ -30,6 +30,7 @@ import { ddosRoutes } from './routes/ddos';
 import { ruleListRoutes } from './routes/rule-lists';
 import { bulkRedirectRoutes } from './routes/bulk-redirects';
 import { accountWafRoutes } from './routes/account-waf';
+import { webAnalyticsRoutes } from './routes/web-analytics';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { openapiRoutes } from './routes/openapi';
@@ -212,6 +213,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/rules/lists', ruleListRoutes)
     .route('/api/accounts/:accountId/rules/redirects', bulkRedirectRoutes)
     .route('/api/accounts/:accountId/rules/waf', accountWafRoutes)
+    .route('/api/accounts/:accountId/web-analytics', webAnalyticsRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)

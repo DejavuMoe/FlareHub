@@ -146,7 +146,7 @@ export function optionalFormatted(name: PatternName) {
  */
 export type IssueKey = 'required' | 'ipv4' | 'ipv6' | 'mismatch' | 'json' | 'nothingToUpdate' | 'httpsUrl' | 'scopeRequired'
   | 'samePassword' | 'wrongPassword' | 'taken' | 'duplicate' | 'noSuchList' | 'notRedirectList' | 'tooBig' | 'quota' | 'webUrl'
-  | 'pageAddress' | 'outsideZone' | 'regionNotInPlan';
+  | 'pageAddress' | 'outsideZone' | 'regionNotInPlan' | 'hostname' | 'rulePath';
 
 export function keyed(key: IssueKey) {
   return { params: { key } };
