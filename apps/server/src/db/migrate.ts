@@ -131,6 +131,23 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 9,
+    name: 'registrar expiry reminders already sent',
+    up(sqlite) {
+      // One row per domain, threshold (days before expiry) and expiry date: a renewed domain is reminded again.
+      sqlite.exec(`
+        CREATE TABLE registrar_reminders (
+          cf_account_id TEXT NOT NULL,
+          domain_name TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          threshold_days INTEGER NOT NULL,
+          sent_at INTEGER NOT NULL,
+          PRIMARY KEY (cf_account_id, domain_name, expires_at, threshold_days)
+        ) WITHOUT ROWID;
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {

@@ -1,7 +1,7 @@
 import {
   ArchiveIcon, ArrowsSplitIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
-  ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ScrollIcon, ShieldCheckIcon, ShieldCheckeredIcon, ShieldStarIcon, SlidersHorizontalIcon,
+  IdentificationCardIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
@@ -33,6 +33,7 @@ export const WORKBENCH_TAB_ICONS: Record<WorkbenchTab, Icon> = {
 export const NAV_ICONS = {
   zones: GlobeSimpleIcon,
   reverseSearch: ListMagnifyingGlassIcon,
+  registrar: IdentificationCardIcon,
   blueprints: StackIcon,
   driftDetection: PulseIcon,
   jobs: QueueIcon,
@@ -80,7 +81,7 @@ const item = (key: NavKey, to: string, extra: Partial<NavItem> = {}): NavItem =>
 
 /** Sidebar structure. Account-level products get their own entries, like the Cloudflare dashboard. */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: 'overview', items: [item('zones', '/', { prefix: '/zones/' }), item('reverseSearch', '/dns/reverse-search')] },
+  { id: 'overview', items: [item('zones', '/', { prefix: '/zones/' }), item('registrar', '/registrar'), item('reverseSearch', '/dns/reverse-search')] },
   { id: 'automation', label: 'navg_automation', items: [item('blueprints', '/blueprints'), item('driftDetection', '/drift'), item('jobs', '/jobs')] },
   {
     id: 'developer', label: 'navg_developer', items: [
