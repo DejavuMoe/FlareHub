@@ -1,3 +1,15 @@
+/**
+ * @flarehub/shared: the contract between the server, the web app and the `flarehub` CLI.
+ *
+ * Convention for API types (one source of truth, so the two ends cannot drift apart silently):
+ * - Request bodies and query strings are zod schemas here (`XxxSchema`); the server validates with
+ *   `jsonBody(XxxSchema)` and clients type what they send as `z.input<typeof XxxSchema>` (exported as `XxxInput`).
+ * - Response shapes are plain interfaces here (`XxxView`, or the feature's own noun). The server builds them in
+ *   `serialize*` functions with an explicit return type, or checks a route's answer with `satisfies`, so a server
+ *   change that breaks the contract fails `tsc`. Clients import the same types and never redeclare them.
+ * - Each feature keeps its schemas and views in `src/<feature>.ts`, re-exported below. Names are global across the
+ *   package (`export *`), so prefix them with the feature. Types only the UI needs stay in the web app.
+ */
 import { z } from 'zod';
 import { CapabilitySchema, ScopeTypeSchema } from './rbac';
 import { formatted, keyed, optionalFormatted } from './validation';

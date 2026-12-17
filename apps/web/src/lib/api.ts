@@ -1,6 +1,8 @@
 import { pollUnlessLive } from './live-state';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
-import type { Capability, CfAuthType, ScopeType, SsoErrorCode, SsoIdentityView, SsoStatusView } from '@flarehub/shared';
+import type {
+  Capability, CfAuthType, OnOff, PlanTier as PlanId, RiskLevel, ScopeType, SsoErrorCode, SsoIdentityView, SsoStatusView, ZoneRef,
+} from '@flarehub/shared';
 import { createCacheOverlay } from './cache-overlay';
 
 export interface Binding {
@@ -243,15 +245,7 @@ export function refreshAssets() {
 // V1 workbench API (PR #3 MCP/approvals/notifications, PR #4 zone workbench & engines)
 // =======================================================================================
 
-export type PlanId = 'free' | 'pro' | 'business' | 'enterprise';
-export type RiskLevel = 'L0' | 'L1' | 'L2';
-export type OnOff = 'on' | 'off';
-
-export interface ZoneRef {
-  cfZoneId: string;
-  name: string;
-  plan: PlanId;
-}
+export type { OnOff, PlanId, RiskLevel, ZoneRef };
 
 /** Per-field result of SSL / cache settings writes. */
 export interface FieldResult {

@@ -1,11 +1,23 @@
 import { z } from 'zod';
 import type { AccessTokenIdentity } from './access-tokens';
 import type { Capability, ScopeType } from './rbac';
+import type { PlanTier } from './zone-settings';
 
 /**
  * Requests and answers of FlareHub's core routes (synced accounts and zones, cache purge, bulk jobs, snapshots,
  * drift monitors). The server builds its answers against these types and the `flarehub` CLI reads them.
  */
+
+// ---- Shared pieces of zone answers -------------------------------------------------------------
+
+/** The zone a zone page's answer is about. */
+export interface ZoneRef {
+  cfZoneId: string;
+  name: string;
+  plan: PlanTier;
+}
+
+export type OnOff = 'on' | 'off';
 
 // ---- The signed-in user (`/api/auth/me`) -------------------------------------------------------
 
