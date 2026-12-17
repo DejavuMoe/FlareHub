@@ -13,9 +13,9 @@
 | Phase 0（M0） | 工程底座、认证、凭证保险库、CF 客户端 | 已交付 | 已补齐：版本化数据库迁移（4A）、Token 到期提醒（4A） |
 | Phase 1（V1） | 站点核心工作台、隐藏开关、OpenAPI 引擎、MCP、审批与通知 | 已交付 | 已补齐：通知实时推送（SSE）、内置完整 OpenAPI 离线索引 |
 | Phase 2（V2） | 开发者平台与网络专用 UI、漂移检测、Terraform 导出 | 已交付 | 已补齐：Workers 实时日志尾随（Phase 7） |
-| Phase 3（V3） | 生态扩展 | 未开始 | 社区 Power Tweaks 规则包、成本与配额大盘、OIDC / Access JWT 单点登录、`flarehub-cli` |
+| Phase 3（V3） | 生态扩展 | 已交付 | 已补齐：成本与配额大盘（Phase 6「订阅与用量」）、社区规则包、OIDC / Access 单点登录、`flarehub-cli`（Phase 9） |
 
-上表"尚未兑现"的条目已并入第二部分对应阶段，Phase 3 的四项并入 Phase 9。
+上表"尚未兑现"的条目已并入第二部分对应阶段：成本与配额大盘并入 Phase 6，Phase 3 其余三项并入 Phase 9，均已交付。
 
 ---
 
@@ -101,7 +101,7 @@
 - ✅ 乐观更新按条目回滚：未完成的开关与撤销窗口内的删除都作为“覆盖层”画在服务器数据之上，重新拉取的数据落在覆盖层之下；请求失败只撤回这一项，同时进行中的其他更改保持不变；同一查询的乐观更新全部结束后才统一刷新。原先各页面手写的回滚（WAF、规则集、DDoS、Bot 防护、恢复域名）统一改用这套机制，邮件路由规则开关也改为即时生效并可撤销。
 
 #### 4E 契约、工具链与发布
-- 前后端共享 API schema（Hono RPC 客户端或 shared zod），替换前端约 2,600 行手写类型。
+- ✅ **前后端共享 API 类型**：选用 shared 类型而非 Hono RPC 客户端。请求体统一为 `packages/shared` 中的 zod schema（客户端用 `z.input` 推导），响应统一为按功能放在 `src/<feature>.ts` 的 view 接口；服务端的 `serialize*` 写显式返回类型、路由答复加 `satisfies` 自检，契约一旦改坏 `tsc` 立即报错，web 和 `flarehub` CLI 直接 import 同一份类型。web 手写的 API 类型从 384 个降到 33 个（只剩纯 UI 类型和包装别名），`lib/api*.ts` 从约 5,960 行降到约 3,370 行；迁移过程中顺带修复了约 30 处前后端不一致（可选/必填、缺失字段、字符串与枚举、错误的响应形状），约定写在 `packages/shared/src/index.ts` 中。
 - ✅ 引入 lint：Biome 2.6（`pnpm lint`，CI 在类型检查前运行，警告即失败）。推荐规则全开，只关掉与本仓库写法冲突或误报多的几条（非空断言、`any`、模板字符串、JSX 数组 key 等）。首次运行修掉了真实问题：无障碍上 `aria-label` 放在无角色的 span/pre 上读屏器不会读，改为视觉隐藏文字或补 `region`/`group` 角色；同名的类型与组件改名；未用的参数与导入清理。有意为之的 hook 依赖逐处写明理由。格式化暂不自动重排（全仓重排会改动几乎每一行），先以 `.editorconfig` 统一缩进与换行。前端纯逻辑补单元测试：意图解析（`intents.test.ts`，14 项）与表达式构建、解析与朗读（`wirefilter.test.ts`），测试顺带修正了中文朗读里“客户端 IP属于”缺空格、英文把原始字段名首字母大写的问题。
 - ✅ CI 增加 demo 启动加校验脚本（#55）。
 - ✅ 用官方 schema 校验假 Cloudflare：假接口注册的全部路由与 API 浏览器内置的精选操作，都必须是 Cloudflare 官方 OpenAPI schema 中存在的方法与路径（GraphQL 例外），路由摘要随仓库提交，`api:routes` 脚本从 cloudflare/api-schemas 刷新。首次校验删除了假接口多出的 3 个方法（`PATCH /bot_management`、`GET /activation_check`、`DELETE /argo/tiered_caching`，服务端本身没有调用），并把 API 浏览器里已从 schema 下线的 `registrar/domains` 换成 `registrar/registrations`。
