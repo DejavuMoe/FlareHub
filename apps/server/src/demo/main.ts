@@ -8,6 +8,7 @@ import { purgeExpiredSessions } from '../auth/session';
 import { createApp } from '../app';
 import { startDnsIndexer } from '../services/dns-index';
 import { startDriftScheduler } from '../services/drift';
+import { startRegistrarReminders } from '../services/registrar-reminders';
 import { ACCOUNTS, OWNER } from './data';
 import { demoStats, installFakeCloudflare } from './fake-cloudflare';
 import { dnsLookupsOffline } from './offline';
@@ -53,6 +54,8 @@ sweep.unref?.();
 const stopDrift = startDriftScheduler();
 // Same reason: the DNS indexer only ever syncs zones from the fake API.
 const stopDnsIndexer = startDnsIndexer();
+// Same reason: Registrar reminders read the fake registrations; soon after start, so the demo inbox shows them.
+const stopRegistrarReminders = startRegistrarReminders(10_000);
 
 let shuttingDown = false;
 function shutdown(signal: string) {
@@ -61,6 +64,7 @@ function shutdown(signal: string) {
   console.log(`[demo] ${signal} received, shutting down`);
   stopDrift();
   stopDnsIndexer();
+  stopRegistrarReminders();
   clearInterval(sweep);
   setTimeout(() => process.exit(0), 3_000).unref?.();
   void Promise.resolve(server.stop(true))

@@ -340,6 +340,19 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(rotated?.secret && rotated.secret !== created.secret && shown?.secret === rotated.secret, 'a rotated Turnstile secret replaces the old one', '');
     await ctx.send('DELETE', `${ts}/widgets/${sitekey}`, undefined, { expect: 204 });
   }
+  // Registrar: every account lists its registered domains; Northwind's has one expiring within a week without
+  // auto-renew, paired with its zone. Auto-renew is turned on and back off there; a malformed change is refused.
+  for (const account of ctx.accounts) {
+    const registrar = `/api/accounts/${account.cfAccountId}/registrar`;
+    const listed = await ctx.get(registrar);
+    ctx.check(Array.isArray(listed?.registrations), `${account.name}: Registrar domains`, JSON.stringify(listed).slice(0, 160));
+    const labs = listed.registrations.find((item: any) => item.domainName === 'northwind-labs.example');
+    ctx.check(labs?.autoRenew === false && labs.zone?.cfZoneId, 'a Northwind domain expires soon without auto-renew', JSON.stringify(labs).slice(0, 160));
+    await ctx.send('PATCH', `${registrar}/domains/northwind-labs.example`, { autoRenew: 'yes' }, { expect: 400 });
+    const on = await ctx.send('PATCH', `${registrar}/domains/northwind-labs.example`, { autoRenew: true });
+    ctx.check(on?.registration?.autoRenew === true && on.pending === false, 'Registrar auto-renew is turned on', JSON.stringify(on).slice(0, 160));
+    await ctx.send('PATCH', `${registrar}/domains/northwind-labs.example`, { autoRenew: false });
+  }
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);

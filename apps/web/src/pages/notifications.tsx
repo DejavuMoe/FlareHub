@@ -16,7 +16,7 @@ import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '..
 import { DateValue, ErrorNotice, FormActions, Modal, Select } from '../components/ui';
 import { CopyButton, Panel, Segmented } from '../components/workbench-ui';
 import {
-  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, CREDENTIAL_EVENT, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, api, inboxQuery, notificationsApi, queryClient,
+  APPROVAL_EVENT, ApiError, CHANNEL_TYPES, CREDENTIAL_EVENT, DRIFT_EVENT, IM_PLATFORMS, NOTIFICATION_EVENTS, REGISTRAR_EVENT, api, inboxQuery, notificationsApi, queryClient,
   type ChannelType, type ImBinding, type ImPlatform, type InAppNotification, type NotificationChannel, type NotificationEvent, type User,
 } from '../lib/api';
 import { useFormCheck } from '../lib/form-check';
@@ -34,6 +34,7 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   [APPROVAL_EVENT]: 'eventApprovalPending',
   [DRIFT_EVENT]: 'eventDriftDetected',
   [CREDENTIAL_EVENT]: 'eventCredentialAttention',
+  [REGISTRAR_EVENT]: 'eventRegistrarExpiring',
 };
 const bindingsKey = ['notifications', 'im-bindings'] as const;
 const VIEWS = ['inbox', 'channels', 'bindings'] as const;

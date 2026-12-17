@@ -37,7 +37,9 @@ export const APPROVAL_EVENT = 'approval.pending';
 export const DRIFT_EVENT = 'drift.detected';
 /** A stored Cloudflare credential needs attention: it expires soon, or Cloudflare stopped accepting it. */
 export const CREDENTIAL_EVENT = 'credential.attention';
-export const NOTIFICATION_EVENTS = [APPROVAL_EVENT, DRIFT_EVENT, CREDENTIAL_EVENT] as const;
+/** A domain registered with Cloudflare Registrar expires soon. */
+export const REGISTRAR_EVENT = 'registrar.expiring';
+export const NOTIFICATION_EVENTS = [APPROVAL_EVENT, DRIFT_EVENT, CREDENTIAL_EVENT, REGISTRAR_EVENT] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
 export const CHANNEL_TYPES = ['webhook', 'telegram', 'slack', 'discord', 'feishu'] as const;

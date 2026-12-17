@@ -11,6 +11,7 @@ import { enCachePerformance } from './cache-performance';
 import { enObservatory } from './observatory';
 import { enWebAnalytics } from './web-analytics';
 import { enTurnstile } from './turnstile';
+import { enRegistrar } from './registrar';
 import { enHttpBreakdown } from './http-breakdown';
 import { enJobs } from './jobs';
 import { enDns } from './dns';
@@ -32,5 +33,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enTurnstile, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enTurnstile, ...enRegistrar, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
 };

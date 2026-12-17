@@ -7,6 +7,7 @@ import { purgeExpiredSessions } from './auth/session';
 import { createApp } from './app';
 import { startOutbox } from './notifications/outbox';
 import { startCredentialWatch } from './services/credential-watch';
+import { startRegistrarReminders } from './services/registrar-reminders';
 import { startAnalyticsArchiver } from './services/analytics';
 import { startDnsIndexer } from './services/dns-index';
 import { startDriftScheduler } from './services/drift';
@@ -64,6 +65,9 @@ const stopRetention = startRetention();
 // Every 6 hours: is each credential still accepted, what can it see now, and does it expire soon.
 const stopCredentialWatch = startCredentialWatch();
 
+// Daily: remind the people who can see an account of its Registrar domains expiring within 30 and 7 days.
+const stopRegistrarReminders = startRegistrarReminders();
+
 // Notifications a channel did not accept are retried from the outbox.
 const stopOutbox = startOutbox();
 
@@ -76,6 +80,7 @@ function shutdown(signal: string) {
   stopDnsIndexer();
   stopRetention();
   stopCredentialWatch();
+  stopRegistrarReminders();
   stopOutbox();
   clearInterval(sweep);
   // Open live event streams would keep server.stop() waiting.
