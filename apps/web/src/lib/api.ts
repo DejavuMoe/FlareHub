@@ -93,17 +93,7 @@ export interface Passkey {
   createdAt: number;
 }
 
-export interface AuditEntry {
-  id: string;
-  createdAt: number;
-  action: string;
-  actorUserId: string | null;
-  actorEmail: string | null;
-  actorMcpTokenId: string | null;
-  targetScope: string;
-  summary: string;
-  status: string;
-}
+export type { AuditActor, AuditEntry, AuditPage } from '@flarehub/shared';
 
 export class ApiError extends Error {
   constructor(
