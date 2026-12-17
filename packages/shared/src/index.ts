@@ -167,3 +167,4 @@ export * from './ssl';
 export * from './analytics';
 export * from './dns-settings';
 export * from './rulesets';
+export * from './network';

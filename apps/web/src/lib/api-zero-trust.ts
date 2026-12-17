@@ -4,11 +4,12 @@
  * default device settings profile. Virtual networks live with the tunnels, in api-network.ts.
  */
 import type {
-  DeviceEnrollment, DeviceListQuery, DevicePage, DeviceProfile, UpdateDeviceProfileInput, WarpDevice, WarpRegistration, ZeroTrustOrganization,
+  DeviceBatchFailure, DeviceEnrollment, DeviceListQuery, DevicePage, DeviceProfile, DeviceRevokeResult, DeviceUnrevokeResult, UpdateDeviceProfileInput,
+  WarpDevice, WarpRegistration, ZeroTrustOrganization,
 } from '@flarehub/shared';
 import { api, endpoint } from './api';
 
-export type { DeviceEnrollment, DevicePage, DeviceProfile, WarpDevice, WarpRegistration, ZeroTrustOrganization };
+export type { DeviceBatchFailure, DeviceEnrollment, DevicePage, DeviceProfile, WarpDevice, WarpRegistration, ZeroTrustOrganization };
 
 const base = (accountId: string) => endpoint('/accounts', accountId) + '/zero-trust';
 
@@ -28,13 +29,6 @@ export const ztKeys = {
   profile: (accountId: string) => ['zero-trust', accountId, 'device-profile'] as const,
 };
 
-/** Devices a batch went through for, and the ones it did not. */
-export interface DeviceBatchFailure {
-  id: string;
-  name: string | null;
-  error: string;
-}
-
 export const ztApi = {
   organization: (accountId: string, signal?: AbortSignal) =>
     api<{ organization: ZeroTrustOrganization }>(base(accountId), { signal }),
@@ -43,9 +37,9 @@ export const ztApi = {
   device: (accountId: string, deviceId: string, signal?: AbortSignal) =>
     api<{ device: WarpDevice; registrations: WarpRegistration[] }>(endpoint(base(accountId) + '/devices', deviceId), { signal }),
   revoke: (accountId: string, deviceIds: string[]) =>
-    api<{ revoked: string[]; failed: DeviceBatchFailure[] }>(base(accountId) + '/devices/revoke', { method: 'POST', body: { deviceIds } }),
+    api<DeviceRevokeResult>(base(accountId) + '/devices/revoke', { method: 'POST', body: { deviceIds } }),
   unrevoke: (accountId: string, deviceIds: string[]) =>
-    api<{ unrevoked: string[]; failed: DeviceBatchFailure[] }>(base(accountId) + '/devices/unrevoke', { method: 'POST', body: { deviceIds } }),
+    api<DeviceUnrevokeResult>(base(accountId) + '/devices/unrevoke', { method: 'POST', body: { deviceIds } }),
   enrollment: (accountId: string, signal?: AbortSignal) =>
     api<{ enrollment: DeviceEnrollment }>(base(accountId) + '/enrollment', { signal }),
   profile: (accountId: string, signal?: AbortSignal) =>
