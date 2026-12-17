@@ -65,6 +65,12 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       cfCalls.push({ method, path, body });
       if (path === '/graphql') {
+        if (body.query.includes('httpRequestsAdaptiveGroups')) {
+          return Response.json({ data: { viewer: { zones: [{
+            total: [{ count: 10, sum: { edgeResponseBytes: 2000, visits: 3 } }],
+            country: [{ count: 10, sum: { edgeResponseBytes: 2000, visits: 3 }, dimensions: { clientCountryName: 'US' } }],
+          }] } }, errors: null });
+        }
         const zone = { id: body.variables.zoneTag, name: 'a.example.test', accountKey: 'northwind', plan: 'free', status: 'active', paused: false, flaky: false } as any;
         return Response.json(answerSecurityEvents(zone, body.query, body.variables));
       }
@@ -231,7 +237,7 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
       expect(handshake.status).toBe(200);
       expect((await handshake.json() as any).result.serverInfo.name).toBe('flarehub');
       const discovered = await rpc(row.token, 'tools/list', {});
-      expect((await discovered.json() as any).result.tools).toHaveLength(32);
+      expect((await discovered.json() as any).result.tools).toHaveLength(33);
       expect((await call(row.token, 'list_zones')).structuredContent.zones.map((zone: any) => zone.cfZoneId)).toEqual(['zone-a']);
       expect((await call(row.token, 'list_accounts')).structuredContent.accounts.map((account: any) => account.cfAccountId)).toEqual(['account-a']);
       expect((await call(row.token, 'search_assets', { query: 'test dns' })).structuredContent.results.map((asset: any) => asset.id)).toEqual(['dns-a']);
@@ -407,6 +413,12 @@ if (process.env.FLAREHUB_MCP_TEST_ISOLATED !== '1') {
         pages: [{ url: 'a.example.test', frequency: 'WEEKLY', latest: { id: 't1', mobile: { state: 'COMPLETE', performanceScore: 71, lcp: 2400 },
           desktop: { state: 'FAILED', error: { code: 'NOT_REACHABLE', detail: 'down' } } } }],
       });
+      expect((await call(row.token, 'get_http_breakdown', { zone_id: 'zone-a', filter: 'country:US' })).structuredContent).toMatchObject({
+        zone: 'a.example.test', range: '24h', filter: { dimension: 'country', value: 'US' },
+        total: { requests: 10, bytes: 2000, visits: 3 }, breakdowns: { country: [{ value: 'US', requests: 10 }], host: [] },
+      });
+      expect((await call(row.token, 'get_http_breakdown', { zone_id: 'zone-a', filter: 'planet:mars' })).isError).toBe(true);
+      expect((await call(row.token, 'get_http_breakdown', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await call(row.token, 'get_client_side_security', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await call(row.token, 'get_api_shield', { zone_id: 'zone-b' })).isError).toBe(true);
       expect((await request('DELETE', `/api/mcp/tokens/${row.id}`, 'viewer')).status).toBe(404);
