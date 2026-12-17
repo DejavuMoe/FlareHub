@@ -25,7 +25,7 @@ const database = await import('../db');
 const { createApp } = await import('../app');
 const { setCloudflareFetch } = await import('../cloudflare/client');
 const { cfRateLimiter } = await import('../cloudflare/rate-limiter');
-const { accountByKey, zoneByName } = await import('../demo/data');
+const { accountByKey } = await import('../demo/data');
 const { registerFakeRoutes } = await import('../demo/fake-routes');
 const { dispatch, setLatencyEnabled } = await import('../demo/router');
 

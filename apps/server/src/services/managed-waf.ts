@@ -306,7 +306,7 @@ export interface ManagedRule {
 export async function readManagedRuleset(ctx: ZoneContext, rulesetId: string) {
   const res = await cfFetch<CfRuleset>(ctx.auth, zonePath(ctx, `/rulesets/${encodeURIComponent(rulesetId)}`), { priority: ctx.priority });
   const ruleset = res.result;
-  if (!ruleset || ruleset.kind !== 'managed') throw new ApiError(404, `Ruleset ${rulesetId} is not a managed ruleset`);
+  if (ruleset?.kind !== 'managed') throw new ApiError(404, `Ruleset ${rulesetId} is not a managed ruleset`);
   const rules: ManagedRule[] = (ruleset.rules ?? []).map((rule) => ({
     id: str(rule.id),
     description: str(rule.description),

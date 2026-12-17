@@ -248,6 +248,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
   const checkedIndex = Math.max(0, options.findIndex((option) => option.value === value));
   const hasChecked = options.some((option) => option.value === value);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: remeasure when the options change
   useLayoutEffect(() => {
     const container = track.current;
     if (!container) return;

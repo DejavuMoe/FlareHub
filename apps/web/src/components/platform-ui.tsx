@@ -85,6 +85,7 @@ export function ZonePicker({ value, onChange, accountId, compact }: {
   const current = list.find((zone) => zone.cfZoneId === value);
   const fallback = current ? undefined : list[0];
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pick the fallback once per zone, not on every render of the parent
   useEffect(() => {
     if (zones.isSuccess && fallback) onChange(fallback);
   }, [zones.isSuccess, fallback?.cfZoneId]);

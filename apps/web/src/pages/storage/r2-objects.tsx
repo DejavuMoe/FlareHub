@@ -205,6 +205,7 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
   return <Modal size="xl" title={t('sto_r2UploadTitle')} description={t('sto_r2UploadHint', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) })}
     busy={upload.isPending} onClose={onClose}>
     <form className="grid gap-5" onSubmit={submit}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target; the file picker inside is the keyboard route */}
       <div onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}
         className={'grid place-items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center text-sm transition-colors '
           + (dragging ? 'border-kumo-brand bg-kumo-tint' : 'border-kumo-line')}>
@@ -273,7 +274,9 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const listPrefix = prefix + debounced;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear the selection when the listing changes
   useEffect(() => setSelected(new Set()), [listPrefix, mode]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear the filter when the folder changes
   useEffect(() => setFilter(''), [prefix]);
 
   const objectsKey = storageKeys.r2(accountId, 'bucket', item, 'objects', listPrefix, mode);
@@ -286,7 +289,9 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
     getNextPageParam: (last) => (last.truncated && last.cursor ? last.cursor : undefined),
   });
   const pages = objects.data?.pages ?? [];
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pages derives from objects.data
   const folders = useMemo(() => [...new Set(pages.flatMap((page) => page.prefixes))], [objects.data]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pages derives from objects.data
   const files = useMemo(() => pages.flatMap((page) => page.objects), [objects.data]);
   const invalidate = () => queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', item, 'objects') });
 

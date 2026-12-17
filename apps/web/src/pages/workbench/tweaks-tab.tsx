@@ -60,7 +60,7 @@ function TweakRow({ tweak, canWrite, busy, onApply }: {
       </div>
     </div>
     <div className="flex flex-wrap items-center gap-3 pl-7 lg:justify-end lg:pl-0">
-      <span className="fh-tweak-values" aria-label={t('currentValue') + ' ' + formatValue(tweak.current) + (actionable ? ', ' + t('recommendedValue') + ' ' + formatValue(tweak.recommended) : '')}>
+      <span className="fh-tweak-values" role="group" aria-label={t('currentValue') + ' ' + formatValue(tweak.current) + (actionable ? ', ' + t('recommendedValue') + ' ' + formatValue(tweak.recommended) : '')}>
         <code data-tip={t('currentValue')}>{formatValue(tweak.current)}</code>
         {actionable && <>
           <ArrowRightIcon aria-hidden className="text-kumo-inactive" />

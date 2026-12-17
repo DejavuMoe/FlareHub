@@ -98,7 +98,7 @@ export async function listBulkRedirects(ctx: AccountContext): Promise<BulkRedire
 /** The redirect list named `name`, or a 400 at the `list` field saying why it cannot be used. */
 export async function assertRedirectList(ctx: AccountContext, name: string): Promise<RuleList> {
   const list = (await listLists(ctx)).find((candidate) => candidate.name === name);
-  if (!list || list.kind !== 'redirect') {
+  if (list?.kind !== 'redirect') {
     throw new ApiError(400, list ? `List '${name}' is not a redirect list` : `There is no list named '${name}'`, {
       issues: [{ path: 'list', code: 'custom', message: list ? 'Not a redirect list' : 'No such list', params: { key: list ? 'notRedirectList' : 'noSuchList' } }],
     });

@@ -143,6 +143,7 @@ export function useFormCheck<S extends z.ZodType>(schema: S, values: z.input<S>,
   };
 
   const remoteKey = remote.map((issue) => issue.path).join('|');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new server error refocuses even when it names the same fields
   useEffect(() => {
     if (remoteKey) setFocusRequest((n) => n + 1);
   }, [serverError, remoteKey]);

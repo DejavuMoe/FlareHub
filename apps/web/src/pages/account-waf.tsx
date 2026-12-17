@@ -173,7 +173,7 @@ function DeploymentDialog({ accountId, data, deployment, preset, onClose }: {
           <Segmented label={t('aw_scope')} size="base" value={mode} onChange={setMode}
             options={[{ value: 'all', label: t('aw_scopeAll') }, { value: 'zones', label: t('aw_scopeZones') }]} />
           {mode === 'zones' && (data.zones.length
-            ? <div tabIndex={-1} aria-label={t('aw_scopeZones')} aria-invalid={zonesError ? true : undefined}
+            ? <div role="group" tabIndex={-1} aria-label={t('aw_scopeZones')} aria-invalid={zonesError ? true : undefined}
               className={'grid gap-2 rounded-lg border p-3 outline-none sm:grid-cols-2 ' + (zonesError ? 'border-kumo-danger' : 'border-kumo-hairline')}>
               {data.zones.map((zone) => <Checkbox key={zone} label={<span className="truncate font-mono text-sm">{zone}</span>}
                 checked={zones.includes(zone)} onCheckedChange={(on) => toggleZone(zone, Boolean(on))} />)}

@@ -95,7 +95,7 @@ function incidentAt(now: number) {
   return Math.floor((now - 3 * DAY) / DAY) * DAY + 19 * HOUR;
 }
 
-function eventsInHour(zone: DemoZone, hourStart: number, now: number): number {
+function eventsInHour(zone: DemoZone, hourStart: number, _now: number): number {
   if (zone.accountKey === 'kite' || zone.status !== 'active' || zone.paused) return 0;
   const date = new Date(hourStart);
   const diurnal = 1 + 0.5 * Math.cos(((date.getUTCHours() - 14) / 24) * 2 * Math.PI);

@@ -12,7 +12,7 @@ import { EmptyState, PanelError, SearchField, SkeletonRows, Toolbar } from '../.
 import { IsoDate } from '../../../components/platform-ui';
 import { Panel, PlanBadge, Segmented } from '../../../components/workbench-ui';
 import {
-  apiShieldApi, apiShieldKey, type ApiOperation, type ApiSchema, type ApiShieldView, type DiscoveredOperation, type MitigationAction, type ShieldList,
+  apiShieldApi, apiShieldKey, type ApiOperation, type ApiSchema, type ApiShieldView as ApiShieldData, type DiscoveredOperation, type MitigationAction, type ShieldList,
 } from '../../../lib/api-security';
 import { useCommands } from '../../../lib/commands';
 import { hotkey } from '../../../lib/hotkeys';
@@ -84,7 +84,7 @@ function ListLabel({ name, list }: { name: string; list: ShieldList<unknown> }) 
 }
 
 /** The API at a glance; each figure says what it is measured against or why it is missing. */
-function Summary({ data }: { data: ApiShieldView }) {
+function Summary({ data }: { data: ApiShieldData }) {
   const { t } = useTranslation();
   const { operations, discovery, schemas, validation, sessionIdentifiers, limits } = data;
   const enabled = schemas.available ? schemas.items.filter((schema) => schema.validationEnabled).length : 0;
@@ -109,7 +109,7 @@ function Summary({ data }: { data: ApiShieldView }) {
   </dl>;
 }
 
-function ListBody({ list, data, text }: { list: ApiListName; data: ApiShieldView; text: string }) {
+function ListBody({ list, data, text }: { list: ApiListName; data: ApiShieldData; text: string }) {
   const { t } = useTranslation();
   const entry = data[listKey(list)];
   if (!entry.available) {

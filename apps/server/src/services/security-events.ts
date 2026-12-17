@@ -54,7 +54,7 @@ export const EventFiltersSchema = z.object({
   country: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2}$/, 'Expected a two-letter country code'),
   ip: z.string().trim().refine((value) => isIP(value) !== 0, 'Expected an IPv4 or IPv6 address'),
   asn: z.string().trim().transform((value) => value.replace(/^AS/i, '')).pipe(z.string().regex(/^\d{1,10}$/, 'Expected an AS number')),
-  host: z.string().trim().toLowerCase().regex(/^[a-z0-9._:\[\]*-]{1,255}$/, 'Expected a host name'),
+  host: z.string().trim().toLowerCase().regex(/^[a-z0-9._:[\]*-]{1,255}$/, 'Expected a host name'),
   path: z.string().trim().max(2048).regex(/^\//, 'Expected a path starting with /'),
   method: z.string().trim().toUpperCase().regex(/^[A-Z]{3,10}$/, 'Expected an HTTP method'),
   userAgent: z.string().trim().min(1).max(1024),

@@ -78,7 +78,7 @@ function clickIn(row: HTMLElement, selector: string) {
 }
 
 function currentRow() {
-  if (activeRow && activeRow.isConnected && isVisible(activeRow)) return activeRow;
+  if (activeRow?.isConnected && isVisible(activeRow)) return activeRow;
   return null;
 }
 
@@ -115,6 +115,7 @@ export function useGlobalKeys({ user, pathname, account, openPalette, openHelp, 
 }) {
   const navigate = useNavigate();
   // Row focus belongs to one page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear row focus on every route change
   useEffect(() => () => setActiveRow(null), [pathname]);
   const [goPending, setGoPending] = useState(false);
   const goTimer = useRef<number>(undefined);

@@ -394,6 +394,7 @@ export function D1TimeTravelTab({ accountId, databaseId, databaseName }: { accou
     mutationFn: (date: Date) => storageApi.d1Bookmark(accountId, databaseId, date.toISOString()),
   });
   const restoreDate = fromLocalInput(restoreAt);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the time value, not the Date object
   const target = useMemo(() => (mode === 'bookmark'
     ? (bookmark.trim() ? { bookmark: bookmark.trim() } : null)
     : (restoreDate ? { timestamp: restoreDate.toISOString() } : null)), [mode, bookmark, restoreDate?.getTime()]);

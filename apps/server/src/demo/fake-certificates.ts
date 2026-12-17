@@ -216,7 +216,7 @@ function commonNameOf(csr: string): string | null {
   return bytes.subarray(at + 7, at + 7 + length).toString('utf8') || null;
 }
 
-function issued(zone: DemoZone, id: string, commonName: string, ageDays: number, validityDays: number, extra: Record<string, unknown> = {}): ClientCertificateRecord {
+function issued(_zone: DemoZone, id: string, commonName: string, ageDays: number, validityDays: number, extra: Record<string, unknown> = {}): ClientCertificateRecord {
   const issuedOn = new Date(Date.now() - ageDays * 86_400_000);
   return {
     id, common_name: commonName, organization: 'Northwind Trading', organizational_unit: 'Platform', country: 'DE', state: 'Berlin', location: 'Berlin',

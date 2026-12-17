@@ -63,7 +63,7 @@ function NavLink({ item, active, badge, account, onNavigate }: {
     aria-keyshortcuts={goKey ? `G ${goKey.toUpperCase()}` : undefined}>
     <Icon weight="regular" aria-hidden />
     <span className="fh-nav-text">{t(item.label)}</span>
-    {(badge ?? 0) > 0 && <span className="fh-nav-count" aria-label={t('pendingCount', { count: badge })}>{badge! > 99 ? '99+' : badge}</span>}
+    {(badge ?? 0) > 0 && <span className="fh-nav-count"><span aria-hidden="true">{badge! > 99 ? '99+' : badge}</span><span className="sr-only">{t('pendingCount', { count: badge })}</span></span>}
     {goKey && <span className="fh-nav-keys" aria-hidden><kbd>G</kbd><kbd>{goKey.toUpperCase()}</kbd></span>}
   </Link>;
 }
@@ -83,6 +83,7 @@ function useCollapsedGroups(activeGroup: string | undefined) {
     writeUserItem(COLLAPSED_KEY, [...next].join(','));
   };
   // Only when the page moves to another group: folding the current group by hand stays folded.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a move to another group unfolds it; a manual fold stays
   useEffect(() => {
     if (activeGroup && collapsed.has(activeGroup)) save(new Set([...collapsed].filter((id) => id !== activeGroup)));
   }, [activeGroup]);
@@ -120,7 +121,7 @@ function Sidebar({ user, pathname, open, onClose, badges, account }: {
             {group.label && <button type="button" className="fh-nav-label fh-nav-toggle" aria-expanded={!folded}
               aria-controls={'nav-group-' + group.id} onClick={() => toggle(group.id)}>
               <span className="min-w-0 flex-1 truncate">{t(group.label)}</span>
-              {hidden > 0 && <span className="fh-nav-count" aria-label={t('pendingCount', { count: hidden })}>{hidden > 99 ? '99+' : hidden}</span>}
+              {hidden > 0 && <span className="fh-nav-count"><span aria-hidden="true">{hidden > 99 ? '99+' : hidden}</span><span className="sr-only">{t('pendingCount', { count: hidden })}</span></span>}
               <CaretDownIcon size={11} aria-hidden className="fh-nav-caret" />
             </button>}
             <div id={'nav-group-' + group.id} className="fh-nav-items" data-collapsed={folded || undefined} inert={folded}>

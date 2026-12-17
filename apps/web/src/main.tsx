@@ -26,6 +26,7 @@ trackScrollActivity();
 /** Kumo's own words (the "(optional)" mark, dialog close, breadcrumb copy) in the interface language. */
 function KumoLocale({ children }: { children: ReactNode }) {
   const { t, i18n: { language } } = useTranslation();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: t keeps its identity across language changes
   const translations = useMemo(() => ({
     breadcrumbs: { label: t('breadcrumb'), copy: t('copy'), copyTooltip: t('copyHint') },
     label: { optional: t('optionalMark'), tooltip: t('moreInfo') },

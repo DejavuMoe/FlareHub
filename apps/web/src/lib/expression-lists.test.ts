@@ -14,9 +14,9 @@ describe('list references in expressions', () => {
   test('parse and read in plain language, negated and managed too', () => {
     expect(parseExpression('ip.src in $office_networks')).not.toBeNull();
     expect(explainExpression('ip.src in $office_networks', 'en')).toBe('Client IP is in the list office_networks');
-    expect(explainExpression('not ip.src in $office_networks', 'zh')).toBe('客户端 IP不在列表 office_networks 中');
+    expect(explainExpression('not ip.src in $office_networks', 'zh')).toBe('客户端 IP 不在列表 office_networks 中');
     expect(explainExpression('ip.src in $cf.open_proxies and http.host in $partner_hosts', 'zh'))
-      .toBe('客户端 IP在 Cloudflare 托管列表“开放代理”中，且主机名在列表 partner_hosts 中');
+      .toBe('客户端 IP 在 Cloudflare 托管列表“开放代理”中，且主机名在列表 partner_hosts 中');
     // A list named like a keyword is still a list.
     expect(listReferences('ip.src in $and')).toEqual([{ name: 'and', field: 'ip.src' }]);
   });
