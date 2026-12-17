@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { CUSTOM_ERROR_LIMITS, CUSTOM_ERRORS_PHASE, ERROR_CONTENT_MAX_BYTES, ERROR_CONTENT_TYPES, errorContentBytes } from '@flarehub/shared';
+import {
+  CUSTOM_ERROR_LIMITS, CUSTOM_ERRORS_PHASE, ERROR_CONTENT_MAX_BYTES, ERROR_CONTENT_TYPES, errorContentBytes,
+  type RuleInput, type RuleOperationResult, type RulePhase, type RulePosition, type RulesetIssue,
+} from '@flarehub/shared';
 import { eq } from 'drizzle-orm';
 import { recordAudit } from '../audit/logger';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
@@ -25,6 +28,9 @@ export interface PhaseInfo {
 
 const STANDARD: Record<PlanId, number> = { free: 10, pro: 25, business: 50, enterprise: 300 };
 
+export type { RuleInput, RuleOperationResult, RulePosition, RulesetIssue };
+
+/** Exactly the phases of `RULE_PHASES` in @flarehub/shared (which the request schemas accept). */
 export const RULESET_PHASES: Record<string, PhaseInfo> = {
   http_request_firewall_custom: {
     label: 'Custom WAF Rules',
@@ -40,7 +46,7 @@ export const RULESET_PHASES: Record<string, PhaseInfo> = {
   http_ratelimit: { label: 'Rate Limiting Rules', limits: { free: 1, pro: 2, business: 5, enterprise: 100 } },
   http_response_compression: { label: 'Compression Rules', limits: STANDARD },
   http_custom_errors: { label: 'Custom Error Rules', limits: CUSTOM_ERROR_LIMITS },
-};
+} satisfies Record<RulePhase, PhaseInfo>;
 
 export const SUPPORTED_PHASES = Object.keys(RULESET_PHASES);
 
@@ -49,12 +55,6 @@ const REGEX_PLANS: ReadonlySet<PlanId> = new Set<PlanId>(['business', 'enterpris
 
 export function regexAllowed(plan: PlanId): boolean {
   return REGEX_PLANS.has(plan);
-}
-
-export interface RulesetIssue {
-  code: 'unknown_phase' | 'quota_exceeded' | 'regex_not_allowed' | 'invalid_rule' | 'ratelimit_free_restriction';
-  message: string;
-  ruleIndex?: number;
 }
 
 /** Removes string literals (`"..."`, raw `r"..."` / `r#"..."#`) so operators inside strings are ignored. */
@@ -238,35 +238,11 @@ export function validateRuleset(phase: string, plan: PlanId, rules: Array<Record
 // drops the snapshot. A phase without an entry point ruleset yet is created through the
 // snapshot-tracked PUT of the entry point (`applyResourceChange`).
 
-export type RulePosition = { index: number } | { before: string } | { after: string };
-
-/** Writable rule fields accepted from clients (everything else is read-only on Cloudflare's side). */
-export interface RuleInput {
-  description?: string;
-  expression: string;
-  action: string;
-  action_parameters?: Record<string, unknown>;
-  enabled?: boolean;
-  ratelimit?: Record<string, unknown>;
-  logging?: { enabled: boolean };
-  exposed_credential_check?: Record<string, unknown>;
-  ref?: string;
-}
-
 export type RuleOperation =
   | { kind: 'create'; rule: RuleInput; position?: RulePosition }
   | { kind: 'update'; ruleId: string; patch: Partial<RuleInput>; position?: RulePosition }
   | { kind: 'duplicate'; ruleId: string; description?: string; enabled?: boolean }
   | { kind: 'delete'; ruleId: string };
-
-export interface RuleOperationResult {
-  phase: string;
-  snapshotId: string | null;
-  changed: boolean;
-  rule: Record<string, unknown> | null;
-  ruleset: RulesetState;
-  quota: { used: number; limit: number; remaining: number };
-}
 
 /** Rule content keys whose change re-runs the plan checks (toggling or moving never does). */
 const CONTENT_KEYS = ['expression', 'action', 'action_parameters', 'ratelimit'] as const;

@@ -1,3 +1,4 @@
+import type { CredentialDetectionResult, LeakedCredentialsView, SecurityStatusResult } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { requireAuth } from '../auth/session';
 import { cfFetch } from '../cloudflare/client';
@@ -41,7 +42,7 @@ export const leakedCredentialRoutes = new Hono<AppEnv>()
 
   .get('/', async (c) => {
     const ctx = await zoneFromRequest(c);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...await readLeakedCredentials(ctx) });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...await readLeakedCredentials(ctx) } satisfies LeakedCredentialsView);
   })
 
   .put('/status', jsonBody(StatusSchema), async (c) => {
@@ -52,7 +53,7 @@ export const leakedCredentialRoutes = new Hono<AppEnv>()
       action: 'leaked_credentials.status',
       summary: `${enabled ? 'Turn on' : 'Turn off'} leaked credentials detection`,
     });
-    return c.json({ enabled: Boolean((result.after as { enabled?: boolean } | undefined)?.enabled ?? enabled), snapshotId: result.snapshotId, changed: result.changed });
+    return c.json({ enabled: Boolean((result.after as { enabled?: boolean } | undefined)?.enabled ?? enabled), snapshotId: result.snapshotId, changed: result.changed } satisfies SecurityStatusResult);
   })
 
   .post('/detections', jsonBody(DetectionSchema), async (c) => {
@@ -66,7 +67,9 @@ export const leakedCredentialRoutes = new Hono<AppEnv>()
       summary: `Add a leaked credentials detection on ${ctx.zone.name}: ${describeDetection(input)}`,
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, DETECTIONS_PATH), { method: 'POST', body: detectionBody(input), priority: ctx.priority }));
-    return c.json({ detection: serializeDetection(result) }, 201);
+    const detection = serializeDetection(result);
+    if (!detection) throw new ApiError(502, 'Cloudflare did not return the detection');
+    return c.json({ detection } satisfies CredentialDetectionResult, 201);
   })
 
   .put('/detections/:detectionId', jsonBody(DetectionSchema), async (c) => {
@@ -82,7 +85,7 @@ export const leakedCredentialRoutes = new Hono<AppEnv>()
       summary: `Change a leaked credentials detection on ${ctx.zone.name} from ${describeDetection(before)} to ${describeDetection(input)}`,
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, `${DETECTIONS_PATH}/${id}`), { method: 'PUT', body: detectionBody(input), priority: ctx.priority }));
-    return c.json({ detection: serializeDetection(result) ?? { id, username: input.username, password: input.password ?? null } });
+    return c.json({ detection: serializeDetection(result) ?? { id, username: input.username, password: input.password ?? null } } satisfies CredentialDetectionResult);
   })
 
   .delete('/detections/:detectionId', async (c) => {

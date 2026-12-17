@@ -1,4 +1,6 @@
-import { planAllows } from '@flarehub/shared';
+import {
+  planAllows, type ClientConnection, type ClientCookie, type ClientPolicy, type ClientScript, type ClientSecurityState, type ShieldList,
+} from '@flarehub/shared';
 import { z } from 'zod';
 import { CloudflareApiError, cfFetch, type CfResultInfo } from '../cloudflare/client';
 import type { PlanId, ZoneContext } from './zone-context';
@@ -24,71 +26,7 @@ export const CLIENT_LIST_PLANS = { scripts: 'free', connections: 'business', coo
 export const ClientSecurityStatusSchema = z.object({ enabled: z.boolean() }).strict();
 
 /** A list, or why it is not there: below the plan that has it, or not part of what the zone pays for. */
-export type ClientList<T> =
-  | { available: true; items: T[]; total: number }
-  | { available: false; reason: 'plan'; minPlan: PlanId }
-  | { available: false; reason: 'not_entitled' };
-
-export interface ClientScript {
-  id: string;
-  url: string;
-  host: string;
-  firstSeenAt: string | null;
-  lastSeenAt: string | null;
-  firstPageUrl: string | null;
-  pageCount: number;
-  /** Reported malicious by Cloudflare's threat intelligence (Advanced): the categories, or null when clean. */
-  malicious: string[] | null;
-  /** Lowest of the script's 1–99 scores (Advanced); lower is more likely malicious. */
-  score: number | null;
-}
-
-export interface ClientConnection {
-  id: string;
-  url: string;
-  host: string;
-  firstSeenAt: string | null;
-  lastSeenAt: string | null;
-  firstPageUrl: string | null;
-  pageCount: number;
-  malicious: string[] | null;
-}
-
-export interface ClientCookie {
-  id: string;
-  name: string;
-  host: string;
-  type: 'first_party' | 'unknown';
-  firstSeenAt: string | null;
-  lastSeenAt: string | null;
-  secure: boolean | null;
-  httpOnly: boolean | null;
-  sameSite: 'lax' | 'strict' | 'none' | null;
-  path: string | null;
-  domain: string | null;
-  maxAge: number | null;
-  expires: string | null;
-  pageCount: number;
-}
-
-export interface ClientPolicy {
-  id: string;
-  description: string;
-  action: 'allow' | 'log' | 'add_reporting_directives' | string;
-  enabled: boolean;
-  expression: string;
-  value: string;
-}
-
-export interface ClientSecurityView {
-  /** null when the zone cannot use client-side security at all (Cloudflare answers 403). */
-  settings: { enabled: boolean; useCloudflareReportingEndpoint: boolean; useConnectionUrlPath: boolean; updatedAt: string | null } | null;
-  scripts: ClientList<ClientScript>;
-  connections: ClientList<ClientConnection>;
-  cookies: ClientList<ClientCookie>;
-  policies: ClientList<ClientPolicy>;
-}
-
+export type ClientList<T> = ShieldList<T>;
 type Raw = Record<string, unknown>;
 const record = (value: unknown): Raw => (value && typeof value === 'object' ? value as Raw : {});
 const text = (value: unknown) => (typeof value === 'string' ? value : null);
@@ -169,8 +107,8 @@ async function readList<T>(ctx: ZoneContext, path: string, query: Record<string,
 /** Newest first, malicious first; what Cloudflare still sees (`active`) and what it saw now and then (`infrequent`). */
 const MONITOR_QUERY = { per_page: LIST_LIMIT, order_by: 'last_seen_at', direction: 'desc', prioritize_malicious: true, status: 'active,infrequent' };
 
-export async function readClientSecurity(ctx: ZoneContext): Promise<ClientSecurityView> {
-  let settings: ClientSecurityView['settings'] = null;
+export async function readClientSecurity(ctx: ZoneContext): Promise<ClientSecurityState> {
+  let settings: ClientSecurityState['settings'] = null;
   try {
     const { result } = await cfFetch<Raw>(ctx.auth, zonePath(ctx, PAGE_SHIELD_PATH), { priority: ctx.priority });
     const state = pageShieldState(result);

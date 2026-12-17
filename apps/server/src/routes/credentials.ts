@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { count, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { CreateCredentialSchema, UpdateCredentialSchema } from '@flarehub/shared';
+import { CreateCredentialSchema, UpdateCredentialSchema, type CfAuthType, type CredentialView, type EgressIpView } from '@flarehub/shared';
 import { db, sqlite } from '../db';
 import { cfAccounts, cfCredentials, cfZones } from '../db/schema';
 import { recordAudit } from '../audit/logger';
@@ -60,11 +60,11 @@ function credentialAssetCounts() {
   return { accounts, zones };
 }
 
-function serializeCredential(row: CfCredentialRow, accountCount = 0, zoneCount = 0) {
+function serializeCredential(row: CfCredentialRow, accountCount = 0, zoneCount = 0): CredentialView {
   return {
     id: row.id,
     name: row.name,
-    authType: row.authType,
+    authType: row.authType as CfAuthType,
     accountIdHint: row.accountIdHint,
     emailHint: row.emailHint,
     expiresAt: row.expiresAt,
@@ -115,7 +115,7 @@ export const credentialRoutes = new Hono<AppEnv>()
     return c.json({
       ...result,
       hint: 'Add these addresses to the "Client IP Address Filtering" section of your Cloudflare API Token.',
-    });
+    } satisfies EgressIpView);
   })
 
   .get('/', (c) => {

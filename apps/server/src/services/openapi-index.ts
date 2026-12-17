@@ -2,18 +2,15 @@ import type { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import bundledMeta from '../data/openapi-index.meta.json';
+import { OPENAPI_CATEGORIES, type HttpMethod, type OpenApiCategory, type OpenApiParameter, type RiskLevel } from '@flarehub/shared';
 
 /**
  * Pure (database-handle–parameterised) helpers for the M5 OpenAPI index. Kept free of the
  * `db` module so `initDatabase()` can seed the index without an import cycle.
  */
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-export type RiskLevel = 'L0' | 'L1' | 'L2';
-export const OPENAPI_CATEGORIES = [
-  'dns', 'ssl_tls', 'caching_speed', 'security_waf', 'rules_redirects', 'dev_platform', 'network_email', 'account_admin',
-] as const;
-export type OpenApiCategory = (typeof OPENAPI_CATEGORIES)[number];
+export { OPENAPI_CATEGORIES };
+export type { HttpMethod, OpenApiCategory, OpenApiParameter, RiskLevel };
 
 const categoryPatterns: readonly [OpenApiCategory, RegExp][] = [
   ['dns', /\b(?:dns|dnssec|secondary dns|registrar)\b/],
@@ -47,14 +44,6 @@ export function initOpenApiCategories(sqlite: Database): void {
     ).all();
     for (const row of rows) update.run(categoryForOperation(row.path, row.tag), row.operation_id);
   })();
-}
-
-export interface OpenApiParameter {
-  name: string;
-  in: 'path' | 'query' | 'header' | 'cookie';
-  required?: boolean;
-  description?: string;
-  schema?: unknown;
 }
 
 export interface OpenApiOperation {

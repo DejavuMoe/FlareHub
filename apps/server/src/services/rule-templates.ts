@@ -1,64 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import {
+  RuleTemplateInputSchema, type RulesAudit, type RuleTemplate, type RuleTemplateExport, type RuleTemplateImportConflict,
+  type RuleTemplateImportOutcome, type RuleTemplateImportResult, type RuleTemplateRule,
+} from '@flarehub/shared';
+import type { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { sqlite } from '../db';
 import { ApiError } from '../lib/errors';
-import { MAX_EXPRESSION_LENGTH } from './rule-evaluator';
-import { RULESET_PHASES, SUPPORTED_PHASES } from './rulesets';
+import { RULESET_PHASES } from './rulesets';
 import { normalizePlan, type Actor } from './zone-context';
 
 // ---------------------------------------------------------------------------------------
 // User-managed rule templates (table `rule_templates`, see db/rule-template-tables.ts)
 // ---------------------------------------------------------------------------------------
 
-/** The reusable rule a template inserts (writable Rulesets Engine fields only). */
-export const TemplateRuleSchema = z.object({
-  description: z.string().max(500).default(''),
-  expression: z.string().trim().min(1).max(MAX_EXPRESSION_LENGTH),
-  action: z.string().trim().min(1).max(64).regex(/^[a-z_]+$/, 'Action must be a Rulesets Engine action name'),
-  action_parameters: z.record(z.string(), z.unknown()).optional(),
-  enabled: z.boolean().default(true),
-  ratelimit: z.record(z.string(), z.unknown()).optional(),
-  logging: z.object({ enabled: z.boolean() }).optional(),
-});
-
-export const TemplateInputSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(1000).default(''),
-  phase: z.string().refine((phase) => SUPPORTED_PHASES.includes(phase), 'Unsupported ruleset phase'),
-  category: z.string().trim().max(40).default(''),
-  tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
-  rule: TemplateRuleSchema,
-}).superRefine((value, ctx) => {
-  if (value.phase === 'http_ratelimit' && !value.rule.ratelimit) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rule', 'ratelimit'], message: 'Rate limiting templates need a ratelimit configuration' });
-  }
-});
-
-export type TemplateInput = z.output<typeof TemplateInputSchema>;
-export type TemplateRule = z.output<typeof TemplateRuleSchema>;
-
-export const MAX_IMPORT_TEMPLATES = 500;
-
-export const TemplateImportSchema = z.object({
-  templates: z.array(z.unknown()).min(1).max(MAX_IMPORT_TEMPLATES),
-  onConflict: z.enum(['skip', 'overwrite', 'rename']).default('skip'),
-});
-
-export interface RuleTemplate {
-  id: string;
-  name: string;
-  description: string;
-  phase: string;
-  category: string;
-  tags: string[];
-  rule: TemplateRule;
-  createdBy: string | null;
-  createdByName: string | null;
-  updatedBy: string | null;
-  createdAt: number;
-  updatedAt: number;
-}
+export type TemplateInput = z.output<typeof RuleTemplateInputSchema>;
+type TemplateRule = RuleTemplateRule;
 
 interface TemplateRow {
   id: string;
@@ -200,21 +157,12 @@ export async function deleteTemplate(id: string, actor: Actor): Promise<void> {
 }
 
 /** Portable export document (no ids, users or timestamps). */
-export function exportTemplates(ids?: string[]) {
+export function exportTemplates(ids?: string[]): RuleTemplateExport {
   const wanted = ids?.length ? new Set(ids) : null;
   const templates = listTemplates()
     .filter((template) => !wanted || wanted.has(template.id))
     .map(({ name, description, phase, category, tags, rule }) => ({ name, description, phase, category, tags, rule }));
   return { format: 'flarehub.rule-templates', version: 1, exportedAt: new Date().toISOString(), templates };
-}
-
-export interface ImportOutcome {
-  index: number;
-  name: string;
-  phase: string | null;
-  status: 'created' | 'updated' | 'skipped' | 'invalid';
-  id?: string;
-  error?: string;
 }
 
 function uniqueName(phase: string, name: string): string {
@@ -231,13 +179,13 @@ function uniqueName(phase: string, name: string): string {
  */
 export async function importTemplates(
   items: unknown[],
-  onConflict: 'skip' | 'overwrite' | 'rename',
+  onConflict: RuleTemplateImportConflict,
   actor: Actor
-): Promise<{ results: ImportOutcome[]; created: number; updated: number; skipped: number; invalid: number }> {
-  const results: ImportOutcome[] = [];
+): Promise<RuleTemplateImportResult> {
+  const results: RuleTemplateImportOutcome[] = [];
   const run = sqlite.transaction(() => {
     items.forEach((item, index) => {
-      const parsed = TemplateInputSchema.safeParse(item);
+      const parsed = RuleTemplateInputSchema.safeParse(item);
       const raw = (item && typeof item === 'object' ? item : {}) as { name?: unknown; phase?: unknown };
       if (!parsed.success) {
         const issue = parsed.error.issues[0];
@@ -265,7 +213,7 @@ export async function importTemplates(
     });
   });
   run();
-  const count = (status: ImportOutcome['status']) => results.filter((result) => result.status === status).length;
+  const count = (status: RuleTemplateImportOutcome['status']) => results.filter((result) => result.status === status).length;
   const summary = { created: count('created'), updated: count('updated'), skipped: count('skipped'), invalid: count('invalid') };
   await audit(actor, 'rules.template.import',
     `Import ${items.length} rule template(s): ${summary.created} created, ${summary.updated} updated, ${summary.skipped} skipped, ${summary.invalid} invalid`);
@@ -285,7 +233,7 @@ function expressionKey(expression: unknown): string {
   return typeof expression === 'string' ? expression.trim() : '';
 }
 
-export function auditZoneRulesets(zonePlan: string, rulesets: AuditableRuleset[]) {
+export function auditZoneRulesets(zonePlan: string, rulesets: AuditableRuleset[]): RulesAudit {
   const plan = normalizePlan(zonePlan);
   const disabledRules: { phase: string; ruleId: string }[] = [];
   const duplicateExpressions: { phase: string; expression: string; ruleIds: string[] }[] = [];

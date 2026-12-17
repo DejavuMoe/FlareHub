@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import { ApiError } from '../lib/errors';
-import { CreateBulkRedirectSchema, ReorderBulkRedirectsSchema, UpdateBulkRedirectSchema } from '@flarehub/shared';
+import { CreateBulkRedirectSchema, ReorderBulkRedirectsSchema, UpdateBulkRedirectSchema, type BulkRedirectRule } from '@flarehub/shared';
 import { requireAuth } from '../auth/session';
 import { jsonBody, type AppEnv } from '../lib/http';
 import { accountFromRequest, auditedWrite, type AccountContext } from '../services/dev-platform';
 import {
-  assertCanCreate, assertRedirectList, createBulkRedirect, deleteBulkRedirect, listBulkRedirects, reorderBulkRedirects, updateBulkRedirect, type BulkRedirectRule,
+  assertCanCreate, assertRedirectList, createBulkRedirect, deleteBulkRedirect, listBulkRedirects, reorderBulkRedirects, updateBulkRedirect,
 } from '../services/bulk-redirects';
 import { actorFrom } from '../services/zone-context';
 

@@ -1,3 +1,4 @@
+import type { AnalyticsRange, ArchivePolicy, ArchivePolicyInput, DnsPoint, Granularity, HttpPoint, ZoneAnalytics } from '@flarehub/shared';
 import { sqlite } from '../db';
 import { cfGraphql } from '../cloudflare/client';
 import { RateLimitExceededError } from '../cloudflare/rate-limiter';
@@ -11,26 +12,6 @@ import { readSecurityEvents, type SeriesPoint } from './security-events';
  * `httpRequests1hGroups`, `httpRequests1dGroups`, `dnsAnalyticsAdaptiveGroups`) plus the
  * optional local long-term archive that outlives the Free plan's 7–31 day retention.
  */
-
-export type AnalyticsRange = '24h' | '7d' | '30d' | 'archive';
-export type Granularity = 'hour' | 'day';
-
-export interface HttpPoint {
-  ts: number;
-  requests: number;
-  cachedRequests: number;
-  bytes: number;
-  cachedBytes: number;
-  threats: number;
-  statusCodes: Record<string, number>;
-}
-
-export interface DnsPoint {
-  ts: number;
-  queryCount: number;
-  rcodes: Record<string, number>;
-  qtypes: Record<string, number>;
-}
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -176,7 +157,7 @@ function totalsOf(http: HttpPoint[], dns: DnsPoint[]) {
   };
 }
 
-export async function getZoneAnalytics(ctx: ZoneContext, range: AnalyticsRange, now = Date.now()) {
+export async function getZoneAnalytics(ctx: ZoneContext, range: AnalyticsRange, now = Date.now()): Promise<ZoneAnalytics> {
   if (range === 'archive') return getArchivedAnalytics(ctx.zone.cfZoneId);
 
   const notes: string[] = [];
@@ -215,15 +196,6 @@ export async function getZoneAnalytics(ctx: ZoneContext, range: AnalyticsRange, 
 // Local archive
 // ---------------------------------------------------------------------------------------
 
-export interface ArchivePolicy {
-  cfZoneId: string;
-  enabled: boolean;
-  granularity: Granularity;
-  retentionDays: number;
-  lastPulledAt: number | null;
-  lastError: string | null;
-}
-
 interface PolicyRow {
   cf_zone_id: string;
   enabled: number;
@@ -255,7 +227,7 @@ export function getArchivePolicy(cfZoneId: string): ArchivePolicy {
 
 export function setArchivePolicy(
   cfZoneId: string,
-  patch: { enabled?: boolean; granularity?: Granularity; retentionDays?: number }
+  patch: ArchivePolicyInput
 ): ArchivePolicy {
   const cur = getArchivePolicy(cfZoneId);
   const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
@@ -393,7 +365,7 @@ interface DnsSeriesRow {
   qtype_json: string;
 }
 
-export function getArchivedAnalytics(cfZoneId: string) {
+export function getArchivedAnalytics(cfZoneId: string): ZoneAnalytics {
   const policy = getArchivePolicy(cfZoneId);
   const http = sqlite
     .query<HttpSeriesRow, [string, string]>(

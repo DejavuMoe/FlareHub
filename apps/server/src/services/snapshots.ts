@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
-import type { SnapshotView } from '@flarehub/shared';
+import type { SnapshotDiff, SnapshotDiffEntry, SnapshotView } from '@flarehub/shared';
 import { db } from '../db';
 import { configSnapshots } from '../db/workbench-tables';
 import { recordAudit } from '../audit/logger';
@@ -358,12 +358,7 @@ export class DnsChangeError extends ApiError {
 // Diff
 // ---------------------------------------------------------------------------------------
 
-export interface DiffEntry {
-  path: string;
-  kind: 'added' | 'removed' | 'changed';
-  before: unknown;
-  after: unknown;
-}
+export type DiffEntry = SnapshotDiffEntry;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -434,7 +429,7 @@ export async function diffSnapshot(
   ctx: ZoneContext,
   row: SnapshotRow,
   against: 'current' | SnapshotRow
-): Promise<{ against: unknown; changes: DiffEntry[] }> {
+): Promise<Omit<SnapshotDiff, 'snapshot'>> {
   const payload = parsePayload(row);
   if (against === 'current') {
     const live = await readLiveStateFor(ctx, row);

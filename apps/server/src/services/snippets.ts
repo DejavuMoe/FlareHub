@@ -1,5 +1,6 @@
 import {
-  SNIPPET_LIMITS, SNIPPET_MAX_BYTES, SNIPPET_SUBREQUESTS, type SaveSnippetInput, type SnippetRuleInput,
+  SNIPPET_LIMITS, SNIPPET_MAX_BYTES, SNIPPET_SUBREQUESTS, type SaveSnippetInput, type SnippetCode, type SnippetModule, type SnippetRule,
+  type SnippetRuleInput, type SnippetSummary, type SnippetsOverview,
 } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch, cfFetchAll, cfSend, readEnvelope } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
@@ -11,43 +12,6 @@ import { zonePath } from './zone-resources';
 // ---------------------------------------------------------------------------------------
 // Snippets: code (multipart ES modules) and the zone's ordered snippet rules.
 // ---------------------------------------------------------------------------------------
-
-export interface SnippetSummary {
-  name: string;
-  created_on: string | null;
-  modified_on: string | null;
-}
-
-export interface SnippetRule {
-  id: string | null;
-  snippet_name: string;
-  expression: string;
-  description: string;
-  enabled: boolean;
-  last_updated: string | null;
-}
-
-export interface SnippetsOverview {
-  plan: ZoneContext['plan'];
-  /** Snippets this zone may hold (0 on Free). */
-  limit: number;
-  maxBytes: number;
-  subrequests: number;
-  snippets: SnippetSummary[];
-  /** In execution order. */
-  rules: SnippetRule[];
-}
-
-export interface SnippetModule {
-  name: string;
-  content: string;
-}
-
-export interface SnippetCode {
-  name: string;
-  mainModule: string;
-  modules: SnippetModule[];
-}
 
 const SNIPPETS = '/snippets';
 const RULES = '/snippets/snippet_rules';

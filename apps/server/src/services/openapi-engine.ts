@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { Capability } from '@flarehub/shared';
+import type {
+  Capability, OpenApiExecuteOutcome, OpenApiMeta, OpenApiSyncResult, OperationDetail, OperationSummary,
+} from '@flarehub/shared';
 import { sqlite } from '../db';
 import type { AuthPrincipal } from '../auth/rbac';
 import { hasCapability } from '../auth/rbac';
@@ -36,23 +38,7 @@ export function setOpenApiFetch(impl?: FetchLike): void {
   schemaFetch = impl ?? ((input, init) => fetch(input, init));
 }
 
-export interface OperationSummary {
-  operationId: string;
-  method: string;
-  path: string;
-  tag: string;
-  summary: string;
-  riskLevel: RiskLevel;
-  category: OpenApiCategory;
-}
-
-export interface OperationDetail extends OperationSummary {
-  description: string;
-  parameters: OpenApiParameter[];
-  requestBody: unknown;
-  permissions: string[];
-  requiredCapability: Capability;
-}
+export type { OperationDetail, OperationSummary };
 
 interface OpRow {
   operation_id: string;
@@ -83,7 +69,7 @@ export function capabilityForOperation(op: { method: string; riskLevel: RiskLeve
   return op.riskLevel === 'L0' ? 'openapi:read' : 'openapi:execute_write';
 }
 
-export function getOpenApiMeta() {
+export function getOpenApiMeta(): OpenApiMeta {
   const row = sqlite
     .query<{ source: string; schema_commit_sha: string | null; synced_at: number; operation_count: number }, []>(
       `SELECT source, schema_commit_sha, synced_at, operation_count FROM openapi_meta WHERE id = 'current'`
@@ -109,7 +95,7 @@ export function getOpenApiMeta() {
 
 export function searchOperations(opts: {
   q?: string; tag?: string; method?: string; category?: OpenApiCategory; limit?: number; offset?: number;
-}) {
+}): { total: number; results: OperationSummary[] } {
   const limit = opts.limit ?? 25;
   const offset = opts.offset ?? 0;
   const tag = opts.tag?.trim() || null;
@@ -185,7 +171,7 @@ export function getOperation(operationId: string): OperationDetail | null {
  * Downloads the latest `cloudflare/api-schemas` openapi.json, extracts the operations and
  * rebuilds `openapi_operations` + `openapi_operations_fts` in one transaction.
  */
-export async function syncOpenApiFromGithub(url = OPENAPI_SCHEMA_URL) {
+export async function syncOpenApiFromGithub(url = OPENAPI_SCHEMA_URL): Promise<Omit<OpenApiSyncResult, 'meta'>> {
   const started = Date.now();
   const res = await schemaFetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new ApiError(502, `Failed to download OpenAPI schema: HTTP ${res.status}`);
@@ -498,7 +484,7 @@ export async function executePlan(
   plan: ExecutionPlan,
   input: ExecuteInput,
   opts: { auditId?: string; actorUserId?: string | null } = {}
-) {
+): Promise<OpenApiExecuteOutcome> {
   const started = Date.now();
   const snapshot =
     plan.op.method === 'GET'

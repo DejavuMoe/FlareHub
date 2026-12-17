@@ -1,4 +1,4 @@
-import { CreateVectorizeIndexSchema, CreateVectorizeMetadataIndexSchema, VectorizeLookupSchema } from '@flarehub/shared';
+import { CreateVectorizeIndexSchema, CreateVectorizeMetadataIndexSchema, VectorizeLookupSchema, type VectorizeIndexDetail } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { requireAuth } from '../auth/session';
 import { jsonBody, type AppEnv } from '../lib/http';
@@ -40,7 +40,7 @@ export const vectorizeRoutes = new Hono<AppEnv>()
     const ctx = await accountFromRequest(c);
     const name = indexName(c.req.param('name'));
     const [index, metadataIndexes] = await Promise.all([getIndex(ctx, name), listMetadataIndexes(ctx, name)]);
-    return c.json({ index, metadataIndexes });
+    return c.json({ index, metadataIndexes } satisfies VectorizeIndexDetail);
   })
 
   .delete('/indexes/:name', async (c) => {

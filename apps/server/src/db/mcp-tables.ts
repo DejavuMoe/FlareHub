@@ -1,12 +1,12 @@
 import type { Database } from 'bun:sqlite';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { CHANNEL_TYPES, IM_PLATFORMS, RISK_LEVELS } from '@flarehub/shared';
+import { APPROVAL_STATUSES, CHANNEL_TYPES, IM_PLATFORMS, RISK_LEVELS } from '@flarehub/shared';
 import { cfCredentials, users } from './schema';
 
 export const riskLevels = RISK_LEVELS;
 export const channelTypes = CHANNEL_TYPES;
 export const imPlatforms = IM_PLATFORMS;
-const approvalStatuses = ['pending', 'approved', 'rejected', 'expired', 'executed', 'failed'] as const;
+const approvalStatuses = APPROVAL_STATUSES;
 
 export const mcpTokens = sqliteTable('mcp_tokens', {
   id: text('id').primaryKey(),

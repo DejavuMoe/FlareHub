@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import type { RulesetRule } from './rulesets';
 import { pattern } from './validation';
+import type { PlanTier } from './zone-settings';
 
 /**
  * Account-level WAF (Enterprise): custom rulesets kept in the account (`/accounts/{account_id}/rulesets`, kind
@@ -16,6 +18,43 @@ export const ACCOUNT_WAF_LIMITS = {
   /** Rules in one custom ruleset. */
   rulesPerRuleset: 100,
 } as const;
+
+/** A custom ruleset of the account; its rules pass through as Cloudflare returns them. */
+export interface AccountRuleset {
+  id: string;
+  name: string;
+  description: string;
+  version: string | null;
+  last_updated: string | null;
+  rules: RulesetRule[];
+}
+
+/** A deployment: an `execute` rule of the account entry point. */
+export interface AccountWafDeployment {
+  /** The entry point rule. */
+  id: string;
+  rulesetId: string | null;
+  description: string;
+  enabled: boolean;
+  expression: string;
+  /** The zones it runs for (`zones: null`: every Enterprise zone); `null` for an expression written elsewhere. */
+  scope: { zones: string[] | null } | null;
+  last_updated: string | null;
+}
+
+/** `GET /api/accounts/:accountId/rules/waf`. */
+export interface AccountWafOverview {
+  plan: PlanTier;
+  /** Account rulesets need an Enterprise zone in the account. */
+  available: boolean;
+  limits: { rulesets: number; rulesPerRuleset: number };
+  rulesets: AccountRuleset[];
+  entrypointId: string | null;
+  /** In evaluation order. */
+  deployments: AccountWafDeployment[];
+  /** The account's Enterprise zones, which a deployment can name. */
+  zones: string[];
+}
 
 const Name = z.string().trim().min(1).max(200);
 const Description = z.string().trim().max(500);

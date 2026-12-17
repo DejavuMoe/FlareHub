@@ -8,6 +8,7 @@ import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-route
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accountSearch, useContextAccount, useOpenZone } from '../lib/account-context';
+import type { LogoutResult } from '@flarehub/shared';
 import { api, approvalsQuery, clearSession, inboxQuery, type Principal } from '../lib/api';
 import { useLiveEvents } from '../lib/live-events';
 import { goKeyFor } from '../lib/hotkeys';
@@ -252,7 +253,7 @@ export function Shell({ user }: { user: Principal }) {
     // Deletes still inside their undo window are sent first: the session they need is about to end.
     mutationFn: async () => {
       await flushPendingUndo();
-      return api<{ ok: true; accessLogout?: string }>('/auth/logout', { method: 'POST' });
+      return api<LogoutResult>('/auth/logout', { method: 'POST' });
     },
     onSuccess: (result) => {
       clearSession(true);

@@ -11,7 +11,8 @@ import { demoHarness } from './harness';
 const transport = spyOn(router, 'dispatch');
 const h = await demoHarness('compute');
 const { accountByKey, catalogFor, zoneByName } = await import('../demo/data');
-const { PAGES_PROJECTS_MAX_PER_PAGE, CronSchema, parseMultipart } = await import('../services/compute');
+const { PAGES_PROJECTS_MAX_PER_PAGE, parseMultipart } = await import('../services/compute');
+const { CronSchema } = await import('@flarehub/shared');
 
 const nw = accountByKey('northwind');
 const apex = zoneByName('northwind.example');

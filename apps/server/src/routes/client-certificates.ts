@@ -1,6 +1,8 @@
-import { pattern } from '@flarehub/shared';
+import {
+  ClientCertificateCreateSchema, ClientCertificateHostnamesSchema, type ClientCertificate, type ClientCertificateList,
+  type IssuedClientCertificate,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
 import { generateKeyAndCsr } from '../lib/csr';
@@ -37,7 +39,7 @@ export interface CfClientCertificate {
   validity_days?: number;
 }
 
-export function serializeClientCertificate(cert: CfClientCertificate) {
+export function serializeClientCertificate(cert: CfClientCertificate): ClientCertificate {
   return {
     id: cert.id,
     commonName: cert.common_name ?? null,
@@ -56,26 +58,6 @@ export function serializeClientCertificate(cert: CfClientCertificate) {
 
 const STATUSES = ['all', 'active', 'pending_reactivation', 'pending_revocation', 'revoked'] as const;
 const zonePath = (ctx: ZoneContext, sub: string) => `/zones/${seg('zoneId', ctx.zone.cfZoneId)}${sub}`;
-/** Fifteen years, the longest Cloudflare's own CAs issue for. */
-export const CLIENT_CERTIFICATE_MAX_DAYS = 5475;
-const Validity = z.number().int().min(1).max(CLIENT_CERTIFICATE_MAX_DAYS);
-/** Cloudflare's managed CA takes a common name of any shape; keep it printable and short. */
-const CommonName = z.string().trim().min(1).max(64).regex(...pattern('printableAscii'));
-
-const CreateSchema = z.union([
-  // FlareHub makes the key and the CSR; the key is returned once.
-  z.object({ commonName: CommonName, keyType: z.enum(['rsa', 'ecc']).default('rsa'), validityDays: Validity }).strict(),
-  // The caller keeps its own key and sends only the CSR.
-  z.object({ csr: z.string().trim().min(1).max(16_384).regex(/-----BEGIN (NEW )?CERTIFICATE REQUEST-----/, 'Not a PEM certificate request'), validityDays: Validity }).strict(),
-]);
-
-const HostnamesSchema = z
-  .object({
-    hostnames: z.array(z.string().trim().toLowerCase().max(253).regex(...pattern('wildcardHostname'))).max(500),
-  })
-  .strict()
-  .refine((body) => new Set(body.hostnames).size === body.hostnames.length, 'Each hostname may appear once');
-
 async function hostnamesOf(ctx: ZoneContext): Promise<string[] | null> {
   try {
     const { result } = await cfFetch<{ hostnames?: string[] | null }>(ctx.auth, zonePath(ctx, '/certificate_authorities/hostname_associations'));
@@ -101,10 +83,10 @@ export const clientCertificateRoutes = new Hono<AppEnv>()
       certificates: certificates.map(serializeClientCertificate),
       /** null when Cloudflare would not say. */
       hostnames,
-    });
+    } satisfies ClientCertificateList);
   })
 
-  .post('/', jsonBody(CreateSchema), async (c) => {
+  .post('/', jsonBody(ClientCertificateCreateSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const body = c.req.valid('json');
     const generated = 'commonName' in body ? await generateKeyAndCsr(body.commonName, body.keyType) : null;
@@ -116,7 +98,7 @@ export const clientCertificateRoutes = new Hono<AppEnv>()
       })).result);
     // A generated key exists only in this response.
     c.header('Cache-Control', 'no-store');
-    return c.json({ certificate: serializeClientCertificate(issued), privateKey: generated?.privateKey ?? null }, 201);
+    return c.json({ certificate: serializeClientCertificate(issued), privateKey: generated?.privateKey ?? null } satisfies IssuedClientCertificate, 201);
   })
 
   /** Undoes a revocation that Cloudflare has not finished yet. */
@@ -148,7 +130,7 @@ export const clientCertificateRoutes = new Hono<AppEnv>()
    * Replaces the set of hostnames on which Cloudflare asks for a client certificate. Taking a hostname out needs
    * confirmation: a WAF rule that requires a verified certificate there then blocks every request.
    */
-  .put('/hostnames', jsonBody(HostnamesSchema), async (c) => {
+  .put('/hostnames', jsonBody(ClientCertificateHostnamesSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const { hostnames } = c.req.valid('json');
     const foreign = foreignHosts(ctx.zone.name, hostnames);

@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
-import { z } from 'zod';
-import { ZonesQuerySchema, type AccountView, type ZoneView } from '@flarehub/shared';
+import { AssetSearchQuerySchema, ZonesQuerySchema, type AccountView, type AssetSearchResponse, type AssetSearchType, type ZoneView } from '@flarehub/shared';
 import { db, sqlite } from '../db';
 import { inArray } from 'drizzle-orm';
 import { cfAccounts, cfZones } from '../db/schema';
@@ -72,7 +71,7 @@ export function buildFtsQuery(input: string): string | null {
 }
 
 interface FtsRow {
-  asset_type: string;
+  asset_type: AssetSearchType;
   asset_id: string;
   cf_account_id: string | null;
   cf_zone_id: string | null;
@@ -81,11 +80,7 @@ interface FtsRow {
   rank: number;
 }
 
-const SearchQuerySchema = z.object({
-  q: z.string().trim().min(1).max(200),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  type: z.enum(['zone', 'account', 'dns']).optional(),
-});
+const SearchQuerySchema = AssetSearchQuerySchema;
 
 export const assetRoutes = new Hono<AppEnv>()
   .use(requireAuth, requireCapability('asset:read'))
@@ -128,7 +123,7 @@ export const assetRoutes = new Hono<AppEnv>()
     const principal = c.get('principal');
     const { q, limit, type } = c.req.valid('query');
     const match = buildFtsQuery(q);
-    if (!match) return c.json({ query: q, results: [] });
+    if (!match) return c.json({ query: q, results: [] } satisfies AssetSearchResponse);
 
     // RBAC scope is applied inside SQL, before ranking/LIMIT, so hits from other accounts can
     // never crowd a scoped user's results out of the top N.
@@ -183,5 +178,5 @@ export const assetRoutes = new Hono<AppEnv>()
       subtitle: r.subtitle,
       score: -r.rank,
     }));
-    return c.json({ query: q, results });
+    return c.json({ query: q, results } satisfies AssetSearchResponse);
   });

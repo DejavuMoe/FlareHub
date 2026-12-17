@@ -114,7 +114,7 @@ function UploadDialog({ zoneId, data, onClose }: { zoneId: string; data: CustomC
   const [certificate, setCertificate] = useState('');
   const [privateKey, setPrivateKey] = useState('');
   const [bundleMethod, setBundleMethod] = useState<BundleMethod>('ubiquitous');
-  const [type, setType] = useState<CustomCertificateUpload['type']>('sni_custom');
+  const [type, setType] = useState<NonNullable<CustomCertificateUpload['type']>>('sni_custom');
   const [geo, setGeo] = useState<GeoRestriction | ''>('');
   const [touched, setTouched] = useState(false);
   const upload = useMutation({

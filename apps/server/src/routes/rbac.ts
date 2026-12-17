@@ -1,15 +1,20 @@
 import { Hono } from 'hono';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import type { z } from 'zod';
 import {
   BUILTIN_ROLE_IDS,
   CreateRoleSchema,
   CreateUserSchema,
   UpdateUserBindingsSchema,
+  UpdateUserStatusSchema,
   type Capability,
+  type RoleView,
+  type ScopeType,
   type SsoIdentityView,
   type SsoProvider,
+  type UserStatus,
+  type UserView,
 } from '@flarehub/shared';
 import { db, sqlite } from '../db';
 import { roles, userRoleBindings, userSsoIdentities, users } from '../db/schema';
@@ -20,9 +25,7 @@ import { hashPassword, normalizeEmail } from '../auth/password';
 
 type BindingInput = z.infer<typeof UpdateUserBindingsSchema>['bindings'][number];
 
-const UpdateUserStatusSchema = z.object({ status: z.enum(['active', 'disabled']) });
-
-function serializeRole(r: typeof roles.$inferSelect, userCount = 0) {
+function serializeRole(r: typeof roles.$inferSelect, userCount = 0): RoleView {
   return {
     id: r.id,
     name: r.name,
@@ -119,12 +122,12 @@ function serializeUser(
   u: typeof users.$inferSelect,
   bindings: { id: string; roleId: string; roleName: string; scopeType: string; scopeId: string | null }[],
   ssoIdentities: SsoIdentityView[] = []
-) {
+): UserView {
   return {
     id: u.id,
     email: u.email,
     displayName: u.displayName,
-    status: u.status,
+    status: u.status as UserStatus,
     isOwner: u.isOwner,
     totpEnabled: u.totpEnabled,
     createdAt: u.createdAt,
@@ -133,7 +136,7 @@ function serializeUser(
       id: b.id,
       roleId: b.roleId,
       roleName: b.roleName,
-      scopeType: b.scopeType,
+      scopeType: b.scopeType as ScopeType,
       scopeId: b.scopeId,
     })),
     ssoIdentities,

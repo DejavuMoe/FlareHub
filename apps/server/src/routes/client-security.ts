@@ -1,3 +1,4 @@
+import type { ApiShieldView, ClientSecurityView, SecurityStatusResult } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { requireAuth } from '../auth/session';
 import { jsonBody, type AppEnv } from '../lib/http';
@@ -25,7 +26,7 @@ export const clientSecurityRoutes = new Hono<AppEnv>()
 
   .get('/', async (c) => {
     const ctx = await zoneFromRequest(c);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...await readClientSecurity(ctx) });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...await readClientSecurity(ctx) } satisfies ClientSecurityView);
   })
 
   .put('/status', jsonBody(ClientSecurityStatusSchema), async (c) => {
@@ -38,7 +39,7 @@ export const clientSecurityRoutes = new Hono<AppEnv>()
       summary: `${enabled ? 'Turn on' : 'Turn off'} client-side security`,
       before,
     });
-    return c.json({ enabled: pageShieldState(result.after).enabled, snapshotId: result.snapshotId, changed: result.changed });
+    return c.json({ enabled: pageShieldState(result.after).enabled, snapshotId: result.snapshotId, changed: result.changed } satisfies SecurityStatusResult);
   });
 
 export const apiShieldRoutes = new Hono<AppEnv>()
@@ -46,5 +47,5 @@ export const apiShieldRoutes = new Hono<AppEnv>()
 
   .get('/', async (c) => {
     const ctx = await zoneFromRequest(c);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...await readApiShield(ctx) });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...await readApiShield(ctx) } satisfies ApiShieldView);
   });

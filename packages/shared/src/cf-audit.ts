@@ -46,6 +46,7 @@ const ordered = (value: { since: string; before: string }) => Date.parse(value.s
 const orderIssue = { message: 'since must be before before', path: ['since'] };
 
 export const CfAuditFilterSchema = z.object(FilterFields).strict().refine(ordered, orderIssue);
+export type CfAuditFilters = z.input<typeof CfAuditFilterSchema>;
 
 export const CfAuditQuerySchema = z.object({
   ...FilterFields,

@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import type { Capability } from '@flarehub/shared';
+import type { Capability, PlanTier } from '@flarehub/shared';
 import { sqlite } from '../db';
 import type { cfZones } from '../db/schema';
 import type { AuthPrincipal } from '../auth/rbac';
@@ -11,7 +11,7 @@ import { ApiError } from '../lib/errors';
 import { clientIp, type AppEnv } from '../lib/http';
 
 export type ZoneRow = typeof cfZones.$inferSelect;
-export type PlanId = 'free' | 'pro' | 'business' | 'enterprise';
+export type PlanId = PlanTier;
 
 /** Everything needed to call Cloudflare on behalf of one zone. */
 export interface ZoneContext {

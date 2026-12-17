@@ -1,7 +1,7 @@
 /**
  * R2 bucket settings: public access (r2.dev + custom domains), event notifications and general settings.
  */
-import { FORMATS } from '@flarehub/shared';
+import { FORMATS, type R2DomainAddInput, type R2NotificationRuleInput } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button, LinkButton } from '@cloudflare/kumo/components/button';
@@ -63,7 +63,7 @@ function AddDomainDialog({ accountId, bucket, onClose }: { accountId: string; bu
     : !FORMATS.hostname.test(host) ? t('sto_r2DomainInvalid')
       : zone && host !== zone.name && !host.endsWith('.' + zone.name) ? t('sto_r2DomainNotInZone', { zone: zone.name }) : null;
   const add = useMutation({
-    mutationFn: () => storageApi.r2AddDomain(accountId, bucket, { domain: host, zoneId: zone!.cfZoneId, enabled, minTls }),
+    mutationFn: () => storageApi.r2AddDomain(accountId, bucket, { domain: host, zoneId: zone!.cfZoneId, enabled, minTls: minTls as R2DomainAddInput['minTls'] }),
     onSuccess: async () => {
       notify.success(t('sto_r2DomainAdded'), host);
       await queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', encodeBucketRef(bucket), 'domains') });
@@ -99,7 +99,7 @@ function EditDomainDialog({ accountId, bucket, domain, onClose }: { accountId: s
   const { t } = useTranslation();
   const [minTls, setMinTls] = useState(domain.minTls ?? '1.0');
   const update = useMutation({
-    mutationFn: () => storageApi.r2UpdateDomain(accountId, bucket, domain.domain, { minTls }),
+    mutationFn: () => storageApi.r2UpdateDomain(accountId, bucket, domain.domain, { minTls: minTls as R2DomainAddInput['minTls'] }),
     onSuccess: async () => {
       notify.success(t('sto_r2DomainUpdated'), domain.domain);
       await queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', encodeBucketRef(bucket), 'domains') });
@@ -242,7 +242,7 @@ function AddNotificationDialog({ accountId, bucket, queues, onClose }: {
   const [touched, setTouched] = useState(false);
   const add = useMutation({
     mutationFn: () => storageApi.r2AddNotification(accountId, bucket, queueId, {
-      actions, prefix: prefix || undefined, suffix: suffix || undefined, description: description || undefined,
+      actions: actions as R2NotificationRuleInput['actions'], prefix: prefix || undefined, suffix: suffix || undefined, description: description || undefined,
     }),
     onSuccess: async () => {
       notify.success(t('sto_r2NotificationAdded'), queues.find((queue) => queue.id === queueId)?.name);

@@ -5,7 +5,7 @@ import { Collapsible } from '@cloudflare/kumo/components/collapsible';
 import { Input } from '@cloudflare/kumo/components/input';
 import { LayerCard } from '@cloudflare/kumo/components/layer-card';
 import { Table } from '@cloudflare/kumo/components/table';
-import { type CF_AUTH_TYPES, CreateCredentialSchema, UpdateCredentialSchema } from '@flarehub/shared';
+import { type CF_AUTH_TYPES, CreateCredentialSchema, type EgressIpView, UpdateCredentialSchema } from '@flarehub/shared';
 import {
   ArrowClockwiseIcon, ArrowSquareOutIcon, BookOpenTextIcon, CaretDownIcon, GlobeSimpleIcon, KeyIcon, PencilSimpleIcon,
   PlusIcon, SealCheckIcon, TrashIcon,
@@ -27,10 +27,9 @@ import { notify } from '../lib/toast';
 import { DataTable, tableColumns } from '../components/data-table';
 import { sortRows, useUrlSort } from '../lib/table-sort';
 
-type EgressAddresses = { ipv4: string | null; ipv6: string | null };
 const egressQuery = {
   queryKey: ['credentials', 'egress'],
-  queryFn: ({ signal }: { signal: AbortSignal }) => api<EgressAddresses>('/credentials/egress-ip', { signal }),
+  queryFn: ({ signal }: { signal: AbortSignal }) => api<EgressIpView>('/credentials/egress-ip', { signal }),
 };
 const RESTRICT_TOKENS_DOCS = 'https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/';
 

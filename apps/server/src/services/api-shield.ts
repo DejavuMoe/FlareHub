@@ -1,3 +1,4 @@
+import type { ApiOperation, ApiSchema, ApiShieldState, DiscoveredOperation, MitigationAction } from '@flarehub/shared';
 import { cfFetch } from '../cloudflare/client';
 import { notEntitled, type ClientList } from './client-security';
 import type { PlanId, ZoneContext } from './zone-context';
@@ -23,51 +24,6 @@ export const API_SHIELD_LIMITS: Record<PlanId, { endpoints: number; schemas: num
 };
 
 export type HttpMethod = 'GET' | 'POST' | 'HEAD' | 'OPTIONS' | 'PUT' | 'DELETE' | 'CONNECT' | 'PATCH' | 'TRACE';
-export type MitigationAction = 'none' | 'log' | 'block';
-
-export interface ApiOperation {
-  id: string;
-  method: string;
-  host: string;
-  endpoint: string;
-  lastUpdated: string | null;
-  /** The schema that validates the endpoint, when one does. */
-  schema: { name: string | null; action: MitigationAction | null } | null;
-}
-
-export interface DiscoveredOperation {
-  id: string;
-  method: string;
-  host: string;
-  endpoint: string;
-  lastUpdated: string | null;
-  /** Discovery engines that found it: `ML`, `SessionIdentifier`, `LabelDiscovery`. */
-  origin: string[];
-  state: 'review' | 'saved' | 'ignored' | string;
-  /** Average requests per period, and the period in seconds. */
-  traffic: { requests: number; periodSeconds: number } | null;
-}
-
-export interface ApiSchema {
-  id: string;
-  name: string;
-  kind: string;
-  validationEnabled: boolean;
-  createdAt: string | null;
-}
-
-export interface ApiShieldView {
-  limits: { endpoints: number; schemas: number };
-  operations: ClientList<ApiOperation>;
-  /** Discovered endpoints waiting for review. */
-  discovery: ClientList<DiscoveredOperation>;
-  schemas: ClientList<ApiSchema>;
-  /** What happens to requests that fail schema validation; null where the zone cannot read it. */
-  validation: { defaultAction: MitigationAction; override: 'none' | null } | null;
-  /** Headers, cookies or JWT claims that identify an API client; null where the zone cannot read them. */
-  sessionIdentifiers: Array<{ type: 'header' | 'cookie' | 'jwt' | string; name: string }> | null;
-}
-
 type Raw = Record<string, unknown>;
 const record = (value: unknown): Raw => (value && typeof value === 'object' ? value as Raw : {});
 const text = (value: unknown) => (typeof value === 'string' ? value : null);
@@ -129,7 +85,7 @@ async function readOptional<T>(ctx: ZoneContext, path: string, read: (result: un
   }
 }
 
-export async function readApiShield(ctx: ZoneContext): Promise<ApiShieldView> {
+export async function readApiShield(ctx: ZoneContext): Promise<ApiShieldState> {
   const [operations, discovery, schemas, validation, sessionIdentifiers] = await Promise.all([
     readList(ctx, '/api_gateway/operations', { per_page: LIST_LIMIT, order: 'host', direction: 'asc', feature: 'schema_info' }, serializeOperation),
     readList(ctx, '/api_gateway/discovery/operations', { per_page: LIST_LIMIT, state: 'review', order: 'traffic_stats.requests', direction: 'desc' },

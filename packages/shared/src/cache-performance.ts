@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { OnOff as OnOffValue, ZoneRef } from './core-api';
 
 /**
  * Cache and performance switches beyond the basic cache settings: Cache Reserve (with clearing it), Regional Tiered
@@ -32,3 +33,39 @@ export const CacheVariantsSchema = z.object({
   value: z.partialRecord(z.enum(VARIANT_EXTENSIONS), ContentTypes).nullable(),
 }).strict();
 export type CacheVariantsInput = z.input<typeof CacheVariantsSchema>;
+
+// ---- Answers of `/api/zones/:zoneId/cache/performance`, `/variants`, `/reserve/clear` --------------
+
+/** Why a feature is missing: the plan (with the plan it needs) or Cloudflare refused (not subscribed). */
+export type CacheFeatureUnavailable =
+  | { available: false; reason: 'plan'; needs: 'enterprise' }
+  | { available: false; reason: 'entitlement'; message: string };
+
+export type CacheFeature<T> = ({ available: true; editable: boolean } & T) | CacheFeatureUnavailable;
+
+export interface ReserveClear {
+  /** `In-progress` or `Completed`. */
+  state: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** Content types served per file extension. */
+export type CacheVariants = Record<string, string[]>;
+
+export interface CachePerformanceOverview {
+  cacheReserve: CacheFeature<{ value: OnOffValue; clear: ReserveClear | null }>;
+  regionalTieredCache: CacheFeature<{ value: OnOffValue }>;
+  argoSmartRouting: CacheFeature<{ value: OnOffValue }>;
+  variants: CacheFeature<{ value: CacheVariants | null }>;
+}
+
+export interface CachePerformance extends CachePerformanceOverview {
+  zone: ZoneRef;
+}
+
+export interface CacheVariantsResult {
+  value: CacheVariants | null;
+  changed: boolean;
+  snapshotId: string | null;
+}

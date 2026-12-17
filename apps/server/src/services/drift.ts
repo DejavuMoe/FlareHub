@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import type { Capability } from '@flarehub/shared';
+import type { Capability, DriftDiffEntry, DriftReconcileResult, DriftRunView } from '@flarehub/shared';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from '../auth/rbac';
 import type { RequestPriority } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
@@ -19,7 +19,7 @@ import { publish } from './live-events';
 
 type Monitor = typeof driftMonitors.$inferSelect;
 type Run = typeof driftRuns.$inferSelect;
-type DriftDiff = { target: string; expected: unknown; actual: unknown };
+type DriftDiff = DriftDiffEntry;
 
 const activeZones = new Set<string>();
 
@@ -60,7 +60,7 @@ export function loadDriftBlueprint(id: string): BlueprintItem[] {
   return [...expected.values()];
 }
 
-export function serializeDriftRun({ diffJson, ...run }: Run) {
+export function serializeDriftRun({ diffJson, ...run }: Run): DriftRunView {
   return { ...run, diff: JSON.parse(diffJson) as DriftDiff[] };
 }
 
@@ -152,7 +152,7 @@ export async function runDriftCheck(monitorId: string, principal?: AuthPrincipal
   return withDriftZone(monitor, () => saveRun(monitor, principal ? 'interactive' : 'background'));
 }
 
-export async function reconcileDriftMonitor(monitorId: string, principal: AuthPrincipal, ip?: string | null) {
+export async function reconcileDriftMonitor(monitorId: string, principal: AuthPrincipal, ip?: string | null): Promise<DriftReconcileResult> {
   const monitor = getDriftMonitor(monitorId, principal, 'tweaks:write');
   return withDriftZone(monitor, async () => {
     const zone = findZone(monitor.cfZoneId);

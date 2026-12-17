@@ -1,5 +1,8 @@
+import {
+  CustomCertificatePrioritySchema, CustomCertificateReplaceSchema, CustomCertificateUploadSchema, type BundleMethod, type CustomCertificate,
+  type CustomCertificateList, type GeoRestriction, type KeylessServer,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
 import { inspectCertificatePair } from '../lib/certificate-pem';
@@ -42,15 +45,15 @@ interface CfKeylessServer {
   tunnel?: { private_ip?: string; vnet_id?: string };
 }
 
-export function serializeCustomCertificate(cert: CfCustomCertificate) {
+export function serializeCustomCertificate(cert: CfCustomCertificate): CustomCertificate {
   return {
     id: cert.id,
     hosts: cert.hosts ?? [],
     issuer: cert.issuer ?? null,
     signature: cert.signature ?? null,
     status: cert.status ?? 'active',
-    bundleMethod: cert.bundle_method ?? null,
-    geoRestriction: cert.geo_restrictions?.label ?? null,
+    bundleMethod: (cert.bundle_method ?? null) as BundleMethod | null,
+    geoRestriction: (cert.geo_restrictions?.label ?? null) as GeoRestriction | null,
     policy: cert.policy_restrictions ?? null,
     priority: cert.priority ?? null,
     expiresOn: cert.expires_on ?? null,
@@ -59,7 +62,7 @@ export function serializeCustomCertificate(cert: CfCustomCertificate) {
   };
 }
 
-function serializeKeyless(server: CfKeylessServer) {
+function serializeKeyless(server: CfKeylessServer): KeylessServer {
   return {
     id: server.id,
     name: server.name ?? server.host ?? server.id,
@@ -77,30 +80,6 @@ const byPriority = (a: CfCustomCertificate, b: CfCustomCertificate) =>
 
 const zonePath = (ctx: ZoneContext, sub: string) => `/zones/${seg('zoneId', ctx.zone.cfZoneId)}${sub}`;
 const PAID = new Set(['business', 'enterprise']);
-
-const pemText = (max: number) => z.string().trim().min(1).max(max);
-const BundleMethod = z.enum(['ubiquitous', 'optimal', 'force']);
-
-const UploadSchema = z
-  .object({
-    certificate: pemText(65_536),
-    privateKey: pemText(32_768),
-    bundleMethod: BundleMethod.default('ubiquitous'),
-    /** `sni_custom` serves clients that send SNI (every current one); `legacy_custom` also answers the rest. */
-    type: z.enum(['sni_custom', 'legacy_custom']).default('sni_custom'),
-    /** Geo Key Manager: where the private key may be held. */
-    geoRestriction: z.enum(['us', 'eu', 'highest_security']).optional(),
-  })
-  .strict();
-
-const ReplaceSchema = z
-  .object({ certificate: pemText(65_536).optional(), privateKey: pemText(32_768).optional(), bundleMethod: BundleMethod.optional() })
-  .strict()
-  .refine((body) => Boolean(body.certificate) === Boolean(body.privateKey), 'Send the new certificate together with its private key')
-  .refine((body) => body.certificate || body.bundleMethod, 'Nothing to change');
-
-const PrioritySchema = z.object({ order: z.array(z.string().trim().min(1).max(36)).min(1).max(100) }).strict()
-  .refine((body) => new Set(body.order).size === body.order.length, 'Each certificate may appear once');
 
 export const customCertificateRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -138,10 +117,10 @@ export const customCertificateRoutes = new Hono<AppEnv>()
       quota: quota ?? (paid ? null : 0),
       certificates: certificates.sort(byPriority).map(serializeCustomCertificate),
       keyless: keyless.map(serializeKeyless),
-    });
+    } satisfies CustomCertificateList);
   })
 
-  .post('/', jsonBody(UploadSchema), async (c) => {
+  .post('/', jsonBody(CustomCertificateUploadSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const body = c.req.valid('json');
     const inspected = inspectCertificatePair(body.certificate, body.privateKey, { zoneName: ctx.zone.name });
@@ -158,7 +137,7 @@ export const customCertificateRoutes = new Hono<AppEnv>()
   })
 
   /** Re-prioritize: `order` lists certificate ids, the one to use first at the top. */
-  .put('/priority', jsonBody(PrioritySchema), async (c) => {
+  .put('/priority', jsonBody(CustomCertificatePrioritySchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const { order } = c.req.valid('json');
     const result = await audited(ctx, actorFrom(c), 'custom_certificate.prioritize', `Re-prioritized custom certificates: ${order.join(' > ')}`, async () =>
@@ -170,7 +149,7 @@ export const customCertificateRoutes = new Hono<AppEnv>()
   })
 
   /** Renewal: a new certificate with its key, or another bundle method. A modern (SNI) certificate comes back with a new id. */
-  .patch('/:certificateId', jsonBody(ReplaceSchema), async (c) => {
+  .patch('/:certificateId', jsonBody(CustomCertificateReplaceSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const certificateId = seg('certificateId', c.req.param('certificateId'));
     const body = c.req.valid('json');

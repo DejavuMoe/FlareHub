@@ -1,4 +1,4 @@
-import type { CreateRumSiteInput, RumRuleInput, UpdateRumSiteInput } from '@flarehub/shared';
+import type { CreateRumSiteInput, RumRule, RumRuleInput, RumSite, UpdateRumSiteInput, WebAnalyticsOverview } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
 import { sqlite } from '../db';
 import { ApiError } from '../lib/errors';
@@ -10,33 +10,6 @@ import type { Actor } from './zone-context';
  * (`/accounts/{account_id}/rum/v2/{ruleset_id}/rules`). A site either has the beacon injected into a proxied zone
  * (`auto_install`) or is any host that pastes the JS snippet itself.
  */
-
-export interface RumRule {
-  id: string;
-  host: string;
-  paths: string[];
-  inclusive: boolean;
-  isPaused: boolean;
-  priority: number | null;
-  created: string | null;
-}
-
-export interface RumSite {
-  siteTag: string;
-  /** The zone or host the site measures. */
-  name: string;
-  host: string | null;
-  zoneTag: string | null;
-  autoInstall: boolean;
-  /** Injection on or off (auto-installed sites only). */
-  enabled: boolean;
-  /** Skip injecting for EU visitors. */
-  lite: boolean;
-  created: string | null;
-  snippet: string;
-  rulesetId: string | null;
-  rules: RumRule[];
-}
 
 type Raw = Record<string, unknown>;
 const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
@@ -105,7 +78,7 @@ export async function listSites(ctx: AccountContext): Promise<RumSite[]> {
   return sites.map((site) => (site.zoneTag && site.name === site.zoneTag && names.has(site.zoneTag) ? { ...site, name: names.get(site.zoneTag)! } : site));
 }
 
-export async function webAnalyticsOverview(ctx: AccountContext) {
+export async function webAnalyticsOverview(ctx: AccountContext): Promise<WebAnalyticsOverview> {
   const sites = await listSites(ctx);
   return { sites, zones: accountZones(ctx, sites) };
 }

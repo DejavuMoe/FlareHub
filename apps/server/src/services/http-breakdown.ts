@@ -1,5 +1,6 @@
 import {
-  BREAKDOWN_DIMENSIONS, BREAKDOWN_TOP, type BreakdownDimension, type BreakdownFilter, type BreakdownRange,
+  BREAKDOWN_DIMENSIONS, BREAKDOWN_TOP, type BreakdownDimension, type BreakdownFilter, type BreakdownRange, type BreakdownRow,
+  type HttpBreakdown,
 } from '@flarehub/shared';
 import { cfGraphql } from '../cloudflare/client';
 import type { ZoneContext } from './zone-context';
@@ -25,22 +26,6 @@ export const DIMENSION_FIELDS: Record<BreakdownDimension, string> = {
   cache: 'cacheStatus',
   colo: 'coloCode',
 };
-
-export interface BreakdownRow {
-  value: string;
-  requests: number;
-  bytes: number;
-  visits: number;
-}
-
-export interface HttpBreakdown {
-  range: BreakdownRange;
-  since: string;
-  until: string;
-  filter: BreakdownFilter | null;
-  total: Omit<BreakdownRow, 'value'>;
-  breakdowns: Record<BreakdownDimension, BreakdownRow[]>;
-}
 
 const SUM = 'count sum { edgeResponseBytes visits }';
 

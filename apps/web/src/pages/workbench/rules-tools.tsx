@@ -155,8 +155,7 @@ function DryRunForm({ zoneId, zoneName, phase }: { zoneId: string; zoneName: str
 }
 
 function headerEntries(headers: ProbeResult['headers'] | undefined): Array<[string, string]> {
-  if (!headers) return [];
-  return Array.isArray(headers) ? headers : Object.entries(headers);
+  return headers ? Object.entries(headers) : [];
 }
 
 function statusVariant(status: number): BadgeVariant {
@@ -170,7 +169,7 @@ function ProbeForm({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
   const { t } = useTranslation();
   const [url, setUrl] = useState(`https://${zoneName}/`);
   const [method, setMethod] = useState('GET');
-  const probe = useMutation({ mutationFn: () => rulesApi.probe(zoneId, { url: url.trim(), method }) });
+  const probe = useMutation({ mutationFn: () => rulesApi.probe(zoneId, { url: url.trim(), method: method as 'GET' | 'HEAD' }) });
   const result = probe.data;
   const headers = headerEntries(result?.headers);
 

@@ -5,7 +5,10 @@ import { bulkJobItems, bulkJobs, type BlueprintItem } from '../db/workbench-tabl
 import { CloudflareApiError } from '../cloudflare/client';
 import { RateLimitExceededError } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
-import { findZoneSetting, planAllows, zoneSettingValueError } from '@flarehub/shared';
+import {
+  findZoneSetting, planAllows, zoneSettingValueError, type ApplyTargetResult, type BlueprintDryRunItem, type BlueprintZoneDryRun,
+  type TweakAudit, type TweakAvailability, type TweakValue,
+} from '@flarehub/shared';
 import { ApiError } from '../lib/errors';
 import { applyResourceChange } from './snapshots';
 import type { Actor, PlanId, ZoneContext } from './zone-context';
@@ -13,9 +16,8 @@ import { jsonEqual, readResources, refId, type ResourceRef } from './zone-resour
 import { publish } from './live-events';
 
 /** Plan Matrix badge (SPEC M4). */
-export type Availability = 'available' | 'api_only' | 'pro_required' | 'enterprise_required';
-
-export type TweakValue = string | boolean;
+export type Availability = TweakAvailability;
+export type { ApplyTargetResult, TweakValue };
 
 /**
  * A configurable target: either a Power Tweak from the registry or a raw zone setting
@@ -220,19 +222,7 @@ function errorText(err: unknown, ctx: ZoneContext): string {
 // Audit (live settings vs registry)
 // ---------------------------------------------------------------------------------------
 
-export interface TweakAuditEntry {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  api: string;
-  availability: Availability;
-  current: unknown;
-  recommended: TweakValue | null;
-  compliant: boolean | null;
-  purgeRecommended: boolean;
-  error?: string;
-}
+export type TweakAuditEntry = TweakAudit;
 
 export async function auditTweaks(ctx: ZoneContext): Promise<TweakAuditEntry[]> {
   const states = await readResources(
@@ -278,17 +268,6 @@ function validateValue(def: TargetDef, value: unknown): void {
   if (!def.values.some((v) => jsonEqual(v, value))) {
     throw new ApiError(400, `Invalid value for ${def.id}: expected one of ${def.values.map((v) => JSON.stringify(v)).join(', ')}`);
   }
-}
-
-export interface ApplyTargetResult {
-  target: string;
-  changed: boolean;
-  before: unknown;
-  after: unknown;
-  snapshotId: string | null;
-  purgeRecommended: boolean;
-  /** Raw request body sent to Cloudflare (null when nothing was written). */
-  request: unknown;
 }
 
 export async function applyTarget(
@@ -357,25 +336,8 @@ export function validateBlueprintItems(items: BlueprintItem[]): void {
   }
 }
 
-export interface DryRunItem {
-  target: string;
-  title: string;
-  api: string;
-  availability: Availability;
-  before: unknown;
-  after: unknown;
-  action: 'change' | 'unchanged' | 'skip' | 'error';
-  reason?: string;
-}
-
-export interface ZoneDryRun {
-  cfZoneId: string;
-  zoneName: string;
-  cfAccountId: string;
-  plan: PlanId;
-  items: DryRunItem[];
-  changes: number;
-}
+export type DryRunItem = BlueprintDryRunItem;
+export type ZoneDryRun = BlueprintZoneDryRun;
 
 /** Reads every target of a blueprint on one zone and returns the Before/After diff. */
 export async function dryRunBlueprintOnZone(ctx: ZoneContext, items: BlueprintItem[]): Promise<ZoneDryRun> {

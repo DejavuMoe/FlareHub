@@ -1,4 +1,4 @@
-import { CreateSnippetSchema, SaveSnippetSchema, SnippetNameSchema, SnippetRulesSchema, type SnippetRuleInput } from '@flarehub/shared';
+import { CreateSnippetSchema, SaveSnippetSchema, SnippetNameSchema, SnippetRulesSchema, type SnippetRule, type SnippetRuleInput } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { requireAuth } from '../auth/session';
 import { ApiError } from '../lib/errors';
@@ -6,7 +6,7 @@ import { jsonBody, type AppEnv } from '../lib/http';
 import { auditedWrite } from '../services/dev-platform';
 import {
   deleteSnippet, describeRuleChanges, getSnippetCode, listSnippetRules, listSnippets, putSnippetCode, putSnippetRules, snippetLimit,
-  snippetsOverview, type SnippetRule,
+  snippetsOverview,
 } from '../services/snippets';
 import { actorFrom, zoneFromRequest, type ZoneContext } from '../services/zone-context';
 

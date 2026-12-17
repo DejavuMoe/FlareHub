@@ -1,3 +1,4 @@
+import type { SecurityTxtSaveResult, SecurityTxtView, ZoneHoldResult, ZoneHoldView } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
@@ -42,7 +43,7 @@ export const zoneHoldRoutes = new Hono<AppEnv>()
   .get('/', async (c) => {
     const ctx = await zoneFromRequest(c);
     const hold = await currentHold(ctx);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, available: ctx.plan === 'enterprise', hold });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, available: ctx.plan === 'enterprise', hold } satisfies ZoneHoldView);
   })
 
   .post('/', jsonBody(HoldEnableSchema), async (c) => {
@@ -63,7 +64,7 @@ export const zoneHoldRoutes = new Hono<AppEnv>()
     }, () => before.state === 'off'
       ? cfFetch(ctx.auth, zonePath(ctx, HOLD_PATH), { method: 'POST', query: { include_subdomains: includeSubdomains }, priority: ctx.priority })
       : cfFetch(ctx.auth, zonePath(ctx, HOLD_PATH), { method: 'PATCH', body: { hold_after: '', include_subdomains: includeSubdomains }, priority: ctx.priority }));
-    return c.json({ hold: serializeHold(result) });
+    return c.json({ hold: serializeHold(result) } satisfies ZoneHoldResult);
   })
 
   .patch('/', jsonBody(HoldUpdateSchema), async (c) => {
@@ -81,7 +82,7 @@ export const zoneHoldRoutes = new Hono<AppEnv>()
     }, () => cfFetch(ctx.auth, zonePath(ctx, HOLD_PATH), {
       method: 'PATCH', body: { hold_after: before.releasedUntil ?? '', include_subdomains: includeSubdomains }, priority: ctx.priority,
     }));
-    return c.json({ hold: serializeHold(result) });
+    return c.json({ hold: serializeHold(result) } satisfies ZoneHoldResult);
   })
 
   .delete('/', async (c) => {
@@ -98,7 +99,7 @@ export const zoneHoldRoutes = new Hono<AppEnv>()
       summary: until ? `Release the zone hold on ${ctx.zone.name} until ${until}` : `Remove the zone hold on ${ctx.zone.name}`,
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, HOLD_PATH), { method: 'DELETE', query: { hold_after: until }, priority: ctx.priority }));
-    return c.json({ hold: serializeHold(result) });
+    return c.json({ hold: serializeHold(result) } satisfies ZoneHoldResult);
   });
 
 export const securityTxtRoutes = new Hono<AppEnv>()
@@ -114,7 +115,7 @@ export const securityTxtRoutes = new Hono<AppEnv>()
         throw error;
       },
     );
-    return c.json({ zone: { name: ctx.zone.name }, url: `https://${ctx.zone.name}/.well-known/security.txt`, securityTxt: serializeSecurityTxt(result) });
+    return c.json({ zone: { name: ctx.zone.name }, url: `https://${ctx.zone.name}/.well-known/security.txt`, securityTxt: serializeSecurityTxt(result) } satisfies SecurityTxtView);
   })
 
   .put('/', jsonBody(SecurityTxtSchema), async (c) => {
@@ -128,7 +129,7 @@ export const securityTxtRoutes = new Hono<AppEnv>()
       secret: ctx.auth.secret,
     }, () => cfFetch(ctx.auth, zonePath(ctx, SECURITY_TXT_PATH), { method: 'PUT', body, priority: ctx.priority }));
     // The update returns no file; what was sent is what Cloudflare now has.
-    return c.json({ securityTxt: serializeSecurityTxt(body) });
+    return c.json({ securityTxt: serializeSecurityTxt(body) } satisfies SecurityTxtSaveResult);
   })
 
   .delete('/', async (c) => {
