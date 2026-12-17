@@ -33,6 +33,8 @@ export const FORMATS = {
   pagesProjectName: /^[a-z0-9][a-z0-9-]*$/,
   d1Name: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,
   r2Bucket: /^[a-z0-9][a-z0-9-]*[a-z0-9]$/,
+  /** A Cloudflare Queues queue name: at most 63 characters. */
+  queueName: /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
   /** Binding and environment variable names: JavaScript identifiers. */
   varName: /^[A-Za-z_$][A-Za-z0-9_$]*$/,
   isoDate: /^\d{4}-\d{2}-\d{2}$/,
@@ -74,6 +76,7 @@ export const FORMAT_HINTS: Record<FormatName, string> = {
   pagesProjectName: 'Use lowercase letters, digits and "-" (must start with a letter or digit)',
   d1Name: 'Use letters, digits, "-" and "_" (must start with a letter or digit)',
   r2Bucket: 'Use lowercase letters, digits and "-" (no leading or trailing "-")',
+  queueName: 'Use lowercase letters, digits and "-" (no leading or trailing "-"), at most 63 characters',
   varName: 'Use letters, digits, "_" and "$" (must not start with a digit)',
   isoDate: 'Use the YYYY-MM-DD format',
   printableAscii: 'Use printable ASCII',

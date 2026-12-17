@@ -5,6 +5,7 @@
 import { cfFetch, cfFetchAll, cfSendOk, CloudflareApiError, readEnvelope, type CfEnvelope, type CfResultInfo } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { accountPath, cfRaw, readCapped, seg, str, type AccountContext } from './dev-platform';
+import { listQueueNames } from './queues';
 
 // =======================================================================================
 // Transport with extra headers / long timeouts
@@ -1269,16 +1270,7 @@ export async function deleteR2NotificationRules(
   return { queueId, deleted: true as const };
 }
 
-/** Queues of the account (event notification targets). */
+/** Queues of the account (event notification targets); the Queues service owns them. */
 export async function listQueues(ctx: AccountContext) {
-  const items = await cfFetchAll<Record<string, unknown>>(ctx.auth, accountPath(ctx, '/queues'), {
-    priority: ctx.priority,
-    perPage: 100,
-    maxPages: 10,
-  });
-  return {
-    queues: items
-      .map((q) => ({ id: str(q.queue_id) ?? '', name: str(q.queue_name) ?? '' }))
-      .filter((q) => q.id),
-  };
+  return { queues: await listQueueNames(ctx) };
 }

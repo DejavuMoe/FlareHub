@@ -47,6 +47,9 @@ function stateOf(account: DemoAccount): ComputeState {
   return state;
 }
 
+/** The account's Worker scripts as they stand now (Queues checks consumers and lists producers from them). */
+export const demoWorkerScripts = (account: DemoAccount): WorkerScriptState[] => [...stateOf(account).scripts.values()];
+
 // =======================================================================================
 // Workers
 // =======================================================================================
