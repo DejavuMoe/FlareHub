@@ -105,7 +105,7 @@
 - ✅ 引入 lint：Biome 2.6（`pnpm lint`，CI 在类型检查前运行，警告即失败）。推荐规则全开，只关掉与本仓库写法冲突或误报多的几条（非空断言、`any`、模板字符串、JSX 数组 key 等）。首次运行修掉了真实问题：无障碍上 `aria-label` 放在无角色的 span/pre 上读屏器不会读，改为视觉隐藏文字或补 `region`/`group` 角色；同名的类型与组件改名；未用的参数与导入清理。有意为之的 hook 依赖逐处写明理由。格式化暂不自动重排（全仓重排会改动几乎每一行），先以 `.editorconfig` 统一缩进与换行。前端纯逻辑补单元测试：意图解析（`intents.test.ts`，14 项）与表达式构建、解析与朗读（`wirefilter.test.ts`），测试顺带修正了中文朗读里“客户端 IP属于”缺空格、英文把原始字段名首字母大写的问题。
 - ✅ CI 增加 demo 启动加校验脚本（#55）。
 - ✅ 用官方 schema 校验假 Cloudflare：假接口注册的全部路由与 API 浏览器内置的精选操作，都必须是 Cloudflare 官方 OpenAPI schema 中存在的方法与路径（GraphQL 例外），路由摘要随仓库提交，`api:routes` 脚本从 cloudflare/api-schemas 刷新。首次校验删除了假接口多出的 3 个方法（`PATCH /bot_management`、`GET /activation_check`、`DELETE /argo/tiered_caching`，服务端本身没有调用），并把 API 浏览器里已从 schema 下线的 `registrar/domains` 换成 `registrar/registrations`。
-- 测试复用 demo 的假 Cloudflare，替换各测试文件里手写的假接口。
+- ✅ 测试复用 demo 的假 Cloudflare：`__tests__/harness.ts` 一次搭好内存数据库、演示账号与会话，按角色和范围造用户，记录发往 Cloudflare 的写请求与审计行，并能临时覆盖某个接口来注入失败。证书、DNS、规则、计算、存储、网络与 MCP 等 20 个测试文件改用它，净删约 2,700 行手写假接口；改动过假接口状态的测试在结束时恢复原状，不影响其他文件。传输层、限流与凭证巡检等直接测底层行为的文件保留手写桩。
 - ✅ 发布流程以 CI 通过为门禁；PR 上做一次不推送的镜像构建并启动验证（#55）。
 - ✅ Docker 镜像以非 root 运行（旧数据卷首次启动时自动移交属主），基础镜像固定到与 `mise.toml` 一致的版本（#55）。
 - ✅ `/api/health` 检查数据库并返回版本（#55）。
