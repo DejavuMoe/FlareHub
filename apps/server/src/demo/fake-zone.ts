@@ -1224,17 +1224,6 @@ function registerExplorerRoutes(): void {
   for (const path of ['custom_hostnames', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'logpush/jobs', 'snippets']) {
     route('GET', `/zones/:zoneId/${path}`, (req) => page([], req.query));
   }
-  route('GET', '/accounts/:accountId/members', (req) => {
-    const account = accountById(req.account.id);
-    const domain = account?.zones[0]?.name ?? 'demo.example';
-    const members = ['riley', 'morgan', 'sam'].map((name, i) => ({
-      id: hex(`member:${req.account.key}:${name}`),
-      status: 'accepted',
-      user: { id: hex(`member-user:${req.account.key}:${name}`), email: `${name}@${domain}`, first_name: null, last_name: null, two_factor_authentication_enabled: i !== 2 },
-      roles: [{ id: hex(`role:${i === 0 ? 'super' : 'admin'}`), name: i === 0 ? 'Super Administrator - All Privileges' : 'Administrator', description: '' }],
-    }));
-    return page(members, req.query);
-  });
   route('GET', '/accounts/:accountId/audit_logs', (req) =>
     page(
       [

@@ -428,6 +428,34 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     const exported = await ctx.request('GET', `${logs}/export?${auditSpan}`);
     ctx.check(exported.status === 200 && String(exported.body).includes('time,actor,actorContext'), 'the Cloudflare audit log exports as CSV', String(exported.status));
   }
+  // Account members: every account lists the people on it; the credential's own member is marked (and protected) on
+  // Aurora and Kite; on Northwind a colleague is invited limited to two zones, moved to a role, and removed again.
+  for (const account of ctx.accounts) {
+    const members = `/api/accounts/${account.cfAccountId}/members`;
+    const listed = await ctx.get(members);
+    ctx.check(Array.isArray(listed?.members) && listed.members.length > 0, `${account.name}: account members`, JSON.stringify(listed).slice(0, 160));
+    const self = listed?.members?.find((member: any) => member.self);
+    if (account.name !== 'Northwind Trading') {
+      ctx.check(self, `${account.name}: the credential's own member is marked`, JSON.stringify(listed?.members?.map((member: any) => member.email)));
+      if (self) await ctx.send('DELETE', `${members}/${self.id}`, undefined, { expect: 409 });
+      continue;
+    }
+    const options = await ctx.get(`${members}/options`);
+    const dns = options?.permissionGroups?.find((group: any) => group.name === 'Domain DNS');
+    const role = options?.roles?.find((item: any) => item.name === 'Administrator Read Only');
+    const zones = (options?.zones ?? []).slice(0, 2).map((zone: any) => zone.id);
+    ctx.check(dns && role && zones.length === 2, 'member roles, permission groups and zones to choose from', JSON.stringify(options).slice(0, 160));
+    if (!dns || !role || zones.length !== 2) continue;
+    await ctx.send('POST', members, { email: 'not an email', kind: 'roles', roles: [] }, { expect: 400 });
+    const invited = await ctx.send('POST', members, { email: 'verify@agency.example', kind: 'policies', policies: [{ permissionGroupIds: [dns.id], scope: 'zones', zoneIds: zones }] }, { expect: 201 });
+    const id = invited?.member?.id;
+    ctx.check(id && invited.member.status === 'pending' && invited.member.policies?.[0]?.resourceGroups?.[0]?.zones?.length === 2, 'a member is invited, limited to two zones', JSON.stringify(invited).slice(0, 200));
+    if (!id) continue;
+    await ctx.send('POST', members, { email: 'verify@agency.example', kind: 'roles', roles: [role.id] }, { expect: 502 });
+    const moved = await ctx.send('PUT', `${members}/${id}`, { kind: 'roles', roles: [role.id] });
+    ctx.check(moved?.member?.kind === 'roles' && moved.member.roles?.[0]?.id === role.id, 'a member is moved from a policy to a role', JSON.stringify(moved).slice(0, 160));
+    await ctx.send('DELETE', `${members}/${id}`, undefined, { expect: 204 });
+  }
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);

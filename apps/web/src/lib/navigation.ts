@@ -2,7 +2,7 @@ import {
   ArchiveIcon, ArrowsSplitIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
   IdentificationCardIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
-  StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
+  StackIcon, TerminalWindowIcon, UserListIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
 import { formatSort, parseSort } from './table-sort';
@@ -55,6 +55,7 @@ export const NAV_ICONS = {
   alerts: SirenIcon,
   credentials: KeyIcon,
   rbac: UsersThreeIcon,
+  members: UserListIcon,
   audit: ScrollIcon,
   billing: ReceiptIcon,
   security: FingerprintIcon,
@@ -102,6 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'admin', label: 'navg_admin', items: [
       item('credentials', '/credentials', { capability: 'credential:manage' }),
       item('rbac', '/rbac', { capability: 'system:admin' }),
+      item('members', '/members'),
       item('audit', '/audit'),
       item('billing', '/billing'),
       item('security', '/settings/security'),
