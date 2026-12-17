@@ -12,19 +12,23 @@ import { analyticsApi, queryClient, type AnalyticsRange, type ArchivePolicy, typ
 import { notify } from '../../lib/toast';
 import { useCan } from '../../components/access';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { LogsView } from './logs-view';
 import { SpeedView } from './speed-view';
 import { TrafficBreakdown } from './traffic-breakdown';
 
 const route = getRouteApi('/_app/zones/$zoneId');
-const VIEWS = ['traffic', 'speed'] as const;
+const VIEWS = ['traffic', 'speed', 'logs'] as const;
 type View = (typeof VIEWS)[number];
 
-/** `view`: traffic (the default) or Observatory speed tests (`speed`, with `item` the chosen page). */
+/**
+ * `view`: traffic (the default), Observatory speed tests (`speed`, with `item` the chosen page) or `logs` (Instant Logs
+ * and the zone's Logpush jobs).
+ */
 export function AnalyticsTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const search = route.useSearch();
   const navigate = useNavigate();
-  const view: View = search.view === 'speed' ? 'speed' : 'traffic';
+  const view: View = search.view === 'speed' || search.view === 'logs' ? search.view : 'traffic';
   const setView = (next: View) => void navigate({
     to: '/zones/$zoneId', params: { zoneId }, search: (prev) => ({ ...prev, tab: 'analytics' as const, view: next === 'traffic' ? undefined : next, item: undefined, q: undefined }),
     replace: true,
@@ -32,7 +36,7 @@ export function AnalyticsTab({ zoneId }: { zoneId: string }) {
   return <div className="grid gap-4">
     <Segmented label={t('an_sections')} value={view} onChange={setView} size="base" className="justify-self-start"
       options={VIEWS.map((value) => ({ value, label: t('an_view_' + value) }))} />
-    {view === 'traffic' ? <TrafficView zoneId={zoneId} /> : <SpeedView zoneId={zoneId} />}
+    {view === 'traffic' ? <TrafficView zoneId={zoneId} /> : view === 'speed' ? <SpeedView zoneId={zoneId} /> : <LogsView zoneId={zoneId} />}
   </div>;
 }
 

@@ -401,6 +401,95 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check((await ctx.get(base)).hostnames?.length === hostnames.length, 'the hostnames are back as they were');
   });
 
+  // ---- Custom hostnames (Cloudflare for SaaS): every zone answers (Aurora's as unavailable); on Northwind a hostname
+  // is added for a customer and followed until its certificate is active, re-validated, edited and deleted; the
+  // fallback origin is replaced and put back.
+  await ctx.section('zone:custom-hostnames', async () => {
+    for (const each of ctx.zones) {
+      const listed = await ctx.get(`/api/zones/${each.cfZoneId}/custom-hostnames`);
+      const aurora = each.cfAccountId === ctx.account('Aurora Studio').cfAccountId;
+      ctx.check(aurora ? listed?.available === false && listed.reason : listed?.available === true, `${each.name}: custom hostnames${aurora ? ' unavailable (no SaaS)' : ''}`, JSON.stringify(listed).slice(0, 160));
+    }
+    const zone = ctx.zone('northwind.example');
+    const base = `/api/zones/${zone.cfZoneId}/custom-hostnames`;
+    const before = await ctx.get(base);
+    const phases = (before?.hostnames ?? []).map((item: any) => item.ssl?.status).sort().join(',');
+    ctx.check(before?.total === 4 && phases.includes('active') && phases.includes('validation_timed_out'), 'Northwind serves four SaaS customers, one failed', phases);
+    await ctx.send('POST', base, { hostname: 'not a host', ssl: { method: 'txt' } }, { expect: 400 });
+    const created = (await ctx.send('POST', base, { hostname: 'verify.saas-customer.example', ssl: { method: 'http', certificateAuthority: 'google' } }, { expect: 201 }))?.hostname;
+    ctx.check(created?.ownershipVerificationHttp?.url && created.ssl?.validationRecords?.[0]?.httpUrl, 'a new hostname comes with its ownership and validation records', JSON.stringify(created).slice(0, 200));
+    if (created?.id) {
+      let current = created;
+      for (let i = 0; i < 8 && current?.ssl?.status !== 'active'; i++) current = (await ctx.get(`${base}/${created.id}`))?.hostname;
+      ctx.check(current?.status === 'active' && current.ssl?.status === 'active', 'the hostname is followed until its certificate is issued', JSON.stringify(current?.ssl).slice(0, 160));
+      const revalidated = (await ctx.send('POST', `${base}/${created.id}/revalidate`))?.hostname;
+      ctx.check(revalidated?.ssl?.method === 'http', 're-validation keeps the validation method');
+      const edited = (await ctx.send('PATCH', `${base}/${created.id}`, { customOriginServer: `eu-origin.${zone.name}`, ssl: { method: 'http', minTlsVersion: '1.2' } }))?.hostname;
+      ctx.check(edited?.customOriginServer === `eu-origin.${zone.name}` && edited.ssl?.minTlsVersion === '1.2', 'a hostname gets a custom origin and a minimum TLS version');
+      await ctx.send('PATCH', `${base}/${created.id}`, { customOriginServer: 'origin.elsewhere.example' }, { expect: 502 });
+      await ctx.send('DELETE', `${base}/${created.id}`, undefined, { expect: 204 });
+    }
+    const fallback = (await ctx.get(`${base}/fallback-origin`))?.fallbackOrigin;
+    ctx.check(fallback?.origin && fallback.status === 'active', 'the fallback origin is active', JSON.stringify(fallback));
+    if (fallback?.origin) {
+      await ctx.send('PUT', `${base}/fallback-origin`, { origin: `verify-fallback.${zone.name}` });
+      await ctx.send('PUT', `${base}/fallback-origin`, { origin: fallback.origin });
+    }
+    ctx.check((await ctx.get(base))?.total === 4, 'the custom hostnames are back as they were');
+  });
+
+  // ---- Logpush: every zone answers (below Enterprise as unavailable); on Northwind a destination is checked, an
+  // ownership challenge run, a job created, toggled and deleted, and Instant Logs stream a request.
+  await ctx.section('zone:logpush', async () => {
+    for (const each of ctx.zones) {
+      const listed = await ctx.get(`/api/zones/${each.cfZoneId}/logpush`);
+      ctx.check(Array.isArray(listed?.jobs) && !/secret-access-key=(?!REDACTED)|DD-API-KEY=(?!REDACTED)/.test(JSON.stringify(listed)), `${each.name}: Logpush jobs, redacted`, JSON.stringify(listed).slice(0, 160));
+    }
+    const zone = ctx.zone('northwind.example');
+    const base = `/api/zones/${zone.cfZoneId}/logpush`;
+    const before = await ctx.get(base);
+    ctx.check(before?.jobs?.length === 2 && before.jobs.some((job: any) => job.errorMessage), 'Northwind pushes two jobs, one failing', JSON.stringify(before?.jobs?.map((job: any) => job.name)));
+    const fields = (await ctx.get(`${base}/datasets/http_requests/fields`))?.fields ?? [];
+    ctx.check(fields.some((field: any) => field.name === 'ClientIP'), 'dataset fields are listed');
+    await ctx.get(`${base}/datasets/audit_logs/fields`, { expect: 400 });
+    const destination = 'gs://verify-logpush/http/{DATE}';
+    const check = await ctx.send('POST', `${base}/destination/check`, { destination });
+    ctx.check(check?.valid && check.ownershipRequired, 'a GCS destination is valid and needs an ownership challenge', JSON.stringify(check));
+    const challenge = await ctx.send('POST', `${base}/ownership`, { destination });
+    const token = /contains (\S+)$/.exec(challenge?.message ?? '')?.[1] ?? '';
+    ctx.check(challenge?.filename && token, 'Cloudflare writes an ownership challenge file', JSON.stringify(challenge));
+    ctx.check((await ctx.send('POST', `${base}/ownership/validate`, { destination, challenge: token }))?.valid === true, 'the challenge token validates');
+    await ctx.send('POST', `${base}/jobs`, { dataset: 'http_requests', destination, fields: ['ClientIP', 'RayID'] }, { expect: 502 });
+    const job = (await ctx.send('POST', `${base}/jobs`, { dataset: 'http_requests', destination, ownershipChallenge: token, fields: ['ClientIP', 'RayID'], name: 'verify-job' }, { expect: 201 }))?.job;
+    ctx.check(job?.id && job.enabled, 'a job is created behind the challenge', JSON.stringify(job).slice(0, 160));
+    if (job?.id) {
+      const off = (await ctx.send('PUT', `${base}/jobs/${job.id}`, { enabled: false }))?.job;
+      ctx.check(off?.enabled === false, 'a job is turned off');
+      await ctx.send('DELETE', `${base}/jobs/${job.id}`, undefined, { expect: 204 });
+    }
+    ctx.check((await ctx.get(base))?.jobs?.length === 2, 'the Logpush jobs are back as they were');
+
+    const hangUp = new AbortController();
+    const timer = setTimeout(() => hangUp.abort(), 8_000);
+    let seen = '';
+    try {
+      const res = await fetch(`${ctx.baseUrl}${base}/instant-logs/stream?sample=1`, { headers: { Cookie: ctx.cookie() }, signal: hangUp.signal });
+      const reader = res.body!.getReader();
+      while (!seen.includes('event: log')) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        seen += new TextDecoder().decode(value);
+      }
+      await reader.cancel();
+    } catch (err) {
+      seen += String(err);
+    } finally {
+      clearTimeout(timer);
+      hangUp.abort();
+    }
+    ctx.check(seen.includes('event: ready') && seen.includes('event: log'), 'Instant Logs stream a request', seen.slice(0, 160));
+  });
+
   // ---- DNS settings: plan limits, SOA, nameservers -------------------------------------------------------------
   await ctx.section('zone:dns-settings', async () => {
     const free = ctx.zone('northwind-labs.example');

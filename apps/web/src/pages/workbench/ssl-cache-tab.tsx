@@ -13,6 +13,7 @@ import { CachePerformancePanel, CacheVariantsPanel } from './cache-performance-p
 import { CertificatesPanel } from './certificates-panel';
 import { CLIENT_CERTIFICATE_ITEMS, ClientCertificatesPanel } from './client-certificates-panel';
 import { CustomCertificatesPanel } from './custom-certificates-panel';
+import { CustomHostnamesPanel } from './custom-hostnames-panel';
 import { OriginCaPanel } from './origin-ca-panel';
 import { ORIGIN_PULL_ITEMS, OriginPullsPanel } from './origin-pulls-panel';
 import { useCan } from '../../components/access';
@@ -265,7 +266,7 @@ function CachePanel({ zoneId }: { zoneId: string }) {
   </Panel>;
 }
 
-const SSL_VIEWS = ['settings', 'cache', 'edge', 'origin', 'client'] as const;
+const SSL_VIEWS = ['settings', 'cache', 'edge', 'origin', 'client', 'saas'] as const;
 type SslView = (typeof SSL_VIEWS)[number];
 
 /** The section a link points at: its `view`, or, for links that name only a dialog (`item`), the section that dialog lives in. */
@@ -278,7 +279,7 @@ function sslViewOf(view: string | undefined, item: string | undefined): SslView 
   return item ? 'edge' : 'settings';
 }
 
-/** `view` = section (settings, cache, edge certificates, origin, client certificates), `item` = the dialog open within it. */
+/** `view` = section (settings, cache, edge certificates, origin, client certificates, custom hostnames), `item` = the dialog open within it. */
 export function SslCacheTab({ zoneId }: { zoneId: string }) {
   const { t } = useTranslation();
   const search = route.useSearch();
@@ -317,6 +318,7 @@ export function SslCacheTab({ zoneId }: { zoneId: string }) {
       <CustomCertificatesPanel zoneId={zoneId} />
     </>}
     {view === 'client' && <ClientCertificatesPanel zoneId={zoneId} />}
+    {view === 'saas' && <CustomHostnamesPanel zoneId={zoneId} />}
     {view === 'origin' && <>
       <OriginCaPanel zoneId={zoneId} />
       <OriginPullsPanel zoneId={zoneId} onOpenSettings={() => setView('settings')} />
