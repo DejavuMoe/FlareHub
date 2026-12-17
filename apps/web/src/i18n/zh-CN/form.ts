@@ -44,6 +44,7 @@ export const zhCNForm = {
   fv_fmt_pagesProjectName: "只能包含小写字母、数字和“-”，且须以字母或数字开头",
   fv_fmt_d1Name: "只能包含字母、数字、“-”和“_”，且须以字母或数字开头",
   fv_fmt_r2Bucket: "只能包含小写字母、数字和“-”，且首尾不能是“-”",
+  fv_fmt_queueName: "只能包含小写字母、数字和“-”，首尾不能是“-”，最多 63 个字符",
   fv_fmt_varName: "只能包含字母、数字、“_”和“$”，且不能以数字开头",
   fv_fmt_isoDate: "请使用 YYYY-MM-DD 格式",
   fv_fmt_printableAscii: "只能使用可打印的 ASCII 字符",

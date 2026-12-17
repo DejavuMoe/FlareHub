@@ -1,13 +1,14 @@
 import { Database } from 'bun:sqlite';
 import { maskSqlLiterals } from '../services/storage';
 import type { DemoAccount } from './data';
-import { seedD1Databases, seedKvNamespaces, seedQueues, seedR2Buckets } from './data-storage';
+import { seedD1Databases, seedKvNamespaces, seedR2Buckets } from './data-storage';
+import { addQueueProducerSource, queuesOf } from './fake-queues';
 import { fail, ok, page, raw, route, type FakeRequest } from './router';
 import { hex, isoAgo, ms, newId, nowIso } from './util';
 
 /**
- * Fake Cloudflare handlers for KV, D1 and R2 (plus the Queues list R2 event notifications
- * point at). KV and R2 keep their state in memory; every D1 database is a real in-memory
+ * Fake Cloudflare handlers for KV, D1 and R2 (event notifications point at the queues of
+ * `fake-queues.ts`). KV and R2 keep their state in memory; every D1 database is a real in-memory
  * SQLite database, so the explorer, the console and any SQL a visitor types behave like D1.
  */
 
@@ -506,16 +507,10 @@ interface R2Bucket {
 }
 
 const r2States = new Map<string, Map<string, R2Bucket>>();
-const queueStates = new Map<string, ReturnType<typeof seedQueues>>();
 
-function queuesOf(account: DemoAccount) {
-  let queues = queueStates.get(account.id);
-  if (!queues) {
-    queues = seedQueues(account);
-    queueStates.set(account.id, queues);
-  }
-  return queues;
-}
+// A bucket with event notification rules for a queue is one of the queue's producers.
+addQueueProducerSource((account) => [...r2Of(account).values()].flatMap((bucket) =>
+  bucket.notifications.map((n) => ({ queueId: n.queueId, producer: { type: 'r2_bucket', bucket_name: bucket.name } }))));
 
 /** Known small text objects get real content; their listed size is the content length. */
 const TEXT_BODIES: Record<string, string> = {
@@ -930,8 +925,6 @@ function registerR2Routes(): void {
     if (!target.rules.length) bucket.notifications.splice(bucket.notifications.indexOf(target), 1);
     return null;
   });
-
-  route('GET', '/accounts/:accountId/queues', (req) => page(queuesOf(req.account), req.query, 100));
 }
 
 export function registerStorageRoutes(): void {
