@@ -1,5 +1,9 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
+import type {
+  SecurityEvent, SecurityEventBucket, SecurityEventFilterKey, SecurityEventFilters, SecurityEventRange, SecurityEventSeriesPoint, SecurityEventsOverview,
+  SecurityEventTopEntry, SecurityEventTopList,
+} from '@flarehub/shared';
 import { cfGraphql } from '../cloudflare/client';
 import type { PlanId, ZoneContext } from './zone-context';
 
@@ -23,8 +27,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-export const EVENT_RANGES = { '1h': HOUR, '24h': DAY, '7d': 7 * DAY, '30d': 30 * DAY } as const;
-export type EventRange = keyof typeof EVENT_RANGES;
+export const EVENT_RANGES = { '1h': HOUR, '24h': DAY, '7d': 7 * DAY, '30d': 30 * DAY } as const satisfies Record<SecurityEventRange, number>;
+export type EventRange = SecurityEventRange;
 
 /** Filter keys FlareHub accepts and the firewall event field each one matches. */
 export const EVENT_FILTERS = {
@@ -39,9 +43,9 @@ export const EVENT_FILTERS = {
   method: 'clientRequestHTTPMethodName',
   userAgent: 'userAgent',
   ray: 'rayName',
-} as const;
-export type EventFilterKey = keyof typeof EVENT_FILTERS;
-export type EventFilters = Partial<Record<EventFilterKey, string>>;
+} as const satisfies Record<SecurityEventFilterKey, string>;
+export type EventFilterKey = SecurityEventFilterKey;
+export type EventFilters = SecurityEventFilters;
 
 /**
  * Filter values as people type them: `AS13335` or `13335`, a Ray ID with or without its `-SJC` suffix, a
@@ -61,8 +65,8 @@ export const EventFiltersSchema = z.object({
   ray: z.string().trim().transform((value) => value.replace(/-[a-z]{3}$/i, '').toLowerCase()).pipe(z.string().regex(/^[0-9a-f]{16}$/, 'Expected a Ray ID')),
 }).partial().strict();
 
-export const TOP_LIST_NAMES = ['actions', 'sources', 'rules', 'countries', 'hosts', 'paths', 'ips', 'asns', 'userAgents'] as const;
-export type TopList = (typeof TOP_LIST_NAMES)[number];
+export const TOP_LIST_NAMES = ['actions', 'sources', 'rules', 'countries', 'hosts', 'paths', 'ips', 'asns', 'userAgents'] as const satisfies readonly SecurityEventTopList[];
+export type TopList = SecurityEventTopList;
 /** Top lists: the field counted and the fields shown with it (the first one is the entry's label). */
 const TOP_LISTS: Record<TopList, { field: string; extra: readonly string[] }> = {
   actions: { field: 'action', extra: [] },
@@ -89,70 +93,13 @@ export const EVENT_LIST_SIZE = 50;
 const SAMPLE_SIZE = 1000;
 
 export type ActionClass = 'block' | 'challenge' | 'other';
-export type Bucket = 'minute' | 'hour' | 'day';
+export type Bucket = SecurityEventBucket;
 
-export interface TopEntry {
-  value: string;
-  count: number;
-  /** Rule description, ASN name. */
-  label?: string;
-  /** For rules: the service that ran the rule. */
-  source?: string;
-}
-
-export interface SecurityEvent {
-  ray: string;
-  at: string;
-  action: string;
-  source: string;
-  ruleId: string;
-  rulesetId: string;
-  description: string;
-  sampleInterval: number;
-  ip: string;
-  asn: string;
-  asnName: string;
-  country: string;
-  method: string;
-  protocol: string;
-  host: string;
-  path: string;
-  query: string;
-  referer: string;
-  userAgent: string;
-  colo: string;
-  edgeStatus: number | null;
-  originStatus: number | null;
-}
-
-export interface SeriesPoint { ts: number; block: number; challenge: number; other: number }
+export type TopEntry = SecurityEventTopEntry;
+export type SeriesPoint = SecurityEventSeriesPoint;
 
 interface DatasetLimits { enabled: boolean; maxDurationMs: number; notOlderThanMs: number; maxPageSize: number; fields: string[] | null }
 export interface EventLimits { events: DatasetLimits; groups: DatasetLimits }
-
-export interface SecurityEventsOverview {
-  available: boolean;
-  /** `groups`: exact counts. `sample`: counts estimated from up to `sampleSize` single events. */
-  basis: 'groups' | 'sample';
-  range: EventRange;
-  since: string;
-  until: string;
-  /** The zone cannot look this far back or this wide: `since` was moved forward. */
-  clamped: boolean;
-  /** The widest range this zone can query. */
-  maxRangeMs: number;
-  bucket: Bucket;
-  filters: EventFilters;
-  total: number;
-  series: SeriesPoint[];
-  top: Partial<Record<TopList, TopEntry[]>>;
-  events: SecurityEvent[];
-  /** Start of the window the single events come from (narrower when that dataset reaches less far). */
-  eventsSince: string;
-  sampleSize?: number;
-  /** The sample holds every event in the window, so the estimate is a count. */
-  sampleComplete?: boolean;
-}
 
 // ---- Limits ----------------------------------------------------------------------------------------------
 

@@ -1,3 +1,8 @@
+import {
+  DDOS_ACTIONS, DDOS_SENSITIVITIES, type DdosAction, type DdosLevels, type DdosOverride, type DdosOverrides, type DdosOverrideSchema,
+  type DdosOverridePatchSchema, type DdosOverview, type DdosSensitivity, type DdosWriteResult, type ManagedRulesetDetail,
+} from '@flarehub/shared';
+import type { z } from 'zod';
 import { cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { readManagedRuleset } from './managed-waf';
@@ -22,49 +27,7 @@ const REF = { type: 'ruleset' as const, key: DDOS_PHASE };
 
 /** "Cloudflare HTTP DDoS Attack Protection": used when Cloudflare's rulesets list does not name it. */
 export const DDOS_RULESET_ID = '4d21379b4f9f4bb088e0729962c8b3cf';
-/** High (Cloudflare's default), medium, low and "essentially off". */
-export const DDOS_SENSITIVITIES = ['default', 'medium', 'low', 'eoff'] as const;
-export const DDOS_ACTIONS = ['block', 'managed_challenge', 'challenge', 'log'] as const;
 export const DDOS_MAX_OVERRIDES = 10;
-
-export type DdosSensitivity = (typeof DDOS_SENSITIVITIES)[number];
-export type DdosAction = (typeof DDOS_ACTIONS)[number];
-
-export interface DdosLevels {
-  action?: DdosAction;
-  sensitivity_level?: DdosSensitivity;
-}
-export interface DdosCategoryOverride extends DdosLevels { category: string }
-export interface DdosRuleOverride extends DdosLevels { id: string }
-export interface DdosOverrides extends DdosLevels {
-  categories: DdosCategoryOverride[];
-  rules: DdosRuleOverride[];
-}
-
-export interface DdosOverride {
-  ruleId: string;
-  description: string;
-  /** Which requests it applies to; `true` is all of them. */
-  expression: string;
-  enabled: boolean;
-  overrides: DdosOverrides;
-  /** 1-based position in the phase: the first matching override applies. */
-  position: number;
-  /** An enabled override for all requests comes before it, so it never applies. */
-  ineffective: boolean;
-}
-
-export interface DdosOverview {
-  entrypointId: string | null;
-  managed: { id: string; name: string; description: string; version: string | null; lastUpdated: string | null };
-  /** Scoped overrides, more than one override and the `log` action (Enterprise with Advanced DDoS Protection). */
-  advanced: boolean;
-  maxOverrides: number;
-  regexAllowed: boolean;
-  overrides: DdosOverride[];
-  /** Rules of the phase that are not overrides of the HTTP DDoS ruleset: left as they are. */
-  otherRules: number;
-}
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
 const obj = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
@@ -165,30 +128,16 @@ export async function readHttpDdos(ctx: ZoneContext) {
 }
 
 /** The managed ruleset's rules and tags, to choose rule and tag overrides from. */
-export async function readDdosRules(ctx: ZoneContext) {
+export async function readDdosRules(ctx: ZoneContext): Promise<ManagedRulesetDetail> {
   const { overview } = await readHttpDdos(ctx);
   return readManagedRuleset(ctx, overview.managed.id);
 }
 
 // ---- Writing -----------------------------------------------------------------------------------
 
-export interface DdosWriteResult {
-  snapshotId: string | null;
-  changed: boolean;
-  overview: DdosOverview;
-}
-
-export interface DdosOverrideInput {
-  description: string;
-  expression: string;
-  enabled: boolean;
-  overrides: DdosOverrides;
-}
-
-export interface DdosOverridePatch extends Partial<DdosOverrideInput> {
-  /** Move it to the top of the phase, in front of an override for all requests. */
-  first?: boolean;
-}
+/** What the routes pass in: the parsed request bodies. */
+export type DdosOverrideInput = z.output<typeof DdosOverrideSchema>;
+export type DdosOverridePatch = z.output<typeof DdosOverridePatchSchema>;
 
 function planRequired(ctx: ZoneContext, message: string, code = 'plan_required'): ApiError {
   return new ApiError(422, `${message} This zone is on the ${ctx.plan} plan.`, {

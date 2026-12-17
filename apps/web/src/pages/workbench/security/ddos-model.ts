@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import type { DdosLevels, DdosOverrides, DdosSensitivity, ManagedRule } from '../../../lib/api-security';
+import type { DdosAction, DdosLevels, DdosOverrides, DdosSensitivity, ManagedRule } from '../../../lib/api-security';
 import { actionLabel } from './managed-model';
 
 export const emptyDdosOverrides = (): DdosOverrides => ({ categories: [], rules: [] });
@@ -12,7 +12,7 @@ export const ddosActionLabel = (t: TFunction, action: string | undefined) =>
 
 /** `null` clears a level, `undefined` keeps it. */
 export interface LevelPatch {
-  action?: string | null;
+  action?: DdosAction | null;
   sensitivity_level?: DdosSensitivity | null;
 }
 

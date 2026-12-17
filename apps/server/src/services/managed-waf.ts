@@ -1,3 +1,10 @@
+import {
+  OWASP_ID, OWASP_SCORE_RULE, type ManagedDeployment as Deployment, type ManagedKey, type ManagedOverrides as Overrides, type ManagedOverview,
+  type ManagedRule, type ManagedRuleOverride as RuleOverride, type ManagedRulesetDetail, type ManagedRulesetInfo, type OwaspSettings,
+  type WafDeploymentSchema, type WafException, type WafExceptionPatchSchema, type WafExceptionSchema, type WafSkipTarget as SkipTarget,
+  type WafWriteResult,
+} from '@flarehub/shared';
+import type { z } from 'zod';
 import { cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { regexAllowed, usesRegex, writeEntrypointRule } from './rulesets';
@@ -18,15 +25,13 @@ import { jsonEqual, readResource, writableRule, zonePath, type RulesetState } fr
 export const MANAGED_PHASE = 'http_request_firewall_managed';
 const REF = { type: 'ruleset' as const, key: MANAGED_PHASE };
 
-export const OWASP_ID = '4814384a9e5d4991b9815dcfc25d2f1f';
-/** "949110: Inbound Anomaly Score Exceeded", the OWASP rule that acts once the score reaches the threshold. */
-export const OWASP_SCORE_RULE = '6179ae15870a4bb7b2d480d4843b323c';
-/** Cloudflare's sensitivity names for the OWASP anomaly score threshold. */
-export const OWASP_THRESHOLDS = { high: 25, medium: 40, low: 60 } as const;
+/** What the routes pass in: the parsed request bodies. */
+export type DeploymentInput = z.output<typeof WafDeploymentSchema>;
+export type ExceptionInput = z.output<typeof WafExceptionSchema>;
+export type ExceptionPatch = z.output<typeof WafExceptionPatchSchema>;
+
 /** Paranoia level the dashboard deploys with; FlareHub deploys OWASP the same way. */
 const OWASP_DEFAULT_LEVEL = 1;
-
-export type ManagedKey = 'cloudflare' | 'owasp' | 'credentials' | 'free';
 
 const PAID: PlanId[] = ['pro', 'business', 'enterprise'];
 
@@ -37,93 +42,6 @@ const KNOWN: Record<string, { key: ManagedKey; plans: PlanId[]; deprecated?: boo
   c2e184081120413c86c3ab7e14069605: { key: 'credentials', plans: PAID, deprecated: true },
   '77454fe2d30c4220b5701f6fdfb893ba': { key: 'free', plans: ['free', ...PAID] },
 };
-
-/** Actions the dashboard offers for managed rule overrides. */
-export const MANAGED_ACTIONS = ['block', 'managed_challenge', 'js_challenge', 'challenge', 'log'] as const;
-
-export interface CategoryOverride {
-  category: string;
-  action?: string;
-  enabled?: boolean;
-}
-
-export interface RuleOverride {
-  id: string;
-  action?: string;
-  enabled?: boolean;
-  score_threshold?: number;
-}
-
-export interface Overrides {
-  action?: string;
-  enabled?: boolean;
-  categories: CategoryOverride[];
-  rules: RuleOverride[];
-}
-
-export interface OwaspSettings {
-  /** 1 (fewest false positives) to 4 (strictest): levels above it are switched off. */
-  paranoiaLevel: number;
-  /** Anomaly score threshold; `null` keeps Cloudflare's default (40, medium). */
-  scoreThreshold: number | null;
-  /** Action once the threshold is reached; `null` keeps Cloudflare's default (block). */
-  action: string | null;
-}
-
-export interface ManagedRulesetInfo {
-  id: string;
-  name: string;
-  description: string;
-  version: string | null;
-  lastUpdated: string | null;
-  key: ManagedKey | null;
-  /** Plans that may deploy it, when known. */
-  plans: PlanId[] | null;
-  /** Whether this zone's plan may deploy it (true when unknown: Cloudflare decides). */
-  available: boolean;
-  deprecated: boolean;
-}
-
-export interface Deployment {
-  ruleId: string;
-  rulesetId: string;
-  name: string;
-  enabled: boolean;
-  /** Which requests it runs on; `true` is all of them. */
-  expression: string;
-  overrides: Overrides;
-  owasp: OwaspSettings | null;
-  /** 1-based position in the phase. */
-  position: number;
-}
-
-export type SkipTarget =
-  | { kind: 'all' }
-  | { kind: 'rulesets'; rulesetIds: string[] }
-  | { kind: 'rules'; rules: Record<string, string[]> };
-
-export interface WafException {
-  ruleId: string;
-  description: string;
-  expression: string;
-  enabled: boolean;
-  /** `null` for a skip FlareHub cannot describe: everything else about the exception can be edited, its skip is kept. */
-  skip: SkipTarget | null;
-  logging: boolean;
-  position: number;
-  /** No deployment it skips comes after it, so it has no effect. */
-  ineffective: boolean;
-}
-
-export interface ManagedOverview {
-  entrypointId: string | null;
-  regexAllowed: boolean;
-  rulesets: ManagedRulesetInfo[];
-  deployments: Deployment[];
-  exceptions: WafException[];
-  /** Rules of the phase that are neither: left as they are. */
-  otherRules: number;
-}
 
 // ---- Reading -----------------------------------------------------------------------------------
 
@@ -294,16 +212,8 @@ export async function readManagedWaf(ctx: ZoneContext) {
   return { state, listed, overview: buildOverview(ctx.plan, state, listed) };
 }
 
-export interface ManagedRule {
-  id: string;
-  description: string;
-  action: string;
-  enabled: boolean;
-  categories: string[];
-}
-
 /** A managed ruleset's rules and tags (tag → number of rules), to choose overrides and exceptions from. */
-export async function readManagedRuleset(ctx: ZoneContext, rulesetId: string) {
+export async function readManagedRuleset(ctx: ZoneContext, rulesetId: string): Promise<ManagedRulesetDetail> {
   const res = await cfFetch<CfRuleset>(ctx.auth, zonePath(ctx, `/rulesets/${encodeURIComponent(rulesetId)}`), { priority: ctx.priority });
   const ruleset = res.result;
   if (ruleset?.kind !== 'managed') throw new ApiError(404, `Ruleset ${rulesetId} is not a managed ruleset`);
@@ -324,12 +234,6 @@ export async function readManagedRuleset(ctx: ZoneContext, rulesetId: string) {
 }
 
 // ---- Writing -----------------------------------------------------------------------------------
-
-export interface WafWriteResult {
-  snapshotId: string | null;
-  changed: boolean;
-  overview: ManagedOverview;
-}
 
 function rejectRegex(ctx: ZoneContext, expression: string, what: string) {
   if (regexAllowed(ctx.plan)) return;
@@ -384,13 +288,6 @@ async function write(
   }
   const { snapshotId, after } = await writeEntrypointRule(ctx, MANAGED_PHASE, state, change, actor);
   return { snapshotId, changed: true, overview: buildOverview(ctx.plan, after, listed) };
-}
-
-export interface DeploymentInput {
-  enabled: boolean;
-  expression: string;
-  overrides: Overrides;
-  owasp?: OwaspSettings;
 }
 
 /** Deploys a managed ruleset, or updates its deployment in place (keeping its position). */
@@ -452,14 +349,6 @@ export async function removeDeployment(ctx: ZoneContext, actor: Actor, rulesetId
   return write(ctx, actor, read, { method: 'DELETE', ruleId: existing.ruleId, action: 'waf.managed.remove', summary: `Remove ${existing.name}` });
 }
 
-export interface ExceptionInput {
-  description: string;
-  expression: string;
-  enabled: boolean;
-  logging: boolean;
-  skip: SkipTarget;
-}
-
 function describeSkip(skip: SkipTarget, names: Map<string, string>): string {
   switch (skip.kind) {
     case 'all': return 'all managed rules';
@@ -502,11 +391,6 @@ export async function createException(ctx: ZoneContext, actor: Actor, input: Exc
     method: 'POST', body: { ...exceptionRule(input), position: { index: 1 } }, action: 'waf.exception.create',
     summary: `Add WAF exception${input.description ? ` '${input.description.slice(0, 80)}'` : ''} skipping ${describeSkip(input.skip, names)}`,
   });
-}
-
-export interface ExceptionPatch extends Partial<ExceptionInput> {
-  /** Move it to the top of the phase, so it applies to every deployment. */
-  first?: boolean;
 }
 
 export async function updateException(ctx: ZoneContext, actor: Actor, ruleId: string, patch: ExceptionPatch): Promise<WafWriteResult> {

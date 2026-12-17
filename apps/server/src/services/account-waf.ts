@@ -1,5 +1,6 @@
 import {
   ACCOUNT_WAF_LIMITS, ACCOUNT_WAF_PHASE, deploymentExpression, deploymentScope,
+  type AccountRuleset as SharedAccountRuleset, type AccountWafDeployment, type AccountWafOverview as SharedAccountWafOverview,
   type CreateAccountRulesetInput, type CreateDeploymentInput, type UpdateDeploymentInput,
 } from '@flarehub/shared';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
@@ -8,7 +9,7 @@ import { ApiError } from '../lib/errors';
 import { accountPath, type AccountContext } from './dev-platform';
 import { accountPlan } from './rule-lists';
 import { validateRule, type RuleInput, type RulePosition } from './rulesets';
-import { normalizePlan, type PlanId } from './zone-context';
+import { normalizePlan } from './zone-context';
 import { writableRule } from './zone-resources';
 
 // ---------------------------------------------------------------------------------------
@@ -30,38 +31,9 @@ interface RawRuleset {
   rules?: RawRule[];
 }
 
-export interface AccountRuleset {
-  id: string;
-  name: string;
-  description: string;
-  version: string | null;
-  last_updated: string | null;
-  rules: RawRule[];
-}
-
-export interface Deployment {
-  /** The entry point rule. */
-  id: string;
-  rulesetId: string | null;
-  description: string;
-  enabled: boolean;
-  expression: string;
-  /** The zones it runs for (`zones: null`: every Enterprise zone); `null` for an expression written elsewhere. */
-  scope: { zones: string[] | null } | null;
-  last_updated: string | null;
-}
-
-export interface AccountWafOverview {
-  plan: PlanId;
-  /** Account rulesets need an Enterprise zone in the account. */
-  available: boolean;
-  limits: typeof ACCOUNT_WAF_LIMITS;
-  rulesets: AccountRuleset[];
-  entrypointId: string | null;
-  deployments: Deployment[];
-  /** The account's Enterprise zones, which a deployment can name. */
-  zones: string[];
-}
+export type AccountRuleset = SharedAccountRuleset<RawRule>;
+export type Deployment = AccountWafDeployment;
+export type AccountWafOverview = SharedAccountWafOverview<RawRule>;
 
 const PHASE = ACCOUNT_WAF_PHASE;
 const rulesetsPath = (ctx: AccountContext) => accountPath(ctx, '/rulesets');

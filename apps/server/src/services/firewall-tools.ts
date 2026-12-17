@@ -1,4 +1,4 @@
-import { FORMATS } from '@flarehub/shared';
+import { FORMATS, UaRuleInputSchema, type Lockdown, type UaRule } from '@flarehub/shared';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { PlanId } from './zone-context';
@@ -11,31 +11,16 @@ import type { PlanId } from './zone-context';
 export const UA_RULES_PATH = '/firewall/ua_rules';
 export const LOCKDOWNS_PATH = '/firewall/lockdowns';
 
-/** The four actions the dashboard offers for a user agent rule. */
-export const UA_RULE_MODES = ['block', 'managed_challenge', 'js_challenge', 'challenge'] as const;
-
 /** Rules per zone ("Availability"): User Agent Blocking is on every plan, Zone Lockdown only on paid plans. */
 export const UA_RULE_LIMITS: Record<PlanId, number> = { free: 10, pro: 50, business: 250, enterprise: 1000 };
 export const LOCKDOWN_LIMITS: Record<PlanId, number> = { free: 0, pro: 3, business: 10, enterprise: 200 };
 
 const Description = z.string().trim().max(1024);
 
-export const UaRuleInputSchema = z.object({
-  mode: z.enum(UA_RULE_MODES),
-  /** Matched exactly; wildcards are not supported. */
-  userAgent: z.string().trim().min(1).max(1024).refine((value) => !/[\u0000-\u001f\u007f]/.test(value), 'User agent contains control characters'),
-  description: Description.default(''),
-  paused: z.boolean().default(false),
-}).strict();
+export { UaRuleInputSchema };
 export type UaRuleInput = z.infer<typeof UaRuleInputSchema>;
 
-export interface UaRuleView {
-  id: string;
-  mode: string;
-  userAgent: string;
-  description: string;
-  paused: boolean;
-}
+export type UaRuleView = UaRule;
 
 const str = (value: unknown) => (typeof value === 'string' ? value : null);
 
@@ -128,16 +113,7 @@ export function lockdownInputSchema(zoneName: string) {
 }
 export type LockdownInput = z.output<ReturnType<typeof lockdownInputSchema>>;
 
-export interface LockdownView {
-  id: string;
-  description: string;
-  urls: string[];
-  addresses: string[];
-  priority: number | null;
-  paused: boolean;
-  createdOn: string | null;
-  modifiedOn: string | null;
-}
+export type LockdownView = Lockdown;
 
 export function serializeLockdown(raw: unknown): LockdownView | null {
   if (!raw || typeof raw !== 'object') return null;

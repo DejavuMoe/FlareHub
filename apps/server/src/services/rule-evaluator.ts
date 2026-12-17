@@ -1,3 +1,4 @@
+import { RULE_EXPRESSION_MAX_LENGTH } from '@flarehub/shared';
 import { lookup } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -5,7 +6,7 @@ import { BlockList, isIP } from 'node:net';
 import { Script } from 'node:vm';
 import { ApiError } from '../lib/errors';
 
-export const MAX_EXPRESSION_LENGTH = 4096;
+export const MAX_EXPRESSION_LENGTH = RULE_EXPRESSION_MAX_LENGTH;
 
 const fields: Record<string, [zh: string, en: string]> = {
   'http.host': ['主机名', 'Hostname'],

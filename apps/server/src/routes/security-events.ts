@@ -1,3 +1,4 @@
+import type { SecurityEventsOverviewResponse } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -23,5 +24,5 @@ export const securityEventRoutes = new Hono<AppEnv>()
     const ctx = await zoneFromRequest(c);
     const { range, ...filters } = c.req.valid('query');
     const overview = await readSecurityEvents(ctx, { range, filters });
-    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...overview });
+    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...overview } satisfies SecurityEventsOverviewResponse);
   });

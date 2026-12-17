@@ -14,7 +14,7 @@ import { ErrorNotice, Modal, Select, type SelectOption } from '../../../componen
 import { Segmented } from '../../../components/workbench-ui';
 import {
   DDOS_ACTIONS, DDOS_SENSITIVITIES, ddosApi, ddosRulesKey,
-  type DdosOverride, type DdosOverrides, type DdosOverview, type DdosSensitivity, type DdosWriteResult, type ManagedRule,
+  type DdosAction, type DdosOverride, type DdosOverrides, type DdosOverview, type DdosSensitivity, type DdosWriteResult, type ManagedRule,
 } from '../../../lib/api-security';
 import { ExpressionField } from '../rules/expression-field';
 import { usesRegex } from '../rules/rule-model';
@@ -143,7 +143,7 @@ export function DdosEditor({ zoneId, override, overview, canWrite, onClose, onSa
                 onChange={(value) => setOverrides({ ...overrides, sensitivity_level: (value || undefined) as DdosSensitivity | undefined })} />
               <Select label={t('waf_owaspAction')} value={overrides.action ?? ''} disabled={readOnly} options={options.rulesetActions}
                 description={t(advanced ? 'ddos_actionHelp' : 'ddos_actionHelpBasic')}
-                onChange={(value) => setOverrides({ ...overrides, action: value || undefined })} />
+                onChange={(value) => setOverrides({ ...overrides, action: (value || undefined) as DdosAction | undefined })} />
             </div>
           </Section>
 
@@ -194,7 +194,7 @@ function LevelSelects({ label, sensitivity, action, options, disabled, onChange 
     <Select size="sm" aria-label={t('ddos_sensitivityOf', { name: label })} className="w-36" value={sensitivity ?? ''} disabled={disabled}
       options={options.levels} onChange={(value) => onChange({ sensitivity_level: (value || null) as DdosSensitivity | null })} />
     <Select size="sm" aria-label={t('waf_ruleActionOf', { rule: label })} className="w-44" value={action ?? ''} disabled={disabled}
-      options={options.actions} onChange={(value) => onChange({ action: value || null })} />
+      options={options.actions} onChange={(value) => onChange({ action: (value || null) as DdosAction | null })} />
   </>;
 }
 

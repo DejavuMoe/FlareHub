@@ -2,43 +2,17 @@
  * Account WAF API client (/api/accounts/:accountId/rules/waf): custom rulesets of the account and their deployments,
  * Enterprise only.
  */
-import type { CreateAccountRulesetInput, CreateDeploymentInput, UpdateDeploymentInput } from '@flarehub/shared';
-import { api, endpoint, type PlanId } from './api';
+import type {
+  AccountRuleset as SharedAccountRuleset, AccountWafDeployment, AccountWafOverview as SharedAccountWafOverview, CreateAccountRulesetInput,
+  CreateDeploymentInput, UpdateDeploymentInput,
+} from '@flarehub/shared';
+import { api, endpoint } from './api';
 import type { RuleInput, RuleOperationResult, RulePosition, RulesetRule } from './api-rules';
 
-export interface AccountRuleset {
-  id: string;
-  name: string;
-  description: string;
-  version: string | null;
-  last_updated: string | null;
-  rules: RulesetRule[];
-}
-
-export interface Deployment {
-  /** The entry point rule that executes the ruleset. */
-  id: string;
-  rulesetId: string | null;
-  description: string;
-  enabled: boolean;
-  expression: string;
-  /** `zones: null`: every Enterprise zone; `null`: an expression FlareHub did not write. */
-  scope: { zones: string[] | null } | null;
-  last_updated: string | null;
-}
-
-export interface AccountWafOverview {
-  plan: PlanId;
-  /** The account has an Enterprise zone: account rulesets run nowhere else. */
-  available: boolean;
-  limits: { rulesets: number; rulesPerRuleset: number };
-  rulesets: AccountRuleset[];
-  entrypointId: string | null;
-  /** In evaluation order. */
-  deployments: Deployment[];
-  /** The account's Enterprise zones. */
-  zones: string[];
-}
+/** The server passes the rules through as Cloudflare returns them: read with the rule editor's type. */
+export type AccountRuleset = SharedAccountRuleset<RulesetRule>;
+export type AccountWafOverview = SharedAccountWafOverview<RulesetRule>;
+export type Deployment = AccountWafDeployment;
 
 const base = (accountId: string) => endpoint('/accounts', accountId) + '/rules/waf';
 const rulesetBase = (accountId: string, rulesetId: string) => endpoint(base(accountId) + '/rulesets', rulesetId);

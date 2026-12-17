@@ -1,3 +1,4 @@
+import type { BotOverviewResponse } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth } from '../auth/session';
@@ -29,7 +30,7 @@ export const botRoutes = new Hono<AppEnv>()
   .get('/', async (c) => {
     const ctx = await zoneFromRequest(c);
     const { overview } = await readBotManagement(ctx);
-    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...overview });
+    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...overview } satisfies BotOverviewResponse);
   })
 
   .patch('/', jsonBody(PatchSchema), async (c) => {
