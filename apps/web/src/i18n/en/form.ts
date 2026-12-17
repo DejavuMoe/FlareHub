@@ -30,6 +30,7 @@ export const enForm = {
   fv_fmt_cfId: "Expected a 32-character hexadecimal ID",
   fv_fmt_resourceId: "Use letters, digits, “_” and “-”, at most 64 characters",
   fv_fmt_totp: "Enter the 6-digit code",
+  fv_fmt_lbName: "Use letters, digits, “-” and “_”",
   fv_fmt_telegramBotToken: "Looks like 123456789:ABC…; @BotFather gives it to you",
   fv_fmt_telegramChatId: "A number; group chats start with -",
   fv_fmt_telegramSecret: "Use letters, digits, “_” and “-”",
@@ -89,4 +90,8 @@ export const enForm = {
   fv_duplicateLine: "Same value as line {{line}}",
   fv_noSuchList: "There is no list with this name",
   fv_notRedirectList: "Choose a redirect list",
+  fv_lbPath: "Enter a path starting with /",
+  fv_lbExpectedCodes: "Enter a code such as 200 or a range such as 2xx",
+  fv_lbInterval: "Make the interval longer than the timeout times the attempts: at least {{least}} seconds",
+  fv_lbMinimumOrigins: "The pool has only {{count}} origins",
 };

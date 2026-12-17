@@ -61,6 +61,8 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
       && performance.regionalTieredCache.available === (performance.zone?.plan === 'enterprise'),
       `${zone.name}: cache performance`, JSON.stringify(performance).slice(0, 200));
     const speed = await read('speed');
+    const lbAndChecks = [await read('load-balancing'), await read('health-checks')];
+    ctx.check(lbAndChecks.every((entry) => typeof entry?.available === 'boolean'), `${zone.name}: load balancing and health checks`, JSON.stringify(lbAndChecks).slice(0, 160));
     if (!flaky) ctx.check(Array.isArray(speed?.pages) && Array.isArray(speed.regions) && speed.regions.some((r: any) => r.available)
       && speed.pages.every((page: any) => typeof page.url === 'string' && page.region?.value), `${zone.name}: speed tests`, JSON.stringify(speed).slice(0, 200));
     await read('dnssec');
@@ -186,6 +188,39 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const free = ctx.zone('northwind-labs.example');
     await ctx.send('PATCH', `/api/zones/${free.cfZoneId}/cache/performance`, { regionalTieredCache: 'on' }, { expect: 403 });
     await ctx.send('PUT', `/api/zones/${free.cfZoneId}/cache/variants`, { value: null }, { expect: 403 });
+  });
+
+  // ---- Load Balancing: a pool and a load balancer on the apex, their health, both removed; Health Checks ----------
+  await ctx.section('zone:load-balancing', async () => {
+    const apex = ctx.zone('northwind.example');
+    const zoneBase = `/api/zones/${apex.cfZoneId}/load-balancing`;
+    const accountBase = `/api/accounts/${apex.cfAccountId}/load-balancing`;
+    const before = await ctx.get(zoneBase);
+    ctx.check(before?.loadBalancers?.length === 1 && before.pools?.some((pool: any) => pool.health?.state === 'degraded'), 'the apex load balancer, one of its pools degraded', JSON.stringify(before).slice(0, 200));
+    const events = await ctx.get(`${zoneBase}/events`);
+    ctx.check(events?.available && events.events.length > 0, 'the apex pools have health events', JSON.stringify(events).slice(0, 160));
+    const refused = await ctx.get(`/api/zones/${ctx.zone('aurora-studio.example').cfZoneId}/load-balancing`);
+    ctx.check(refused?.available === false && refused.message, 'an account without the add-on is not entitled', JSON.stringify(refused).slice(0, 160));
+    const monitorId = (await ctx.get(accountBase))?.monitors?.[0]?.id;
+    const pool = await ctx.send('POST', `${accountBase}/pools`, {
+      name: 'verify-pool', monitorId, origins: [{ name: 'verify-1', address: '192.0.2.61' }, { name: 'verify-2', address: '192.0.2.62' }],
+    }, { expect: 201 });
+    const poolId = pool?.pool?.id;
+    ctx.check(poolId && monitorId, 'a two-origin pool is created with the monitor', JSON.stringify(pool).slice(0, 160));
+    if (poolId) {
+      const lb = await ctx.send('POST', `${zoneBase}/load-balancers`, { name: `verify-lb.${apex.name}`, defaultPools: [poolId], fallbackPool: poolId }, { expect: 201 });
+      const health = (await ctx.get(`${accountBase}/pools/${poolId}/health`))?.health;
+      ctx.check(health?.state === 'healthy' && health.origins.length === 2, 'the new pool reports two healthy origins', JSON.stringify(health).slice(0, 200));
+      const after = await ctx.get(zoneBase);
+      ctx.check(after?.loadBalancers?.some((item: any) => item.id === lb?.loadBalancer?.id) && after.pools.some((item: any) => item.id === poolId && item.health),
+        'the new load balancer lists its pool with health', JSON.stringify(after?.loadBalancers?.map((item: any) => item.name)));
+      if (lb?.loadBalancer?.id) await ctx.send('DELETE', `${zoneBase}/load-balancers/${lb.loadBalancer.id}`, undefined, { expect: 204 });
+      await ctx.send('DELETE', `${accountBase}/pools/${poolId}`, undefined, { expect: 204 });
+    }
+    const checks = (await ctx.get(`/api/zones/${apex.cfZoneId}/health-checks`))?.checks ?? [];
+    ctx.check(checks.some((check: any) => check.status === 'unhealthy' && check.failureReason), 'a failing health check shows its reason', JSON.stringify(checks).slice(0, 160));
+    const free = await ctx.get(`/api/zones/${ctx.zone('northwind-labs.example').cfZoneId}/health-checks`);
+    ctx.check(free?.available === false, 'Health Checks are refused on a Free zone', JSON.stringify(free).slice(0, 160));
   });
 
   // ---- Observatory: a test, a schedule and the history, all removed again -------------------------------------

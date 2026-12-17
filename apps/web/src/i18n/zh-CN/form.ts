@@ -32,6 +32,7 @@ export const zhCNForm = {
   fv_fmt_cfId: "应为 32 位十六进制 ID",
   fv_fmt_resourceId: "只能包含字母、数字、“_”和“-”，最多 64 个字符",
   fv_fmt_totp: "请输入 6 位数字验证码",
+  fv_fmt_lbName: "只能使用字母、数字、“-” 和 “_”",
   fv_fmt_telegramBotToken: "格式类似 123456789:ABC…，可向 @BotFather 获取",
   fv_fmt_telegramChatId: "应为数字，群组以 - 开头",
   fv_fmt_telegramSecret: "只能包含字母、数字、“_”和“-”",
@@ -91,4 +92,8 @@ export const zhCNForm = {
   fv_duplicateLine: "与第 {{line}} 行的值相同",
   fv_noSuchList: "没有此名称的列表",
   fv_notRedirectList: "请选择重定向列表",
+  fv_lbPath: "请输入以 / 开头的路径",
+  fv_lbExpectedCodes: "请输入状态码（如 200）或范围（如 2xx）",
+  fv_lbInterval: "间隔须长于超时乘以尝试次数：至少 {{least}} 秒",
+  fv_lbMinimumOrigins: "该池只有 {{count}} 个源站",
 } satisfies Record<keyof typeof enForm, string>;

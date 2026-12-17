@@ -129,3 +129,5 @@ export * from './pages-git';
 export * from './storage-transfer';
 export * from './ai-products';
 export * from './worker-bindings';
+export * from './load-balancing';
+export * from './health-checks';

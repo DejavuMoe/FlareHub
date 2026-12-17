@@ -14,6 +14,7 @@ export const tabLoaders: Record<WorkbenchTab, () => Promise<{ default: TabPanel 
   settings: () => import('./settings-tab').then((m) => ({ default: m.SettingsTab })),
   rulesets: () => import('./rulesets-tab').then((m) => ({ default: m.RulesetsTab })),
   security: () => import('./security-tab').then((m) => ({ default: m.SecurityTab })),
+  traffic: () => import('./traffic-tab').then((m) => ({ default: m.TrafficTab })),
   tweaks: () => import('./tweaks-tab').then((m) => ({ default: m.TweaksTab })),
   analytics: () => import('./analytics-tab').then((m) => ({ default: m.AnalyticsTab })),
   snapshots: () => import('./snapshots-tab').then((m) => ({ default: m.SnapshotsTab })),

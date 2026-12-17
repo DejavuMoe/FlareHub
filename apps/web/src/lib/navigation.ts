@@ -2,12 +2,12 @@ import {
   ArchiveIcon, ArrowsSplitIcon, BrainIcon, FlowArrowIcon, RobotIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
   IdentificationCardIcon, LightningIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
-  StackIcon, TerminalWindowIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
+  StackIcon, TerminalWindowIcon, TrafficSignalIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
 import { formatSort, parseSort } from './table-sort';
 
-export const WORKBENCH_TABS = ['dns', 'ssl', 'settings', 'rulesets', 'security', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
+export const WORKBENCH_TABS = ['dns', 'ssl', 'settings', 'rulesets', 'security', 'traffic', 'tweaks', 'analytics', 'snapshots', 'terraform'] as const;
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
 
 export function parseWorkbenchTab(value: unknown): WorkbenchTab | undefined {
@@ -20,6 +20,7 @@ export const WORKBENCH_TAB_ICONS: Record<WorkbenchTab, Icon> = {
   settings: GearSixIcon,
   rulesets: ShieldCheckIcon,
   security: ShieldCheckeredIcon,
+  traffic: TrafficSignalIcon,
   tweaks: SlidersHorizontalIcon,
   analytics: ChartLineIcon,
   snapshots: ClockCounterClockwiseIcon,

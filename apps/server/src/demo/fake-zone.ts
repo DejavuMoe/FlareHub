@@ -1221,7 +1221,7 @@ function registerExplorerRoutes(): void {
     { hostname: req.zone.name, certificate_status: req.zone.status === 'active' ? 'active' : 'pending_validation', validation_method: 'txt', signature: 'ECDSAWithSHA256', brand_check: false },
   ]);
   // Products the demo zones do not use: valid, empty collections.
-  for (const path of ['custom_hostnames', 'firewall/rules', 'filters', 'healthchecks', 'load_balancers', 'waiting_rooms', 'rate_limits', 'logpush/jobs', 'snippets']) {
+  for (const path of ['custom_hostnames', 'firewall/rules', 'filters', 'waiting_rooms', 'rate_limits', 'logpush/jobs', 'snippets']) {
     route('GET', `/zones/:zoneId/${path}`, (req) => page([], req.query));
   }
   route('GET', '/accounts/:accountId/audit_logs', (req) =>

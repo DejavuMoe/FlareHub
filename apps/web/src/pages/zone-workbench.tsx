@@ -32,6 +32,7 @@ const TAB_WRITES: Record<WorkbenchTab, readonly Capability[]> = {
   settings: ['tweaks:write', 'ssl:write'],
   rulesets: ['rulesets:write'],
   security: ['rulesets:write', 'tweaks:write'],
+  traffic: ['dns:write'],
   tweaks: ['tweaks:write', 'cache:purge'],
   analytics: ['tweaks:write'],
   // Rollback needs what changes the snapshot's resource; rows the user cannot roll back offer no rollback.
@@ -64,7 +65,7 @@ export function ZoneWorkbenchPage() {
   useCommands([
     ...WORKBENCH_TABS.filter((item) => item !== tab).map((item) => ({
       id: 'zone.tab.' + item, title: t('ux_openTab', { tab: t('tab_' + item) }), icon: WORKBENCH_TAB_ICONS[item],
-      shortcut: String(WORKBENCH_TABS.indexOf(item) + 1), keywords: item,
+      shortcut: WORKBENCH_TABS.indexOf(item) < 9 ? String(WORKBENCH_TABS.indexOf(item) + 1) : undefined, keywords: item,
       run: () => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: item }, replace: true }),
     })),
     { id: 'zone.security.events', title: t('fw_openEvents'), icon: WORKBENCH_TAB_ICONS.security, keywords: 'security events waf firewall blocked 安全事件 拦截 日志',
