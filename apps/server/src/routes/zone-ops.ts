@@ -1,3 +1,4 @@
+import { CacheVariantsSchema, UpdateCachePerformanceSchema } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
@@ -12,6 +13,13 @@ import {
   runArchivePull,
   setArchivePolicy,
 } from '../services/analytics';
+import {
+  cachePerformanceOverview,
+  onOffChanges,
+  reserveClearStatus,
+  setVariants,
+  startReserveClear,
+} from '../services/cache-performance';
 import { applyResourceChange } from '../services/snapshots';
 import { actorFrom, zoneFromRequest, type Actor, type ZoneContext } from '../services/zone-context';
 import { readAllZoneSettings, readResource, type ResourceRef } from '../services/zone-resources';
@@ -293,6 +301,38 @@ export const cacheRoutes = new Hono<AppEnv>()
     }
     const results = await applyFieldChanges(ctx, actorFrom(c), 'cache.settings', changes);
     return c.json({ results }, results.every((r) => r.ok) ? 200 : 502);
+  })
+
+  // Cache Reserve, Regional Tiered Cache, Argo Smart Routing and cache variants.
+  .get('/performance', async (c) => {
+    const ctx = await zoneFromRequest(c);
+    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...(await cachePerformanceOverview(ctx)) });
+  })
+
+  .patch('/performance', jsonBody(UpdateCachePerformanceSchema), async (c) => {
+    const ctx = await zoneFromRequest(c, 'cache:purge');
+    const changes = onOffChanges(c.req.valid('json'));
+    if (changes.some((ch) => ch.field === 'regionalTieredCache') && ctx.plan !== 'enterprise') {
+      throw new ApiError(403, 'Regional Tiered Cache needs an Enterprise plan', { needs: 'enterprise' });
+    }
+    const results = await applyFieldChanges(ctx, actorFrom(c), 'cache.performance', changes);
+    return c.json({ results }, results.every((r) => r.ok) ? 200 : 502);
+  })
+
+  .put('/variants', jsonBody(CacheVariantsSchema), async (c) => {
+    const ctx = await zoneFromRequest(c, 'cache:purge');
+    const res = await setVariants(ctx, actorFrom(c), c.req.valid('json').value);
+    return c.json({ value: res.after, changed: res.changed, snapshotId: res.snapshotId });
+  })
+
+  .get('/reserve/clear', async (c) => {
+    const ctx = await zoneFromRequest(c);
+    return c.json({ clear: await reserveClearStatus(ctx) });
+  })
+
+  .post('/reserve/clear', async (c) => {
+    const ctx = await zoneFromRequest(c, 'cache:purge');
+    return c.json({ clear: await startReserveClear(ctx, actorFrom(c)) }, 202);
   });
 
 // ---------------------------------------------------------------------------------------

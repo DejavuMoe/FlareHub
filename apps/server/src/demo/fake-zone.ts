@@ -297,6 +297,13 @@ interface ZoneExtras {
   totalTls: { enabled: boolean; certificate_authority: string; validity_period: number };
   tieredCache: { value: 'on' | 'off'; modified_on: string | null };
   smartTieredCache: { value: 'on' | 'off'; modified_on: string | null };
+  /** Argo Smart Routing; `purchased: false` reads as off and refuses changes, as Cloudflare does without the add-on. */
+  argo: { value: 'on' | 'off'; modified_on: string | null; purchased: boolean };
+  /** null: the zone has no Cache Reserve subscription. */
+  cacheReserve: { value: 'on' | 'off'; modified_on: string | null } | null;
+  reserveClear: { state: 'In-progress' | 'Completed'; start_ts: string; end_ts?: string } | null;
+  regionalTieredCache: { value: 'on' | 'off'; modified_on: string | null };
+  variants: Record<string, string[]> | null;
   leakedCredentialChecks: { enabled: boolean };
   accessRules: Array<Record<string, unknown>>;
 }
@@ -432,12 +439,126 @@ function extrasOf(zone: DemoZone): ZoneExtras {
       totalTls: { enabled: zone.name === 'northwind.example', certificate_authority: 'google', validity_period: 90 },
       tieredCache: { value: paid && !sloppy ? 'on' : 'off', modified_on: paid ? daysAgo(randInt(`tiered:${zone.id}`, 20, 300)) : null },
       smartTieredCache: { value: zone.plan === 'enterprise' || zone.plan === 'business' ? 'on' : 'off', modified_on: null },
+      argo: {
+        value: ['northwind.example', 'northwind-shop.example', 'aurora-studio.example'].includes(zone.name) ? 'on' : 'off',
+        modified_on: null,
+        purchased: ['northwind.example', 'northwind-shop.example', 'northwind-cdn.example', 'aurora-studio.example'].includes(zone.name),
+      },
+      cacheReserve: ['northwind.example', 'northwind-cdn.example'].includes(zone.name)
+        ? { value: 'on', modified_on: daysAgo(randInt(`reserve:${zone.id}`, 30, 200)) }
+        : zone.name === 'northwind-shop.example' ? { value: 'off', modified_on: daysAgo(12) } : null,
+      reserveClear: zone.name === 'northwind-shop.example' ? { state: 'Completed', start_ts: daysAgo(12), end_ts: daysAgo(12) } : null,
+      regionalTieredCache: { value: zone.plan === 'enterprise' ? 'on' : 'off', modified_on: null },
+      variants: zone.plan === 'enterprise' ? { jpeg: ['image/webp', 'image/avif'], png: ['image/webp'] } : null,
       leakedCredentialChecks: { enabled: ['northwind.example', 'northwind-shop.example', 'flaky.example'].includes(zone.name) },
       accessRules: (ACCESS_RULE_SEEDS[zone.name] ?? []).map(([mode, target, value, notes, age], i) => accessRule(zoneOwner(zone), String(i), mode, target, value, notes, age)),
     };
     extrasStore.set(zone.id, extras);
   }
   return extras;
+}
+
+/** A clear that started more than this long ago has finished. */
+const RESERVE_CLEAR_MS = 15_000;
+
+function reserveOf(zone: DemoZone) {
+  const reserve = extrasOf(zone).cacheReserve;
+  if (!reserve) fail(403, 1142, 'Cache Reserve is not enabled for this zone. Subscribe to Cache Reserve first.');
+  return reserve!;
+}
+
+function reserveClearOf(zone: DemoZone) {
+  const clear = extrasOf(zone).reserveClear;
+  if (clear?.state === 'In-progress' && Date.now() - Date.parse(clear.start_ts) > RESERVE_CLEAR_MS) {
+    clear.state = 'Completed';
+    clear.end_ts = nowIso();
+  }
+  return clear;
+}
+
+function requireEnterpriseZone(zone: DemoZone, feature: string): void {
+  if (zone.plan !== 'enterprise') fail(403, 1225, `${feature} is only available on Enterprise plans`);
+}
+
+function registerCachePerformanceRoutes(): void {
+  const onOff = (value: unknown, id: string) => {
+    if (value !== 'on' && value !== 'off') fail(400, 1007, `Invalid value for ${id}`);
+    return value as 'on' | 'off';
+  };
+
+  route('GET', '/zones/:zoneId/argo/smart_routing', (req) => {
+    const argo = extrasOf(req.zone).argo;
+    return { id: 'smart_routing', value: argo.purchased ? argo.value : 'off', editable: argo.purchased, modified_on: argo.modified_on };
+  });
+  route('PATCH', '/zones/:zoneId/argo/smart_routing', (req) => {
+    const argo = extrasOf(req.zone).argo;
+    if (!argo.purchased) fail(403, 1209, 'Argo Smart Routing is not enabled for this zone. Purchase Argo before turning it on.');
+    argo.value = onOff(req.body?.value, 'smart_routing');
+    argo.modified_on = nowIso();
+    return { id: 'smart_routing', value: argo.value, editable: true, modified_on: argo.modified_on };
+  });
+
+  route('GET', '/zones/:zoneId/cache/cache_reserve', (req) => ({ id: 'cache_reserve', editable: true, ...reserveOf(req.zone) }));
+  route('PATCH', '/zones/:zoneId/cache/cache_reserve', (req) => {
+    const reserve = reserveOf(req.zone);
+    const value = onOff(req.body?.value, 'cache_reserve');
+    if (value === 'on' && reserveClearOf(req.zone)?.state === 'In-progress') {
+      fail(400, 1153, 'Cache Reserve cannot be turned on while a clear is in progress');
+    }
+    reserve.value = value;
+    reserve.modified_on = nowIso();
+    return { id: 'cache_reserve', editable: true, ...reserve };
+  });
+  route('GET', '/zones/:zoneId/cache/cache_reserve_clear', (req) => {
+    reserveOf(req.zone);
+    const clear = reserveClearOf(req.zone);
+    if (!clear) notFound('Cache Reserve clear');
+    return { id: 'cache_reserve_clear', ...clear!, modified_on: clear!.end_ts ?? clear!.start_ts };
+  });
+  route('POST', '/zones/:zoneId/cache/cache_reserve_clear', (req) => {
+    const reserve = reserveOf(req.zone);
+    if (reserve.value === 'on') fail(400, 1152, 'Cache Reserve must be turned off before it can be cleared');
+    if (reserveClearOf(req.zone)?.state === 'In-progress') fail(400, 1154, 'A Cache Reserve clear is already in progress');
+    const clear = { state: 'In-progress' as const, start_ts: nowIso() };
+    extrasOf(req.zone).reserveClear = clear;
+    return { id: 'cache_reserve_clear', ...clear, modified_on: clear.start_ts };
+  });
+
+  route('GET', '/zones/:zoneId/cache/regional_tiered_cache', (req) => {
+    requireEnterpriseZone(req.zone, 'Regional Tiered Cache');
+    return { id: 'tc_regional', editable: true, ...extrasOf(req.zone).regionalTieredCache };
+  });
+  route('PATCH', '/zones/:zoneId/cache/regional_tiered_cache', (req) => {
+    requireEnterpriseZone(req.zone, 'Regional Tiered Cache');
+    const state = extrasOf(req.zone).regionalTieredCache;
+    state.value = onOff(req.body?.value, 'tc_regional');
+    state.modified_on = nowIso();
+    return { id: 'tc_regional', editable: true, ...state };
+  });
+
+  route('GET', '/zones/:zoneId/cache/variants', (req) => {
+    requireEnterpriseZone(req.zone, 'Cache variants');
+    const variants = extrasOf(req.zone).variants;
+    if (!variants) notFound('Cache variants');
+    return { id: 'variants', value: clone(variants), modified_on: null, editable: true };
+  });
+  route('PATCH', '/zones/:zoneId/cache/variants', (req) => {
+    requireEnterpriseZone(req.zone, 'Cache variants');
+    const value = req.body?.value;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 1007, 'variants value must be an object');
+    for (const [ext, types] of Object.entries(value as Record<string, unknown>)) {
+      if (!Array.isArray(types) || types.some((t) => typeof t !== 'string' || !t.startsWith('image/'))) {
+        fail(400, 1007, `Invalid content types for ${ext}`);
+      }
+    }
+    extrasOf(req.zone).variants = clone(value);
+    return { id: 'variants', value: clone(value), modified_on: nowIso(), editable: true };
+  });
+  route('DELETE', '/zones/:zoneId/cache/variants', (req) => {
+    requireEnterpriseZone(req.zone, 'Cache variants');
+    extrasOf(req.zone).variants = null;
+    return { id: 'variants', value: {}, modified_on: nowIso(), editable: true };
+  });
 }
 
 function registerToggleRoutes(): void {
@@ -495,6 +616,8 @@ function registerToggleRoutes(): void {
   };
   cacheToggle('/zones/:zoneId/argo/tiered_caching', 'tiered_caching', (e) => e.tieredCache);
   cacheToggle('/zones/:zoneId/cache/tiered_cache_smart_topology_enable', 'tiered_cache_smart_topology_enable', (e) => e.smartTieredCache, true);
+
+  registerCachePerformanceRoutes();
 
   route('GET', '/zones/:zoneId/leaked-credential-checks', (req) => clone(extrasOf(req.zone).leakedCredentialChecks));
   route('POST', '/zones/:zoneId/leaked-credential-checks', (req) => {
