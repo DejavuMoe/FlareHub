@@ -410,6 +410,24 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     const down = await ctx.send('PUT', `/api/zones/${labs.cfZoneId}/plan`, { planId: 'free', confirm: labs.name });
     ctx.check(down?.zone?.planId === 'free' && (await cached()) === 'free', 'the zone is back on the Free plan', JSON.stringify(down).slice(0, 160));
   }
+  // Cloudflare audit log: every account reads 30 days of it, its credential's entries marked as made via FlareHub;
+  // on Northwind it pages, the Turnstile changes just made link to their FlareHub audit entries, bad filters are
+  // refused and the view exports as CSV.
+  const auditSpan = new URLSearchParams({ since: new Date(Date.now() - 30 * 86_400_000).toISOString(), before: new Date(Date.now() + 60_000).toISOString() });
+  for (const account of ctx.accounts) {
+    const logs = `/api/accounts/${account.cfAccountId}/audit-logs`;
+    const listed = await ctx.get(`${logs}?${auditSpan}`);
+    ctx.check(listed?.entries?.length > 0 && listed.identity?.known, `${account.name}: Cloudflare audit log`, JSON.stringify(listed).slice(0, 160));
+    ctx.check(listed?.entries?.some((entry: any) => entry.viaFlareHub), `${account.name}: Cloudflare audit entries made via FlareHub are marked`, '');
+    if (account.name !== 'Northwind Trading') continue;
+    const next = listed?.cursor ? await ctx.get(`${logs}?${auditSpan}&cursor=${encodeURIComponent(listed.cursor)}`) : null;
+    ctx.check(next?.entries?.length && !next.entries.some((entry: any) => listed.entries.some((seen: any) => seen.id === entry.id)), 'the Cloudflare audit log pages with a cursor', '');
+    const ours = await ctx.get(`${logs}?${auditSpan}&via=flarehub&limit=20`);
+    ctx.check(ours?.entries?.some((entry: any) => entry.match?.action?.startsWith('turnstile.')), 'Cloudflare audit entries link to their FlareHub audit entries', JSON.stringify(ours?.entries?.[0]).slice(0, 160));
+    await ctx.get(`${logs}?${auditSpan}&actionType=login`, { expect: 400 });
+    const exported = await ctx.request('GET', `${logs}/export?${auditSpan}`);
+    ctx.check(exported.status === 200 && String(exported.body).includes('time,actor,actorContext'), 'the Cloudflare audit log exports as CSV', String(exported.status));
+  }
   for (const account of ctx.accounts) {
     const base = `/api/accounts/${account.cfAccountId}/rules/lists`;
     const overview = await ctx.get(base);
