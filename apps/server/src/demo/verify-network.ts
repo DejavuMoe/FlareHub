@@ -2,7 +2,8 @@ import type { VerifyContext } from './verify-lib';
 
 /**
  * Network area: Cloudflare Tunnel (tunnels, connectors, ingress, hostname DNS, private
- * routes, virtual networks) and Email Routing (zone status, DNS, rules, catch-all, addresses).
+ * routes, virtual networks), Email Routing (zone status, DNS, rules, catch-all, addresses) and Email Sending
+ * (sending subdomains and their records, suppressions).
  * Every write is undone so the fixture stays as seeded.
  */
 export async function verifyNetwork(ctx: VerifyContext): Promise<void> {
@@ -170,4 +171,40 @@ export async function verifyNetwork(ctx: VerifyContext): Promise<void> {
   const disabled = await ctx.send('POST', `${sandbox}/disable`);
   ctx.check(disabled?.settings?.enabled === false, 'disable turns Email Routing off', JSON.stringify(disabled).slice(0, 200));
   await ctx.get(`/api/zones/${labs.cfZoneId}/dns?refresh=true`);
+
+  // ---- Email Sending: subdomains of every zone, suppressions of every account, one round of writes -----
+  const sending: string[] = [];
+  for (const zone of ctx.zones) {
+    const overview = await ctx.get(`/api/zones/${zone.cfZoneId}/email-sending`);
+    if (zone.cfAccountId === ctx.account('Kite Labs').cfAccountId) ctx.check(overview?.available === false, `${zone.name}: Email Sending unavailable without the entitlement`, JSON.stringify(overview).slice(0, 160));
+    for (const sub of overview?.subdomains ?? []) sending.push(`${sub.name}:${sub.dns?.status}`);
+  }
+  ctx.check(sending.sort().join(',') === 'mail.northwind.example:ready,orders.northwind-shop.example:misconfigured',
+    'Email Sending: one ready subdomain and one missing its DKIM record', sending.join(','));
+  for (const account of ctx.accounts) {
+    const list = await ctx.get(`/api/accounts/${account.cfAccountId}/email-sending/suppressions`);
+    const expected = { 'Northwind Trading': 9, 'Aurora Studio': 2 }[account.name as string];
+    if (expected === undefined) ctx.check(list?.available === false, `${account.name}: no suppression list without the entitlement`, JSON.stringify(list).slice(0, 160));
+    else ctx.check(list?.suppressions?.length === expected, `${account.name}: suppression list`, `got ${list?.suppressions?.length}`);
+  }
+  const sendingBase = `/api/zones/${labs.cfZoneId}/email-sending`;
+  await ctx.send('POST', `${sendingBase}/subdomains`, { name: 'mail.aurora-studio.example' }, { expect: 400 });
+  const preview = await ctx.send('POST', `${sendingBase}/preview`, { name: 'verify.northwind-labs.example' });
+  ctx.check(preview?.records?.length === 4 && preview.records.every((r: any) => r.state === 'missing'), 'an Email Sending preview lists four missing records', JSON.stringify(preview).slice(0, 200));
+  const subdomain = (await ctx.send('POST', `${sendingBase}/subdomains`, { name: 'verify.northwind-labs.example' }, { expect: 201 }))?.subdomain;
+  if (subdomain?.tag) {
+    const listed = ((await ctx.get(sendingBase))?.subdomains ?? []).find((s: any) => s.tag === subdomain.tag);
+    ctx.check(listed?.dns?.status === 'ready', 'a new sending subdomain publishes its records', JSON.stringify(listed?.dns).slice(0, 200));
+    await ctx.send('PATCH', `${sendingBase}/subdomains/${subdomain.tag}`, { previewEnabled: false });
+    await ctx.get(`${sendingBase}/subdomains/${subdomain.tag}/complaints`);
+    await ctx.send('POST', `${sendingBase}/subdomains/${subdomain.tag}/dns/missing`);
+    await ctx.send('DELETE', `${sendingBase}/subdomains/${subdomain.tag}`, undefined, { expect: 204 });
+  }
+  const suppressions = `/api/accounts/${northwind.cfAccountId}/email-sending/suppressions`;
+  const suppressed = (await ctx.send('POST', suppressions, { email: 'verify@mailbox.example', note: 'verify' }, { expect: 201 }))?.suppression;
+  ctx.check(suppressed?.reason === 'manual', 'an address is suppressed by hand', JSON.stringify(suppressed).slice(0, 160));
+  if (suppressed?.id) {
+    await ctx.send('PATCH', `${suppressions}/${suppressed.id}`, { note: 'verify (edited)' });
+    await ctx.send('DELETE', `${suppressions}/${suppressed.id}`, undefined, { expect: 204 });
+  }
 }
