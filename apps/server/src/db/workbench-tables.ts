@@ -238,6 +238,16 @@ export function initWorkbenchTables(sqlite: Database): void {
       PRIMARY KEY (cf_zone_id, bucket_ts)
     );
 
+    CREATE TABLE IF NOT EXISTS analytics_security_series (
+      cf_zone_id TEXT NOT NULL,
+      bucket_ts INTEGER NOT NULL,
+      block INTEGER NOT NULL DEFAULT 0,
+      challenge INTEGER NOT NULL DEFAULT 0,
+      other INTEGER NOT NULL DEFAULT 0,
+      basis TEXT NOT NULL DEFAULT 'groups',
+      PRIMARY KEY (cf_zone_id, bucket_ts)
+    );
+
     CREATE TABLE IF NOT EXISTS openapi_meta (
       id TEXT PRIMARY KEY,
       source TEXT NOT NULL,

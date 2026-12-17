@@ -1,6 +1,10 @@
 /** Observatory speed test strings (Analytics → Speed). Chinese strings live in ../zh-CN/observatory.ts with the same keys. */
 export const enObservatory = {
   an_sections: "Analytics sections",
+  an_securityEvents: "Security events · {{total}}",
+  an_securityAll: "All events",
+  an_securityBlocked: "Blocked",
+  an_securitySampled: "Some periods are estimated from sampled events",
   an_view_traffic: "Traffic",
   an_view_speed: "Speed tests",
   sp_pages: "Tested pages",

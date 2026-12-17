@@ -117,7 +117,7 @@ function ArchivePanel({ zoneId, canWrite }: { zoneId: string; canWrite: boolean 
     mutationFn: () => analyticsApi.archiveNow(zoneId),
     onSuccess: (data) => {
       queryClient.setQueryData(key, { policy: data.policy });
-      notify.success(t('archivePulled', { http: data.pulled.http, dns: data.pulled.dns, pruned: data.pulled.pruned }));
+      notify.success(t('archivePulled', { http: data.pulled.http, dns: data.pulled.dns, security: data.pulled.security, pruned: data.pulled.pruned }));
       return queryClient.invalidateQueries({ queryKey: ['zone', zoneId, 'analytics', 'archive'] });
     },
   });
@@ -151,6 +151,20 @@ function ArchivePanel({ zoneId, canWrite }: { zoneId: string; canWrite: boolean 
   </Panel>;
 }
 
+/** Requests per edge status code over the period. */
+function StatusCodes({ codes, format }: { codes: Record<string, number>; format: (value: number) => string }) {
+  const { t } = useTranslation();
+  return <Panel title={t('statusCodes')}>
+    <div className="flex flex-wrap gap-2 p-3 sm:px-4">
+      {Object.entries(codes).sort(([a], [b]) => a.localeCompare(b)).map(([code, count]) =>
+        <span key={code} className="rounded-md border border-kumo-line px-2 py-1 text-xs">
+          <strong className={code.startsWith('5') ? 'text-kumo-danger' : code.startsWith('4') ? 'text-kumo-warning' : ''}>{code}</strong>
+          <span className="ml-1.5 tabular-nums text-kumo-subtle">{format(count)}</span>
+        </span>)}
+    </div>
+  </Panel>;
+}
+
 function TrafficView({ zoneId }: { zoneId: string }) {
   const { t, i18n } = useTranslation();
   const canWrite = useCan('tweaks:write');
@@ -165,6 +179,7 @@ function TrafficView({ zoneId }: { zoneId: string }) {
   const num = (value: number) => compactNumber(value, locale);
   const data = analytics.data;
   const totals = data?.totals;
+  const hasSecurity = Boolean(data?.security?.length);
 
   return <div className="grid gap-4">
     <div className="flex flex-wrap items-center gap-3">
@@ -214,16 +229,19 @@ function TrafficView({ zoneId }: { zoneId: string }) {
             <TimeChart title={t('dnsQueries')} kind="line" granularity={data.granularity} format={num} color="var(--color-kumo-info)"
               points={data.dns.map((p) => ({ ts: p.ts, value: p.queryCount }))} />
           </div></Panel>
+          {hasSecurity && <Panel><div className="p-3 sm:p-4">
+            <TimeChart title={t('an_securityEvents', { total: num(totals.securityEvents ?? 0) })} kind="bar" granularity={data.granularity} format={num}
+              color="var(--color-kumo-line)" secondaryColor="var(--color-kumo-danger)"
+              points={(data.security ?? []).map((p) => ({ ts: p.ts, value: p.block + p.challenge + p.other, secondary: p.block }))} />
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-kumo-subtle">
+              <span className="flex items-center gap-1.5"><span className="diff-swatch bg-kumo-line" />{t('an_securityAll')}</span>
+              <span className="flex items-center gap-1.5"><span className="diff-swatch bg-kumo-danger" />{t('an_securityBlocked')}</span>
+              {(data.security ?? []).some((p) => p.basis === 'sample') && <span>{t('an_securitySampled')}</span>}
+            </div>
+          </div></Panel>}
+          {Object.keys(totals.statusCodes).length > 0 && hasSecurity && <StatusCodes codes={totals.statusCodes} format={num} />}
         </div>
-        {Object.keys(totals.statusCodes).length > 0 && <Panel title={t('statusCodes')}>
-          <div className="flex flex-wrap gap-2 p-3 sm:px-4">
-            {Object.entries(totals.statusCodes).sort(([a], [b]) => a.localeCompare(b)).map(([code, count]) =>
-              <span key={code} className="rounded-md border border-kumo-line px-2 py-1 text-xs">
-                <strong className={code.startsWith('5') ? 'text-kumo-danger' : code.startsWith('4') ? 'text-kumo-warning' : ''}>{code}</strong>
-                <span className="ml-1.5 tabular-nums text-kumo-subtle">{num(count)}</span>
-              </span>)}
-          </div>
-        </Panel>}
+        {Object.keys(totals.statusCodes).length > 0 && !hasSecurity && <StatusCodes codes={totals.statusCodes} format={num} />}
       </div>}
     {range !== 'archive' && <TrafficBreakdown zoneId={zoneId} range={range === '24h' ? '24h' : '7d'} />}
     <ArchivePanel zoneId={zoneId} canWrite={canWrite} />
