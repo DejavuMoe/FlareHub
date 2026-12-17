@@ -107,4 +107,5 @@ export * from './page-rules';
 export * from './account-waf';
 export * from './cache-performance';
 export * from './observatory';
+export * from './http-breakdown';
 export * from './web-analytics';
