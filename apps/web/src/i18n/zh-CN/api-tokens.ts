@@ -77,7 +77,7 @@ export const zhCNApiTokens = {
   at_storeInVault: "存入凭证保险库",
   at_stored: "已存为凭证「{{name}}」",
   at_storedSyncFailed: "已存为「{{name}}」，但首次同步失败，请到「凭证」页重试。",
-  at_vaultTakesOver: "FlareHub 会用最近同步的凭证访问 {{account}}，因此之后可能从「{{credential}}」改用这个权限更少的令牌。",
+  at_vaultTakesOver: "FlareHub 会继续用「{{credential}}」访问 {{account}}；这个令牌作为备用，只在原凭证失效或被删除后才会启用。",
   at_vaultIpHint: "这个令牌只接受列出的客户端 IP：请包含 FlareHub 的出口地址，否则 Cloudflare 会拒绝 FlareHub 的请求。",
   at_vaultUpdating: "正在把新值写入凭证「{{name}}」…",
   at_vaultUpdated: "凭证「{{name}}」已换用新值。",

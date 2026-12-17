@@ -77,7 +77,7 @@ export const enApiTokens = {
   at_storeInVault: "Store in credential vault",
   at_stored: "Stored as credential {{name}}",
   at_storedSyncFailed: "Stored as {{name}}, but the first sync failed; retry it from Credentials.",
-  at_vaultTakesOver: "FlareHub reaches {{account}} with whichever of its credentials synced last, so it may switch from {{credential}} to this token and its narrower permissions.",
+  at_vaultTakesOver: "FlareHub keeps reaching {{account}} through {{credential}}; this token is a standby, used only if that credential becomes invalid or is removed.",
   at_vaultIpHint: "This token only accepts the listed client IPs: include FlareHub's outbound address, or Cloudflare will refuse FlareHub.",
   at_vaultUpdating: "Storing the new value in credential {{name}}…",
   at_vaultUpdated: "Credential {{name}} now uses the new value.",

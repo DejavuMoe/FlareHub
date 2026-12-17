@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
 import { cfFetch } from '../cloudflare/client';
+import { PREFERRED_CREDENTIAL_ORDER } from '../cloudflare/credential-store';
 import { purgeOrphanedAssets, syncCredentialAssets } from '../cloudflare/sync';
 import { sqlite } from '../db';
 import { ApiError } from '../lib/errors';
@@ -48,7 +49,7 @@ function credentialForAccount(cfAccountId: string): string | null {
   const row = sqlite
     .query<{ credential_id: string }, [string]>(
       `SELECT a.credential_id FROM cf_accounts a JOIN cf_credentials c ON c.id = a.credential_id
-        WHERE a.cf_account_id = ? ORDER BY (c.status = 'active') DESC, a.synced_at DESC LIMIT 1`
+        WHERE a.cf_account_id = ? ORDER BY ${PREFERRED_CREDENTIAL_ORDER} LIMIT 1`
     )
     .get(cfAccountId);
   return row?.credential_id ?? null;
