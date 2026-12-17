@@ -2,6 +2,7 @@
  * Network API client: Cloudflare Tunnels (account level) and Email Routing (zone level, destination
  * addresses at account level). Server routes: apps/server/src/routes/network.ts.
  */
+import type { CreateVirtualNetworkInput, UpdateVirtualNetworkInput } from '@flarehub/shared';
 import { api, endpoint } from './api';
 
 const acct = (accountId: string, suffix = '') => endpoint('/accounts', accountId) + suffix;
@@ -146,6 +147,8 @@ export interface VirtualNetwork {
   comment: string | null;
   isDefault: boolean;
   createdAt: string | null;
+  /** Private network routes in it; Cloudflare refuses to delete a network while any are left. */
+  routeCount: number;
 }
 
 export interface WorkerScriptRef {
@@ -246,6 +249,7 @@ export const netKeys = {
   connectors: (accountId: string, tunnelId: string) => ['network', accountId, 'tunnel', tunnelId, 'connectors'] as const,
   routes: (accountId: string, tunnelId: string) => ['network', accountId, 'tunnel', tunnelId, 'routes'] as const,
   virtualNetworks: (accountId: string) => ['network', accountId, 'virtual-networks'] as const,
+  virtualNetworkRoutes: (accountId: string, vnetId: string) => ['network', accountId, 'virtual-networks', vnetId, 'routes'] as const,
   workers: (accountId: string) => ['network', accountId, 'workers'] as const,
   addresses: (accountId: string) => ['network', accountId, 'email-addresses'] as const,
   email: (zoneId: string) => ['network', 'email', zoneId] as const,
@@ -302,6 +306,15 @@ export const netApi = {
     api<{ id: string; deleted: true }>(endpoint(tun(accountId, tunnelId, '/routes'), routeId), { method: 'DELETE' }),
   virtualNetworks: (accountId: string, signal?: AbortSignal) =>
     api<{ virtualNetworks: VirtualNetwork[] }>(acct(accountId, '/virtual-networks'), { signal }),
+  createVirtualNetwork: (accountId: string, body: CreateVirtualNetworkInput) =>
+    api<{ virtualNetwork: VirtualNetwork }>(acct(accountId, '/virtual-networks'), { method: 'POST', body }),
+  updateVirtualNetwork: (accountId: string, vnetId: string, body: UpdateVirtualNetworkInput) =>
+    api<{ virtualNetwork: VirtualNetwork }>(endpoint(acct(accountId, '/virtual-networks'), vnetId), { method: 'PATCH', body }),
+  /** 409 `vnet_in_use` (with `routes`) while routes still use it, `vnet_default` for the default network. */
+  deleteVirtualNetwork: (accountId: string, vnetId: string) =>
+    api<{ id: string; deleted: true }>(endpoint(acct(accountId, '/virtual-networks'), vnetId), { method: 'DELETE' }),
+  virtualNetworkRoutes: (accountId: string, vnetId: string, signal?: AbortSignal) =>
+    api<{ virtualNetwork: VirtualNetwork; routes: TunnelRoute[] }>(endpoint(acct(accountId, '/virtual-networks'), vnetId) + '/routes', { signal }),
   /** Worker scripts of the account (for "send to Worker" email actions). */
   workers: (accountId: string, signal?: AbortSignal) =>
     api<{ scripts: WorkerScriptRef[] }>(acct(accountId, '/workers'), { signal }),

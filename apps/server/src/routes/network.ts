@@ -1,3 +1,4 @@
+import { CreateVirtualNetworkSchema, UpdateVirtualNetworkSchema } from '@flarehub/shared';
 import { Hono, type Context } from 'hono';
 import { requireAuth } from '../auth/session';
 import { ApiError } from '../lib/errors';
@@ -12,10 +13,12 @@ import {
   createEmailRule,
   createTunnel,
   createTunnelRoute,
+  createVirtualNetwork,
   deleteEmailAddress,
   deleteEmailRule,
   deleteTunnel,
   deleteTunnelRoute,
+  deleteVirtualNetwork,
   describeCatchAll,
   describeEmailRule,
   disableEmailRouting,
@@ -60,17 +63,23 @@ import {
   updateEmailRule,
   updateTunnelConfig,
   updateTunnelRoute,
+  updateVirtualNetwork,
+  virtualNetworkRoutes,
   type DnsRouteOutcome,
 } from '../services/network';
 import { actorFrom, zoneFromRequest, type ZoneContext } from '../services/zone-context';
 
-/** Capability required to change tunnels (create, ingress, routes, connector token). */
+/** Capability required to change tunnels (create, ingress, routes, virtual networks, connector token). */
 export const TUNNEL_WRITE_CAPABILITY = 'dns:write' as const;
 /** Capability required to manage Email Routing (zone mail routing, DNS-adjacent). */
 export const EMAIL_ROUTING_WRITE_CAPABILITY = 'dns:write' as const;
 
 function tunnelParam(c: Context<AppEnv>): string {
   return assertPathSegment('tunnelId', c.req.param('tunnelId'));
+}
+
+function vnetParam(c: Context<AppEnv>): string {
+  return assertPathSegment('vnetId', c.req.param('vnetId'));
 }
 
 function indexParam(c: Context<AppEnv>): number {
@@ -278,6 +287,23 @@ export const networkAccountRoutes = new Hono<AppEnv>()
   .get('/virtual-networks', async (c) => {
     const ctx = await accountFromRequest(c);
     return c.json(await listVirtualNetworks(ctx));
+  })
+  // Virtual networks hold the private routes above, so they are written with the tunnel capability too.
+  .post('/virtual-networks', jsonBody(CreateVirtualNetworkSchema), async (c) => {
+    const ctx = await accountFromRequest(c, TUNNEL_WRITE_CAPABILITY);
+    return c.json({ virtualNetwork: await createVirtualNetwork(ctx, actorFrom(c), c.req.valid('json')) }, 201);
+  })
+  .get('/virtual-networks/:vnetId/routes', async (c) => {
+    const ctx = await accountFromRequest(c);
+    return c.json(await virtualNetworkRoutes(ctx, vnetParam(c)));
+  })
+  .patch('/virtual-networks/:vnetId', jsonBody(UpdateVirtualNetworkSchema), async (c) => {
+    const ctx = await accountFromRequest(c, TUNNEL_WRITE_CAPABILITY);
+    return c.json({ virtualNetwork: await updateVirtualNetwork(ctx, actorFrom(c), vnetParam(c), c.req.valid('json')) });
+  })
+  .delete('/virtual-networks/:vnetId', async (c) => {
+    const ctx = await accountFromRequest(c, TUNNEL_WRITE_CAPABILITY);
+    return c.json(await deleteVirtualNetwork(ctx, actorFrom(c), vnetParam(c)));
   })
 
   // ---------------------------------------------------------------- Email Routing addresses

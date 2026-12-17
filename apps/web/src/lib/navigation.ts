@@ -1,6 +1,6 @@
 import {
   ArchiveIcon, ArrowsSplitIcon, BrainIcon, FlowArrowIcon, RobotIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
-  EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
+  DevicesIcon, EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
   IdentificationCardIcon, ImageIcon, LightningIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
   FilmStripIcon, StackIcon, TerminalWindowIcon, TrafficSignalIcon, TrayArrowUpIcon, TrayIcon, UserListIcon, UsersThreeIcon, VaultIcon, VectorThreeIcon, type Icon,
 } from '@phosphor-icons/react';
@@ -51,6 +51,7 @@ export const NAV_ICONS = {
   images: ImageIcon,
   stream: FilmStripIcon,
   tunnels: PathIcon,
+  devices: DevicesIcon,
   emailRouting: EnvelopeSimpleIcon,
   lists: ListChecksIcon,
   bulkRedirects: ArrowsSplitIcon,
@@ -104,7 +105,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   { id: 'media', label: 'navg_media', items: [item('images', '/images'), item('stream', '/stream')] },
-  { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('emailRouting', '/email-routing')] },
+  { id: 'network', label: 'navg_network', items: [item('tunnels', '/tunnels'), item('devices', '/devices'), item('emailRouting', '/email-routing')] },
   { id: 'rules', label: 'navg_rules', items: [item('lists', '/lists'), item('bulkRedirects', '/bulk-redirects'), item('accountWaf', '/account-waf'), item('turnstile', '/turnstile')] },
   { id: 'analytics', label: 'navg_analytics', items: [item('webAnalytics', '/web-analytics'), item('logpush', '/logpush')] },
   {
