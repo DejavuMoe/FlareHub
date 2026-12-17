@@ -125,3 +125,5 @@ export * from './hyperdrive';
 export * from './vectorize';
 export * from './secrets-store';
 export * from './r2';
+export * from './pages-git';
+export * from './storage-transfer';

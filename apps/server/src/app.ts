@@ -51,6 +51,8 @@ import { openapiRoutes } from './routes/openapi';
 import { computeAccountRoutes, zoneWorkerRoutes } from './routes/compute';
 import { storageAccountRoutes } from './routes/storage';
 import { r2OpsRoutes } from './routes/r2-ops';
+import { storageTransferRoutes } from './routes/storage-transfer';
+import { pagesGitRoutes } from './routes/pages-git';
 import { zoneLifecycleRoutes } from './routes/zone-lifecycle';
 import { securityTxtRoutes, zoneHoldRoutes } from './routes/zone-protection';
 import { leakedCredentialRoutes } from './routes/leaked-credentials';
@@ -225,6 +227,8 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId', computeAccountRoutes)
     .route('/api/accounts/:accountId/worker-versions/:scriptName', workerVersionRoutes)
     .route('/api/accounts/:accountId', storageAccountRoutes)
+    .route('/api/accounts/:accountId', storageTransferRoutes)
+    .route('/api/accounts/:accountId', pagesGitRoutes)
     .route('/api/accounts/:accountId', networkAccountRoutes)
     .route('/api/accounts/:accountId/dns', dnsAccountRoutes)
     .route('/api/accounts/:accountId/firewall/access-rules', accountAccessRuleRoutes)

@@ -18,14 +18,14 @@ const encoder = new TextEncoder();
 // KV
 // =======================================================================================
 
-interface KvEntry {
+export interface KvEntry {
   value: Uint8Array;
   /** Unix seconds. */
   expiration?: number;
   metadata?: unknown;
 }
 
-interface KvNamespace {
+export interface KvNamespace {
   id: string;
   title: string;
   keys: Map<string, KvEntry>;
@@ -56,7 +56,7 @@ function kvOf(account: DemoAccount): Map<string, KvNamespace> {
   return state;
 }
 
-function namespaceOf(req: FakeRequest): KvNamespace {
+export function namespaceOf(req: FakeRequest): KvNamespace {
   const ns = kvOf(req.account).get(req.params.namespaceId ?? '');
   if (!ns) fail(404, 10013, 'namespace not found');
   const now = Math.floor(Date.now() / 1000);
@@ -183,7 +183,7 @@ function registerKvRoutes(): void {
 // D1
 // =======================================================================================
 
-interface D1State {
+export interface D1State {
   uuid: string;
   name: string;
   createdAt: string;
@@ -220,7 +220,7 @@ function d1Of(account: DemoAccount): Map<string, D1State> {
   return state;
 }
 
-function databaseOf(req: FakeRequest): D1State {
+export function databaseOf(req: FakeRequest): D1State {
   const found = d1Of(req.account).get(req.params.databaseId ?? '');
   if (!found) fail(404, 7404, 'The database you are trying to access does not exist.');
   return found;
@@ -243,7 +243,7 @@ function databaseObject(d: D1State, detail = false): Record<string, unknown> {
 }
 
 /** Splits a script into statements at top-level semicolons (quotes and comments respected). */
-function splitStatements(sql: string): string[] {
+export function splitStatements(sql: string): string[] {
   const out: string[] = [];
   let start = 0;
   let i = 0;
@@ -300,13 +300,13 @@ function assertAllowedOnD1(statement: string): void {
   if (/\b(?:load_extension|readfile|writefile|fts3_tokenizer)\s*\(/i.test(masked)) fail(400, 7500, 'not authorized: SQLITE_AUTH');
 }
 
-interface StatementResult {
+export interface StatementResult {
   columns: string[];
   rows: unknown[][];
   meta: Record<string, unknown>;
 }
 
-function runSql(d: D1State, sql: string, params: unknown[]): StatementResult[] {
+export function runSql(d: D1State, sql: string, params: unknown[]): StatementResult[] {
   const statements = splitStatements(sql);
   if (!statements.length) fail(400, 7500, 'No SQL statements detected.');
   const results: StatementResult[] = [];
@@ -361,7 +361,7 @@ function runSql(d: D1State, sql: string, params: unknown[]): StatementResult[] {
 }
 
 /** Time Travel bookmark of a point in time (the timestamp is recoverable from it). */
-function bookmarkFor(d: D1State, timestampMs: number): string {
+export function bookmarkFor(d: D1State, timestampMs: number): string {
   const stamp = Math.floor(timestampMs).toString(16).padStart(16, '0');
   return `${stamp.slice(0, 8)}-${stamp.slice(8)}-${hex(`d1-bookmark:${d.uuid}`, 8)}-${hex(`d1-bookmark:${d.uuid}:${stamp}`, 32)}`;
 }

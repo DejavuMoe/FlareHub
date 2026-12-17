@@ -27,6 +27,7 @@ import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable, LoadMore } from '../components/data-table';
+import { KvTransferActions } from './storage/kv-transfer';
 
 const route = getRouteApi('/_app/kv');
 const KEY_PAGE_SIZE = 100;
@@ -363,7 +364,10 @@ function KeysPanel({ accountId, namespace, prefix, onPrefix, canWrite }: {
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage).format(n);
 
   return <Panel title={t('sto_kvKeys')} description={t('sto_kvKeysHint')}
-    actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('sto_kvAddKey')}</Button>}>
+    actions={<>
+      <KvTransferActions accountId={accountId} namespace={namespace} prefix={prefix} canWrite={canWrite} />
+      {canWrite && <Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setDialog({ kind: 'add' })}>{t('sto_kvAddKey')}</Button>}
+    </>}>
     <Toolbar end={<>
       {/* Appears with a selection; the toolbar's right edge (refresh) never moves. */}
       {canWrite && count > 0 && <>

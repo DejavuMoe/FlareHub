@@ -182,6 +182,10 @@ export interface PagesSource {
   productionDeploymentsEnabled?: boolean | null;
   previewDeploymentSetting?: string | null;
   prCommentsEnabled?: boolean | null;
+  previewBranchIncludes?: string[];
+  previewBranchExcludes?: string[];
+  pathIncludes?: string[];
+  pathExcludes?: string[];
 }
 
 export interface PagesProjectItem {
