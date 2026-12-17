@@ -322,7 +322,7 @@ describe('MCP tokens and boundaries', () => {
     const rawMtls = await upstream(`/zones/${main.id}/client_certificates?status=all`);
     // Another suite may have cleared the associations; Cloudflare then answers `hostnames: null`.
     expect(mtls.hostnames).toEqual((await upstream(`/zones/${main.id}/certificate_authorities/hostname_associations`)).hostnames ?? []);
-    expect(mtls.certificates.map((cert: any) => [cert.commonName, cert.status])).toEqual(rawMtls.map((cert: any) => [cert.common_name, cert.status]));
+    expect(mtls.certificates.map((cert: any) => [cert.id, cert.commonName, cert.status])).toEqual(rawMtls.map((cert: any) => [cert.id, cert.common_name, cert.status]));
     expect(JSON.stringify(rawMtls)).toContain('BEGIN CERTIFICATE');
     expect(JSON.stringify(mtls)).not.toContain('BEGIN CERTIFICATE');
 

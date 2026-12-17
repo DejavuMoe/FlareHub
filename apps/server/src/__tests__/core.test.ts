@@ -558,6 +558,15 @@ describe('credential vault & Cloudflare sync', () => {
     expect(sanitizeUpstreamMessage('line1\n\n\tline2')).toBe('line1 line2');
   });
 
+  test('sanitizeUpstreamMessage keeps UUIDs readable but not tokens that contain one', () => {
+    const uuid = '7c3f9a12-5b4e-4d8a-9f1c-2e6b8d0a4f57';
+    expect(sanitizeUpstreamMessage(`certificate ${uuid} revoked`)).toBe(`certificate ${uuid} revoked`);
+    expect(sanitizeUpstreamMessage(uuid.toUpperCase())).toBe(uuid.toUpperCase());
+    expect(sanitizeUpstreamMessage(`${uuid}abcd`)).toBe('[REDACTED]');
+    expect(sanitizeUpstreamMessage(`x${uuid}`)).toBe('[REDACTED]');
+    expect(sanitizeUpstreamMessage('A'.repeat(36))).toBe('[REDACTED]');
+  });
+
   test('withholdPrivateKeys drops key material at any depth and leaves the rest alone', () => {
     const pem = '-----BEGIN PRIVATE KEY-----\nMIGH\n-----END PRIVATE KEY-----';
     const result = withholdPrivateKeys([
