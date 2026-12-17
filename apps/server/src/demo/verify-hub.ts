@@ -512,6 +512,42 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     }
   }
 
+  // ---- Cloudflare API tokens ------------------------------------------------------------------------------------------------------------
+  // Every account names the credential FlareHub uses and lists its tokens without values; on Northwind a DNS-only token
+  // is created (its value shown once), disabled and enabled, rolled and deleted, and FlareHub's own token stays on.
+  for (const account of ctx.accounts) {
+    const at = `/api/accounts/${account.cfAccountId}/api-tokens`;
+    const context = await ctx.get(at);
+    ctx.check(context?.credential?.authType && (context.credential.authType === 'global_key') === (context.credential.tokenId === null),
+      `${account.name}: API tokens know FlareHub's own token`, JSON.stringify(context).slice(0, 160));
+    const listed = await ctx.get(`${at}/account`);
+    ctx.check(Array.isArray(listed?.tokens) && !/"value"|cf[au]t_[0-9a-f]{40}/.test(JSON.stringify(listed)), `${account.name}: account API tokens, without values`, JSON.stringify(listed).slice(0, 160));
+    if (context?.userTokens) await ctx.get(`${at}/user`);
+    else await ctx.get(`${at}/user`, { expect: 409 });
+    if (account.name !== 'Northwind Trading') continue;
+    const groups: any[] = (await ctx.get(`${at}/account/permission-groups`))?.groups ?? [];
+    const dnsWrite = groups.find((group) => group.name === 'DNS Write');
+    ctx.check(dnsWrite?.scope === 'zone', 'the permission group catalogue has DNS Write for zones', JSON.stringify(dnsWrite));
+    if (!dnsWrite) continue;
+    await ctx.send('POST', `${at}/account`, { name: 'verify', policies: [{ permissionGroupIds: [dnsWrite.id], resources: { kind: 'account' } }] }, { expect: 400 });
+    const made = await ctx.send('POST', `${at}/account`, {
+      name: 'verify DNS token', policies: [{ permissionGroupIds: [dnsWrite.id], resources: { kind: 'zones', zoneIds: [ctx.zone('northwind.example').cfZoneId] } }],
+    }, { expect: 201 });
+    const id = made?.token?.id;
+    ctx.check(id && /^cfat_/.test(made.value ?? ''), 'a DNS-only API token is created with its value', JSON.stringify(made?.token).slice(0, 160));
+    if (!id) continue;
+    const off = await ctx.send('PATCH', `${at}/account/${id}`, { status: 'disabled' });
+    const on = await ctx.send('PATCH', `${at}/account/${id}`, { status: 'active' });
+    ctx.check(off?.token?.status === 'disabled' && on?.token?.status === 'active', 'an API token is disabled and enabled again', '');
+    const rolled = await ctx.send('POST', `${at}/account/${id}/roll`);
+    ctx.check(rolled?.value && rolled.value !== made.value && rolled.credential === null, 'a rolled API token gets a new value', '');
+    await ctx.send('DELETE', `${at}/account/${id}`, undefined, { expect: 204 });
+    if (context?.credential?.tokenId) {
+      await ctx.send('PATCH', `${at}/account/${context.credential.tokenId}`, { status: 'disabled' }, { expect: 409 });
+      await ctx.send('DELETE', `${at}/account/${context.credential.tokenId}`, undefined, { expect: 409 });
+    }
+  }
+
   // ---- OpenAPI explorer (offline schema) --------------------------------------------------------------------------------------------------
   const meta = await ctx.get('/api/openapi/meta');
   ctx.check((meta?.operationCount ?? 0) > 50, 'the OpenAPI index is loaded', `operations ${meta?.operationCount}`);

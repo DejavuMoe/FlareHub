@@ -43,6 +43,8 @@ export interface FakeRequest {
   params: Record<string, string>;
   /** Demo account the request's credential belongs to. */
   account: DemoAccount;
+  /** The API token the fake issued at runtime that authenticated the call; absent for the demo credentials. */
+  token?: IssuedToken;
   /** Zone addressed by the `:zoneId` parameter (throws when the route has none). */
   zone: DemoZone;
   /** Parsed JSON body; `undefined` when the request has no body or it is not JSON. */
@@ -254,6 +256,35 @@ export function onFakeWrite(hook: (req: FakeRequest, status: number) => void): v
   writeHooks.push(hook);
 }
 
+/** An API token issued through the fake token API (fake-api-tokens), as the verify endpoints report it. */
+export interface IssuedToken {
+  id: string;
+  owner: 'account' | 'user';
+  status: string;
+  not_before: string | null;
+  expires_on: string | null;
+}
+
+type BearerResolver = (bearer: string) => { account: DemoAccount; token: IssuedToken } | null;
+const bearerResolvers: BearerResolver[] = [];
+
+/** Lets bearer values issued at runtime authenticate, besides the demo credentials. */
+export function resolveBearersWith(resolver: BearerResolver): void {
+  bearerResolvers.push(resolver);
+}
+
+function callerForHeaders(headers: Headers): { account: DemoAccount; token?: IssuedToken } | null {
+  const account = accountForHeaders(headers);
+  if (account) return { account };
+  const bearer = /^Bearer\s+(.+)$/i.exec(headers.get('authorization') ?? '')?.[1]?.trim();
+  if (!bearer) return null;
+  for (const resolve of bearerResolvers) {
+    const caller = resolve(bearer);
+    if (caller) return caller;
+  }
+  return null;
+}
+
 function accountForHeaders(headers: Headers): DemoAccount | null {
   const bearer = /^Bearer\s+(.+)$/i.exec(headers.get('authorization') ?? '')?.[1]?.trim();
   const key = headers.get('x-auth-key')?.trim();
@@ -295,13 +326,14 @@ export const dispatch: FetchLike = async (input, init) => {
   let handled: FakeRequest | undefined;
 
   try {
-    const account = accountForHeaders(headers);
-    if (!account) {
+    const caller = callerForHeaders(headers);
+    if (!caller) {
       // Same answers as Cloudflare: 1000 for a bad API token, 9103 for a bad key / email pair.
       return headers.has('x-auth-key')
         ? errorResponse(403, 9103, 'Unknown X-Auth-Key or X-Auth-Email')
         : errorResponse(401, 1000, 'Invalid API Token');
     }
+    const { account, token } = caller;
 
     const parts = path.split('/').filter(Boolean);
     const match = matchRoute(method, parts);
@@ -343,6 +375,7 @@ export const dispatch: FetchLike = async (input, init) => {
       headers,
       params,
       account,
+      token,
       get zone(): DemoZone {
         if (!zone) throw new Error(`Route ${method} ${path} has no :zoneId parameter`);
         return zone;

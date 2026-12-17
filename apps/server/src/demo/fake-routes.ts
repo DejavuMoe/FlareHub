@@ -1,3 +1,4 @@
+import { registerApiTokenRoutes } from './fake-api-tokens';
 import { registerClientSecurityRoutes } from './fake-client-security';
 import { registerComputeRoutes } from './fake-compute';
 import { registerFirewallToolRoutes } from './fake-firewall-tools';
@@ -38,4 +39,5 @@ export function registerFakeRoutes(): void {
   registerComputeRoutes();
   registerStorageRoutes();
   registerNetworkRoutes();
+  registerApiTokenRoutes();
 }

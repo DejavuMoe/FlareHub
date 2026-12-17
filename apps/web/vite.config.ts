@@ -31,9 +31,10 @@ export default defineConfig({
   },
   server: {
     // FLAREHUB_API points the dev server at another backend, e.g. the mock-data demo (`pnpm --filter @flarehub/server demo`).
+    // Anchored patterns: a bare '/api' prefix would also send SPA routes such as /api-tokens to the backend.
     proxy: {
-      '/api': apiTarget,
-      '/mcp': apiTarget,
+      '^/api(/|$)': apiTarget,
+      '^/mcp(/|$)': apiTarget,
     },
   },
 });
