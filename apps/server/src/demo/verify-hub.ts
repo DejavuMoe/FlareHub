@@ -4,6 +4,7 @@ import { verifyDevProducts } from './verify-dev-products';
 import { verifyAiProducts } from './verify-ai-products';
 import { verifyMedia } from './verify-media';
 import { verifyAccess } from './verify-access';
+import { verifyGateway } from './verify-gateway';
 
 /** One JSON-RPC call against the MCP endpoint, like an external agent would make it. */
 async function mcp(ctx: VerifyContext, token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: any }> {
@@ -487,6 +488,7 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     const exported = await ctx.request('GET', `${logs}/export?${auditSpan}`);
     ctx.check(exported.status === 200 && String(exported.body).includes('time,actor,actorContext'), 'the Cloudflare audit log exports as CSV', String(exported.status));
   }
+  await verifyGateway(ctx);
   // Account members: every account lists the people on it; the credential's own member is marked (and protected) on
   // Aurora and Kite; on Northwind a colleague is invited limited to two zones, moved to a role, and removed again.
   for (const account of ctx.accounts) {

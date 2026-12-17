@@ -11,6 +11,7 @@ import { registerWebAnalyticsRoutes } from './fake-web-analytics';
 import { registerTurnstileRoutes } from './fake-turnstile';
 import { registerZeroTrustRoutes } from './fake-zero-trust';
 import { registerAccessRoutes } from './fake-access';
+import { registerGatewayRoutes } from './fake-gateway';
 import { registerAiProductRoutes } from './fake-ai-products';
 import { registerLoadBalancingRoutes } from './fake-load-balancing';
 import { registerCustomHostnameRoutes } from './fake-custom-hostnames';
@@ -50,6 +51,7 @@ export function registerFakeRoutes(): void {
   registerTurnstileRoutes();
   registerZeroTrustRoutes();
   registerAccessRoutes();
+  registerGatewayRoutes();
   registerAiProductRoutes();
   registerLoadBalancingRoutes();
   registerCustomHostnameRoutes();
