@@ -1,18 +1,21 @@
 import { Badge } from '@cloudflare/kumo/components/badge';
+import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
-import { FingerprintIcon, LockKeyIcon, PlusIcon, ShieldCheckIcon, TrashIcon } from '@phosphor-icons/react';
+import { FingerprintIcon, LockKeyIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, TerminalWindowIcon, TrashIcon } from '@phosphor-icons/react';
 import {
   browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
-import { ChangePasswordSchema, keyed } from '@flarehub/shared';
+import { ACCESS_TOKEN_EXPIRY_DAYS, ChangePasswordSchema, CreateAccessTokenSchema, keyed } from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '../components/layout';
-import { DateValue, ErrorNotice, FormActions, Modal, TotpInput, formText } from '../components/ui';
+import { DateValue, ErrorNotice, FormActions, Modal, Select, TotpInput, formText } from '../components/ui';
+import { CopyButton, JsonView } from '../components/workbench-ui';
+import { accessTokenKeys, accessTokensApi, type AccessTokenView, type CreatedAccessToken } from '../lib/api-access-tokens';
 import { api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
 import { useFormCheck } from '../lib/form-check';
 import { notify } from '../lib/toast';
@@ -155,6 +158,100 @@ function PasskeyDialog({ onClose }: { onClose: () => void }) {
   </Modal>;
 }
 
+const NO_EXPIRY = 'never';
+
+function CreateAccessTokenDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (token: CreatedAccessToken) => void }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState('');
+  const [expiry, setExpiry] = useState('90');
+  const create = useMutation({
+    mutationFn: accessTokensApi.create,
+    onSuccess: async (token) => {
+      await queryClient.invalidateQueries({ queryKey: accessTokenKeys.list });
+      onCreated(token);
+    },
+  });
+  const check = useFormCheck(CreateAccessTokenSchema, { name, expiresInDays: expiry === NO_EXPIRY ? null : Number(expiry) }, create.error);
+  return <Modal title={t('pat_create')} onClose={onClose} busy={create.isPending}>
+    <form className="grid gap-4" noValidate onSubmit={check.submit((input) => create.mutate(input))}>
+      <Input label={t('pat_name')} required maxLength={100} autoFocus placeholder={t('pat_namePlaceholder')} description={t('pat_nameHint')}
+        value={name} onChange={(event) => setName(event.target.value)} {...check.field('name')} />
+      <Select label={t('pat_expiry')} value={expiry} onChange={setExpiry} error={check.error('expiresInDays')}
+        description={expiry === NO_EXPIRY ? t('pat_noExpiryWarning') : t('pat_expiryHint')}
+        options={[
+          ...ACCESS_TOKEN_EXPIRY_DAYS.map((days) => ({ value: String(days), label: t('pat_days', { count: days }) })),
+          { value: NO_EXPIRY, label: t('pat_noExpiry') },
+        ]} />
+      <ErrorNotice error={create.error} fields={check.shownAt} />
+      <FormActions submit={t('pat_create')} onClose={onClose} busy={create.isPending} />
+    </form>
+  </Modal>;
+}
+
+/** The new token, this once, and how to sign in with it. The command leaves the token out of shell history: the CLI asks for it. */
+function AccessTokenCreated({ token, onClose }: { token: CreatedAccessToken; onClose: () => void }) {
+  const { t } = useTranslation();
+  const login = `flarehub login --url ${window.location.origin}`;
+  return <Modal title={t('pat_created')} onClose={onClose}>
+    <div className="grid gap-4">
+      <Banner variant="alert" size="sm" description={t('tokenShownOnce')} />
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded-md bg-kumo-recessed px-3 py-2 font-mono text-xs" title={token.token}>{token.token}</code>
+        <CopyButton text={token.token} size="base" />
+      </div>
+      <div className="grid gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">{t('pat_signIn')}</span>
+          <CopyButton text={login} />
+        </div>
+        <JsonView value={login} />
+      </div>
+      <div className="flex justify-end"><Button variant="primary" onClick={onClose}>{t('done')}</Button></div>
+    </div>
+  </Modal>;
+}
+
+function AccessTokensCard() {
+  const { t } = useTranslation();
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<CreatedAccessToken | null>(null);
+  const tokens = useQuery({ queryKey: accessTokenKeys.list, queryFn: ({ signal }) => accessTokensApi.list(signal) });
+  const list = tokens.data?.tokens ?? [];
+  const revoke = (token: AccessTokenView) => deleteWithUndo<{ tokens: AccessTokenView[] }>({
+    queryKey: accessTokenKeys.list,
+    hide: (data) => ({ ...data, tokens: data.tokens.filter((item) => item.id !== token.id) }),
+    commit: () => accessTokensApi.revoke(token.id),
+    message: t('pat_revoked', { name: token.name }),
+  });
+  return <>
+    <FactorCard icon={TerminalWindowIcon} title={t('pat_title')} description={t('pat_description')}
+      badge={tokens.data && <Badge variant={list.length ? 'success' : 'neutral'}>{list.length}</Badge>}
+      action={<Button icon={PlusIcon} onClick={() => setCreating(true)}>{t('pat_create')}</Button>}>
+      <div className="border-t border-kumo-hairline">
+        {tokens.isPending ? <SkeletonRows rows={2} columns={5} /> : tokens.isError ? <PanelError error={tokens.error} retry={() => void tokens.refetch()} />
+          : !list.length ? <EmptyState icon={TerminalWindowIcon} title={t('pat_empty')} description={t('pat_emptyHint')} compact />
+            : <DataTable label={t('pat_title')} minWidth="58rem" columns={tableColumns(
+              [t('pat_name'), t('pat_prefix'), t('pat_lastUsed'), t('pat_expiry'), t('created'), <span className="sr-only">{t('actions')}</span>],
+              ['', '9rem', '11rem', '11rem', '11rem', '3.5rem'])}>
+              {list.map((token) => <Table.Row key={token.id}>
+                <Table.Cell><span className="block truncate font-medium">{token.name}</span></Table.Cell>
+                <Table.Cell><code className="font-mono text-xs text-kumo-subtle">{token.tokenPrefix}…</code></Table.Cell>
+                <Table.Cell className="text-kumo-subtle"><DateValue value={token.lastUsedAt} /></Table.Cell>
+                <Table.Cell className="text-kumo-subtle">{token.expiresAt === null
+                  ? <span className="text-kumo-subtle">{t('pat_noExpiry')}</span> : <DateValue value={token.expiresAt} />}</Table.Cell>
+                <Table.Cell className="text-kumo-subtle"><DateValue value={token.createdAt} /></Table.Cell>
+                <Table.Cell className="text-right">
+                  <RowActions actions={[{ label: t('pat_revoke'), icon: ProhibitIcon, danger: true, onSelect: () => revoke(token) }]} />
+                </Table.Cell>
+              </Table.Row>)}
+            </DataTable>}
+      </div>
+    </FactorCard>
+    {creating && <CreateAccessTokenDialog onClose={() => setCreating(false)} onCreated={(token) => { setCreating(false); setCreated(token); }} />}
+    {created && <AccessTokenCreated token={created} onClose={() => setCreated(null)} />}
+  </>;
+}
+
 export function SecurityPage() {
   const { t } = useTranslation();
   const user = usePrincipal();
@@ -199,6 +296,7 @@ export function SecurityPage() {
             </DataTable>}
       </div>
     </FactorCard>
+    <AccessTokensCard />
     {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
     {totpOpen && <TotpDialog enabled={user.totpEnabled} onClose={() => setTotpOpen(false)} />}
     {passkeyOpen && <PasskeyDialog onClose={() => setPasskeyOpen(false)} />}

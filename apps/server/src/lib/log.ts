@@ -13,8 +13,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 type Level = 'info' | 'warn' | 'error';
 
-/** What the current request is known by, for the code running on its behalf. */
-export const requestContext = new AsyncLocalStorage<{ requestId: string }>();
+/**
+ * What the current request is known by, for the code running on its behalf. `accessTokenId` is set once the request
+ * is authenticated with a personal access token, so the audit log can say which token acted.
+ */
+export const requestContext = new AsyncLocalStorage<{ requestId: string; accessTokenId?: string }>();
 
 export const currentRequestId = () => requestContext.getStore()?.requestId;
 

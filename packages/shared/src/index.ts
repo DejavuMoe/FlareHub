@@ -99,6 +99,8 @@ export * from './zone-settings';
 export * from './validation';
 export * from './mcp';
 export * from './dns';
+export * from './core-api';
+export * from './access-tokens';
 export * from './lists';
 export * from './snippets';
 export * from './custom-errors';

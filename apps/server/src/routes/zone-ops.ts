@@ -1,4 +1,4 @@
-import { CacheVariantsSchema, HttpBreakdownQuerySchema, UpdateCachePerformanceSchema } from '@flarehub/shared';
+import { CacheVariantsSchema, HttpBreakdownQuerySchema, PurgeCacheSchema, UpdateCachePerformanceSchema, type PurgeCacheResult } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
@@ -189,22 +189,6 @@ export const sslRoutes = new Hono<AppEnv>()
 // Cache — `/api/zones/:zoneId/cache`
 // ---------------------------------------------------------------------------------------
 
-const PurgeSchema = z
-  .object({
-    purge_everything: z.literal(true).optional(),
-    files: z
-      .array(z.union([z.string().url(), z.object({ url: z.string().url(), headers: z.record(z.string(), z.string()).optional() })]))
-      .min(1)
-      .max(500)
-      .optional(),
-    tags: z.array(z.string().min(1).max(1024)).min(1).max(100).optional(),
-    hosts: z.array(z.string().min(1).max(255)).min(1).max(100).optional(),
-    prefixes: z.array(z.string().min(1).max(1024)).min(1).max(100).optional(),
-  })
-  .refine((v) => Object.values(v).filter((x) => x !== undefined).length === 1, {
-    message: 'Specify exactly one of purge_everything, files, tags, hosts or prefixes',
-  });
-
 const CacheSettingsPatch = z
   .object({
     developmentMode: OnOff.optional(),
@@ -217,7 +201,7 @@ const CacheSettingsPatch = z
 export const cacheRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
-  .post('/purge', jsonBody(PurgeSchema), async (c) => {
+  .post('/purge', jsonBody(PurgeCacheSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'cache:purge');
     const body = c.req.valid('json');
     const mode = (Object.keys(body) as Array<keyof typeof body>).find((k) => body[k] !== undefined)!;
@@ -243,7 +227,7 @@ export const cacheRoutes = new Hono<AppEnv>()
         durationMs: Date.now() - started,
         ip: actor.ip ?? null,
       });
-      return c.json({ purged: mode, count, id: res.result?.id ?? null });
+      return c.json({ purged: mode, count, id: res.result?.id ?? null } satisfies PurgeCacheResult);
     } catch (err) {
       await recordAudit({
         actorUserId: actor.userId,

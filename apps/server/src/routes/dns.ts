@@ -1,4 +1,7 @@
-import { DnsRecordPatchSchema, DnsRecordSchema } from '@flarehub/shared';
+import {
+  DnsExportQuerySchema, DnsImportSchema, DnsListQuerySchema, DnsRecordPatchSchema, DnsRecordSchema,
+  type DnsDeleteResult, type DnsImportPreview, type DnsListResponse, type DnsWriteResult,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { hasCapability } from '../auth/rbac';
@@ -59,11 +62,7 @@ const RecordType = z
   .transform((s) => s.toUpperCase());
 
 
-const ListQuery = z.object({
-  refresh: z.enum(['true', 'false']).optional(),
-  type: z.string().trim().optional(),
-  q: z.string().trim().max(200).optional(),
-});
+const ListQuery = DnsListQuerySchema;
 
 const BatchSchema = z
   .object({
@@ -77,13 +76,8 @@ const BatchSchema = z
     if (v.action === 'set_ttl' && v.ttl === undefined) ctx.addIssue({ code: 'custom', path: ['ttl'], message: 'ttl is required' });
   });
 
-const ExportQuery = z.object({ format: z.enum(['bind', 'json']).default('bind') });
-
-const ImportSchema = z.object({
-  format: z.enum(['bind', 'json']),
-  content: z.union([z.string().max(5_000_000), z.array(z.unknown()), z.record(z.string(), z.unknown())]),
-  removeMissing: z.boolean().default(false),
-});
+const ExportQuery = DnsExportQuerySchema;
+const ImportSchema = DnsImportSchema;
 
 const ScanId = z.string().trim().min(1).max(32);
 const ScanReviewSchema = z
@@ -186,7 +180,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       syncedAt: lastDnsSync(ctx.zone.cfZoneId),
       revalidating: stale,
       records: filtered,
-    });
+    } satisfies DnsListResponse);
   })
 
   .post('/', jsonBody(DnsRecordSchema), async (c) => {
@@ -198,7 +192,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       summary: `Create ${input.type} ${input.name}`,
       beforeStates: new Map(),
     });
-    return c.json({ record: res.result.posts[0] ?? null, snapshotId: res.snapshotId }, 201);
+    return c.json({ record: res.result.posts[0] ?? null, snapshotId: res.snapshotId } satisfies DnsWriteResult, 201);
   })
 
   .get('/export', queryParams(ExportQuery), async (c) => {
@@ -219,7 +213,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
     const parsed = parseImport(body, ctx.zone.name);
     const current = await syncZoneDns(ctx);
     const diff = diffImport(current, parsed.records, ctx.zone.name);
-    return c.json({ zone: ctx.zone.name, removeMissing: body.removeMissing, parseErrors: parsed.errors, ...diff });
+    return c.json({ zone: ctx.zone.name, removeMissing: body.removeMissing, parseErrors: parsed.errors, ...diff } satisfies DnsImportPreview);
   })
 
   .post('/import/apply', jsonBody(ImportSchema), async (c) => {
@@ -353,7 +347,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       action: 'dns.update',
       summary: `Update record ${id} (${Object.keys(patch).join(', ')})`,
     });
-    return c.json({ record: res.result.patches[0] ?? null, snapshotId: res.snapshotId });
+    return c.json({ record: res.result.patches[0] ?? null, snapshotId: res.snapshotId } satisfies DnsWriteResult);
   })
 
   .delete('/:recordId', async (c) => {
@@ -364,7 +358,7 @@ export const zoneDnsRoutes = new Hono<AppEnv>()
       action: 'dns.delete',
       summary: `Delete record ${id}`,
     });
-    return c.json({ deleted: res.result.deletes.map((d) => d.id), snapshotId: res.snapshotId });
+    return c.json({ deleted: res.result.deletes.map((d) => d.id), snapshotId: res.snapshotId } satisfies DnsDeleteResult);
   });
 
 // ---------------------------------------------------------------------------------------

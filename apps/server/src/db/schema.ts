@@ -69,6 +69,25 @@ export const sessions = sqliteTable(
   (t) => [index('idx_sessions_user').on(t.userId)]
 );
 
+/** Personal access tokens: `Authorization: Bearer fhpat_…` for the CLI and scripts (migration 10). */
+export const personalAccessTokens = sqliteTable(
+  'personal_access_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    tokenPrefix: text('token_prefix').notNull(),
+    expiresAt: integer('expires_at'),
+    lastUsedAt: integer('last_used_at'),
+    revokedAt: integer('revoked_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_pat_user').on(t.userId)]
+);
+
 // 2. Cloudflare Credentials & Asset Cache
 export const cfCredentials = sqliteTable('cf_credentials', {
   id: text('id').primaryKey(),
@@ -158,6 +177,7 @@ export const auditLogs = sqliteTable(
     id: text('id').primaryKey(),
     actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
     actorMcpTokenId: text('actor_mcp_token_id'),
+    actorAccessTokenId: text('actor_access_token_id'),
     action: text('action').notNull(),
     targetScope: text('target_scope').notNull(),
     summary: text('summary').notNull(),

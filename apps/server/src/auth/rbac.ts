@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { GLOBAL_ONLY_CAPABILITIES, type Capability, type ScopeType } from '@flarehub/shared';
+import { GLOBAL_ONLY_CAPABILITIES, type Capability, type PrincipalView, type ScopeType } from '@flarehub/shared';
 import { db } from '../db';
 import { roles, userRoleBindings, users } from '../db/schema';
 
@@ -85,7 +85,7 @@ export function hasCapability(
   return false;
 }
 
-export function serializePrincipal(principal: AuthPrincipal) {
+export function serializePrincipal(principal: AuthPrincipal): PrincipalView {
   return {
     userId: principal.userId,
     email: principal.email,

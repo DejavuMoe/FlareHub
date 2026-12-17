@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
+import type { SnapshotView } from '@flarehub/shared';
 import { db } from '../db';
 import { configSnapshots } from '../db/workbench-tables';
 import { recordAudit } from '../audit/logger';
@@ -41,7 +42,7 @@ export interface SnapshotPayload {
 
 export type SnapshotRow = typeof configSnapshots.$inferSelect;
 
-export function serializeSnapshot(row: SnapshotRow, includeState = false) {
+export function serializeSnapshot(row: SnapshotRow, includeState = false): SnapshotView {
   const payload = JSON.parse(row.snapshotJson) as SnapshotPayload;
   return {
     id: row.id,
