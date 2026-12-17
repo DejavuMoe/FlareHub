@@ -153,6 +153,22 @@ describe('cross-origin writes', () => {
   });
 });
 
+describe('auth request bodies', () => {
+  test('an oversized sign-in body is refused before it is parsed', async () => {
+    const res = await app.request(`${URL_BASE}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'nobody@example.com', password: 'x'.repeat(128 * 1024) }),
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'Request body is too large' });
+  });
+
+  test('a normal sign-in body still reaches the handler', async () => {
+    expect((await login({})).status).toBe(401);
+  });
+});
+
 describe('client address', () => {
   test('X-Forwarded-For is ignored unless proxies are trusted, and then read from the right', () => {
     const header = '203.0.113.9, 198.51.100.7, 10.0.0.2';
