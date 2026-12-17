@@ -1,0 +1,24 @@
+{
+  "name": "flarehub-cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Command-line client for a running FlareHub server",
+  "type": "module",
+  "bin": {
+    "flarehub": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "bun src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "compile": "bun build --compile --minify src/index.ts --outfile dist/flarehub"
+  },
+  "dependencies": {
+    "@flarehub/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2",
+    "zod": "^4.6.7"
+  }
+}

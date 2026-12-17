@@ -195,6 +195,22 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(revoked.status === 401 || revoked.status === 403, 'a revoked MCP token is refused', `status ${revoked.status}`);
   }
 
+  // Personal access tokens (the flarehub CLI): a bearer on the REST API, without the session cookie.
+  const pat = await ctx.send('POST', '/api/access-tokens', { name: 'Verify CLI', expiresInDays: 1 }, { expect: 201 });
+  ctx.check(typeof pat?.token === 'string' && pat.token.startsWith('fhpat_'), 'an access token is created with its secret', '');
+  if (pat?.token) {
+    const bearer = (method: string, path: string, body?: unknown) => fetch(`${ctx.baseUrl}${path}`, {
+      method, headers: { Authorization: `Bearer ${pat.token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const me = await bearer('GET', '/api/auth/me');
+    ctx.check(me.status === 200 && (await me.json())?.accessToken?.id === pat.id, 'the API accepts an access token', `status ${me.status}`);
+    const minted = await bearer('POST', '/api/access-tokens', { name: 'child', expiresInDays: 1 });
+    ctx.check(minted.status === 403, 'an access token cannot create another', `status ${minted.status}`);
+    await ctx.send('DELETE', `/api/access-tokens/${pat.id}`);
+    const after = await bearer('GET', '/api/assets/zones');
+    ctx.check(after.status === 401, 'a revoked access token is refused', `status ${after.status}`);
+  }
+
   // ---- Notifications ---------------------------------------------------------------------------------------------------------
   const channels: any[] = (await ctx.get('/api/notifications/channels'))?.channels ?? [];
   ctx.check(channels.length === 3 && channels.some((c) => !c.enabled), 'three channels, one disabled', channels.map((c) => `${c.name}:${c.enabled}`).join(', '));

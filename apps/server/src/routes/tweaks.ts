@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { and, asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { ZONE_SETTINGS, findZoneSetting } from '@flarehub/shared';
+import { BulkJobListQuerySchema, ZONE_SETTINGS, findZoneSetting, type BulkJobDetail, type BulkJobSummary } from '@flarehub/shared';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { db } from '../db';
 import { driftMonitors } from '../db/drift-tables';
@@ -352,7 +352,7 @@ export const blueprintRoutes = new Hono<AppEnv>()
 // `/api/bulk-jobs`
 // ---------------------------------------------------------------------------------------
 
-function serializeJob(jobId: string) {
+function serializeJob(jobId: string): BulkJobDetail {
   const found = getBulkJob(jobId);
   if (!found) throw new ApiError(404, 'Bulk job not found');
   const { job, items } = found;
@@ -390,10 +390,7 @@ function serializeJob(jobId: string) {
 /** Whether the user sees every bulk job (an admin, or a global reader), not only the ones they started. */
 const seesAllJobs = (principal: AuthPrincipal) => hasCapability(principal, 'system:admin') || resolveScopeFilter(principal, 'asset:read').all;
 
-const JobListQuery = z.object({
-  status: z.enum(['active', 'finished']).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-});
+const JobListQuery = BulkJobListQuerySchema;
 
 export const bulkJobRoutes = new Hono<AppEnv>().use(requireAuth)
   // Recent jobs, newest first, without their items: the global job view.
@@ -409,7 +406,7 @@ export const bulkJobRoutes = new Hono<AppEnv>().use(requireAuth)
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(bulkJobs.createdAt)).limit(limit).all();
     return c.json({
-      jobs: rows.map(({ job, email, name }) => ({
+      jobs: rows.map(({ job, email, name }): BulkJobSummary => ({
         id: job.id,
         kind: job.kind,
         blueprintId: job.blueprintId,

@@ -50,7 +50,7 @@ ssh -N -L 3456:127.0.0.1:3456 user@your-server
 
 ## HTTPS 反向代理
 
-以下三种方式任选其一。若代理也在容器中，把它连入 FlareHub 的 Compose 网络，使用 `http://flarehub:3456` 作为上游，并可省略 FlareHub 的主机端口发布。确保 `/mcp` 的 `Authorization` 头和通知回调路径原样传给应用。
+以下三种方式任选其一。若代理也在容器中，把它连入 FlareHub 的 Compose 网络，使用 `http://flarehub:3456` 作为上游，并可省略 FlareHub 的主机端口发布。确保 `/mcp` 与 `/api` 的 `Authorization` 头（MCP Token 和命令行的访问令牌）以及通知回调路径原样传给应用。
 
 ### 客户端地址与 `FLAREHUB_TRUST_PROXY`
 
@@ -169,6 +169,35 @@ docker compose up -d
 - `FLAREHUB_LOG_REQUESTS=true`：为每个 `/api` 与 `/mcp` 请求写一行（方法、路径、状态码、耗时），健康检查除外。反向代理已有访问日志时不必开启。
 
 每个响应都带 `X-Request-Id`。上游代理传入的 `X-Request-Id` 若为 8–64 位的字母、数字、`.`、`_`、`-` 则沿用，方便与代理日志对应；否则由 FlareHub 生成。处理该请求期间写出的日志都带同一个 ID。界面遇到服务器内部错误时会显示这个 ID，拿它到日志里搜索即可定位。
+
+## 命令行客户端 `flarehub`
+
+`apps/cli` 是 FlareHub 的命令行客户端，通过 REST API 查看和操作实例：区域、DNS 记录（列出、添加、修改、删除、BIND 导入导出）、清除缓存、审计日志、批量任务、快照和漂移监控。它用个人访问令牌（`fhpat_…`）登录。令牌代表创建它的用户，权限始终跟随该用户当前的角色和范围，用户被停用后立即失效；令牌不能修改密码、两步验证和通行密钥，也不能再创建令牌。
+
+1. 在「设置 → 安全 → 访问令牌」创建令牌并选择有效期（默认 90 天）。令牌只显示一次，服务器只保存其哈希。
+2. 在仓库中执行 `pnpm install` 后即可用 `bun apps/cli/src/index.ts` 运行；也可以编译成不依赖 Bun 的单个可执行文件：
+
+```sh
+pnpm --filter flarehub-cli compile   # 生成 apps/cli/dist/flarehub
+```
+
+3. 登录后按需使用：
+
+```sh
+flarehub login --url https://flarehub.example.com   # 在终端粘贴令牌，不回显
+flarehub whoami
+flarehub zones ls --account "Northwind Trading"
+flarehub dns add example.com A www 192.0.2.10 --proxied
+flarehub dns export example.com -o example.com.zone
+flarehub cache purge example.com --url https://example.com/app.js
+flarehub audit ls --action dns. --since 24h --json
+```
+
+登录信息保存在 `~/.config/flarehub/config.json`（Windows 为 `%APPDATA%\flarehub\config.json`），文件权限 0600。脚本和 CI 中改用 `FLAREHUB_URL` 与 `FLAREHUB_TOKEN` 环境变量即可，无需登录；也可以 `echo "$TOKEN" | flarehub login --url …`，让令牌不进入 shell 历史。经 SSH 隧道使用时把 `--url` 指向 `http://127.0.0.1:3456`。
+
+`dns rm`、`dns import` 和 `cache purge --everything` 执行前会确认；在非交互环境必须加 `--yes`，否则以退出码 2 拒绝执行。所有命令都支持 `--json`。退出码：0 成功，1 错误，2 用法错误，3 未登录或无权限，4 对象不存在。服务器拒绝请求时，命令会显示服务器的错误信息和请求 ID，可按上节到日志中查找。
+
+通过令牌完成的写操作都会记入审计日志，并标明所用令牌的名称。令牌泄露时，在安全页吊销它，或在仍能使用它的机器上运行 `flarehub logout --revoke`。
 
 ## 轮换主密钥
 

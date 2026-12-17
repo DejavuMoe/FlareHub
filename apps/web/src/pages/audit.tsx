@@ -40,10 +40,13 @@ function filterQuery(filters: { action: string; status: StatusFilter; range: Ran
   return query;
 }
 
-/** Who did it, in words: a user's email, an MCP token by name, or a scheduled job. */
+/** Who did it, in words: a user's email (and the access token they used), an MCP token by name, or a scheduled job. */
 function actorLabel(entry: AuditEntry, t: TFunction) {
   if (entry.actorMcpTokenId) return t('au_mcpActor', { name: entry.actorMcpTokenName ?? entry.actorMcpTokenId });
-  return entry.actorEmail ?? entry.actorUserId ?? t('auditSystem');
+  const user = entry.actorEmail ?? entry.actorUserId;
+  // A personal access token (the CLI, a script) acts as its user; the token is named next to them.
+  if (user && entry.actorAccessTokenId) return t('au_tokenActor', { user, name: entry.actorAccessTokenName ?? entry.actorAccessTokenId });
+  return user ?? t('auditSystem');
 }
 
 /**

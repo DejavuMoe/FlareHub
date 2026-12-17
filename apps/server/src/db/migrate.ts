@@ -166,6 +166,27 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 11,
+    name: 'personal access tokens, and the token an audited action used',
+    up(sqlite) {
+      sqlite.exec(`
+        CREATE TABLE personal_access_tokens (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          token_prefix TEXT NOT NULL,
+          expires_at INTEGER,
+          last_used_at INTEGER,
+          revoked_at INTEGER,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_pat_user ON personal_access_tokens(user_id);
+        ALTER TABLE audit_logs ADD COLUMN actor_access_token_id TEXT;
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {

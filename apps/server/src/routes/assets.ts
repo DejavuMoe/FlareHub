@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { ZonesQuerySchema, type AccountView, type ZoneView } from '@flarehub/shared';
 import { db, sqlite } from '../db';
 import { inArray } from 'drizzle-orm';
 import { cfAccounts, cfZones } from '../db/schema';
@@ -10,7 +11,7 @@ import { queryParams, type AppEnv } from '../lib/http';
 
 type ZoneRow = typeof cfZones.$inferSelect;
 
-function serializeZone(z: ZoneRow, accountName: string | undefined) {
+function serializeZone(z: ZoneRow, accountName: string | undefined): ZoneView {
   return {
     id: z.id,
     cfZoneId: z.cfZoneId,
@@ -80,11 +81,6 @@ interface FtsRow {
   rank: number;
 }
 
-const ZonesQuerySchema = z.object({
-  accountId: z.string().trim().min(1).optional(),
-  q: z.string().trim().optional(),
-});
-
 const SearchQuerySchema = z.object({
   q: z.string().trim().min(1).max(200),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -104,7 +100,7 @@ export const assetRoutes = new Hono<AppEnv>()
     const accounts = latestBy(db.select().from(cfAccounts).all(), (a) => a.cfAccountId)
       .filter((a) => canAccessAccount(principal, a.cfAccountId, zoneAccountIds))
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((a) => ({
+      .map((a): AccountView => ({
         id: a.id,
         cfAccountId: a.cfAccountId,
         name: a.name,

@@ -5,7 +5,7 @@ import { AUDIT_EXPORT_LIMIT, AuditExportQuerySchema, type AuditFilterSchema, Aud
 import { recordAudit } from '../audit/logger';
 import { db } from '../db';
 import { mcpTokens } from '../db/mcp-tables';
-import { auditLogs, cfZones, users } from '../db/schema';
+import { auditLogs, cfZones, personalAccessTokens, users } from '../db/schema';
 import { hasCapability, type AuthPrincipal } from '../auth/rbac';
 import { resolveScopeFilter } from '../auth/scope';
 import { requireAuth } from '../auth/session';
@@ -66,6 +66,8 @@ function selectEntries(where: SQL | undefined, limit: number, offset = 0): Audit
       actorEmail: users.email,
       actorMcpTokenId: auditLogs.actorMcpTokenId,
       actorMcpTokenName: mcpTokens.name,
+      actorAccessTokenId: auditLogs.actorAccessTokenId,
+      actorAccessTokenName: personalAccessTokens.name,
       action: auditLogs.action,
       targetScope: auditLogs.targetScope,
       summary: auditLogs.summary,
@@ -78,6 +80,7 @@ function selectEntries(where: SQL | undefined, limit: number, offset = 0): Audit
     .from(auditLogs)
     .leftJoin(users, eq(auditLogs.actorUserId, users.id))
     .leftJoin(mcpTokens, eq(auditLogs.actorMcpTokenId, mcpTokens.id))
+    .leftJoin(personalAccessTokens, eq(auditLogs.actorAccessTokenId, personalAccessTokens.id))
     .where(where)
     .orderBy(desc(auditLogs.createdAt), sql`${auditLogs}.rowid DESC`)
     .limit(limit)
@@ -97,7 +100,8 @@ export function csvField(value: unknown): string {
 export function toCsv(entries: AuditEntry[]): string {
   const lines = [CSV_COLUMNS.join(',')];
   for (const entry of entries) {
-    const actor = entry.actorEmail ?? (entry.actorMcpTokenId ? `mcp:${entry.actorMcpTokenName ?? entry.actorMcpTokenId}` : entry.actorUserId ?? 'system');
+    const who = entry.actorEmail ?? (entry.actorMcpTokenId ? `mcp:${entry.actorMcpTokenName ?? entry.actorMcpTokenId}` : entry.actorUserId ?? 'system');
+    const actor = entry.actorAccessTokenId ? `${who} (token ${entry.actorAccessTokenName ?? entry.actorAccessTokenId})` : who;
     lines.push(CSV_COLUMNS.map((column) => csvField(column === 'actor' ? actor : column === 'createdAt' ? new Date(entry.createdAt).toISOString() : entry[column])).join(','));
   }
   // A BOM so spreadsheet apps read the UTF-8 (Chinese summaries, IDNs) correctly.
