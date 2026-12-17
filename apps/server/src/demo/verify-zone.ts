@@ -1044,8 +1044,10 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   ctx.check(paused?.zone?.paused === true, 'pausing a zone', JSON.stringify(paused).slice(0, 160));
   await ctx.send('PATCH', base, { paused: false });
   await ctx.send('PUT', `${base}/analytics/archive-policy`, { enabled: true, granularity: 'day', retentionDays: 90 });
-  await ctx.send('POST', `${base}/analytics/archive-now`);
-  await ctx.get(`${base}/analytics?range=archive`);
+  const pulled = await ctx.send('POST', `${base}/analytics/archive-now`);
+  ctx.check(pulled?.pulled?.security > 0 && pulled.policy?.lastError === null, 'an archive pull keeps security events', JSON.stringify(pulled).slice(0, 200));
+  const archived = await ctx.get(`${base}/analytics?range=archive`);
+  ctx.check(archived?.security?.length > 0 && archived.totals?.securityEvents > 0, 'the archive serves security events', JSON.stringify(archived?.totals).slice(0, 200));
   await ctx.send('PUT', `${base}/analytics/archive-policy`, { enabled: false, granularity: 'day', retentionDays: 365 });
 
   // Snapshots: the writes above produced restore points.

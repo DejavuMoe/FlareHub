@@ -1,6 +1,10 @@
 /** Observatory 测速（分析 → 测速）。键与 ../en/observatory.ts 一致。 */
 export const zhCNObservatory = {
   an_sections: "分析分区",
+  an_securityEvents: "安全事件 · {{total}}",
+  an_securityAll: "全部事件",
+  an_securityBlocked: "已拦截",
+  an_securitySampled: "部分时段基于抽样事件估算",
   an_view_traffic: "流量",
   an_view_speed: "测速",
   sp_pages: "已测试的页面",

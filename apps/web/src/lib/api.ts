@@ -1020,6 +1020,8 @@ export interface ZoneAnalytics {
   until: string | null;
   http: HttpPoint[];
   dns: DnsPoint[];
+  /** Archived security events per action class (archive only). `sample`: estimated on plans without exact counts. */
+  security?: Array<{ ts: number; block: number; challenge: number; other: number; basis: 'groups' | 'sample' }>;
   totals: {
     requests: number;
     cachedRequests: number;
@@ -1029,6 +1031,7 @@ export interface ZoneAnalytics {
     threats: number;
     dnsQueries: number;
     statusCodes: Record<string, number>;
+    securityEvents?: number;
   };
   notes: string[];
   policy?: ArchivePolicy;
@@ -1042,7 +1045,7 @@ export const analyticsApi = {
   setPolicy: (zoneId: string, patch: Partial<Pick<ArchivePolicy, 'enabled' | 'granularity' | 'retentionDays'>>) =>
     api<{ policy: ArchivePolicy }>(zonePath(zoneId, '/analytics/archive-policy'), { method: 'PUT', body: patch }),
   archiveNow: (zoneId: string) =>
-    api<{ pulled: { http: number; dns: number; pruned: number }; policy: ArchivePolicy }>(
+    api<{ pulled: { http: number; dns: number; security: number; pruned: number }; policy: ArchivePolicy }>(
       zonePath(zoneId, '/analytics/archive-now'), { method: 'POST' },
     ),
 };

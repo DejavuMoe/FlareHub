@@ -4,6 +4,7 @@ import { RateLimitExceededError } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { findZone, zoneContextFor, type ZoneContext } from './zone-context';
 import { log } from '../lib/log';
+import { readSecurityEvents, type SeriesPoint } from './security-events';
 
 /**
  * M3 basic analytics over the Cloudflare GraphQL Analytics API (Free-plan datasets
@@ -268,11 +269,31 @@ export function setArchivePolicy(
   return getArchivePolicy(cfZoneId);
 }
 
+export interface SecurityPoint extends SeriesPoint {
+  /** `groups`: exact counts; `sample`: estimated from sampled events (plans without the grouped dataset). */
+  basis: 'groups' | 'sample';
+}
+
+/**
+ * Hourly security event counts since the last pull: the last day when it was recent, else the last week (as far as
+ * the zone's plan reaches). The current hour is still filling and is left for the next pull.
+ */
+async function fetchSecuritySeries(ctx: ZoneContext, lastPulledAt: number | null, now: number): Promise<SecurityPoint[]> {
+  const range = lastPulledAt && now - lastPulledAt < DAY - HOUR ? '24h' : '7d';
+  const overview = await readSecurityEvents(ctx, { range, filters: {} }, now);
+  if (!overview.available) return [];
+  const current = floorTo(now, HOUR);
+  return overview.series
+    // Whole hours only: a bucket that starts before the window holds part of its hour and would overwrite a full one.
+    .filter((point) => point.ts < current && point.ts >= Date.parse(overview.since))
+    .map((point) => ({ ...point, basis: overview.basis }));
+}
+
 /**
  * Pulls new GraphQL buckets since the last pull into the local archive tables and prunes rows
  * older than the retention period. Returns the number of HTTP / DNS buckets written.
  */
-export async function runArchivePull(ctx: ZoneContext, now = Date.now()): Promise<{ http: number; dns: number; pruned: number }> {
+export async function runArchivePull(ctx: ZoneContext, now = Date.now()): Promise<{ http: number; dns: number; security: number; pruned: number }> {
   const policy = getArchivePolicy(ctx.zone.cfZoneId);
   const granularity = policy.granularity;
   try {
@@ -285,6 +306,17 @@ export async function runArchivePull(ctx: ZoneContext, now = Date.now()): Promis
     const dnsUntil = floorTo(now, HOUR);
     const dnsSince = Math.max(dnsUntil - DNS_MAX_WINDOW_MS, policy.lastPulledAt ? floorTo(policy.lastPulledAt, HOUR) - HOUR : 0);
     const dns = dnsUntil > dnsSince ? await fetchDnsSeries(ctx, 'hour', dnsSince, dnsUntil) : [];
+
+    // Security events: hourly counts per action class. A zone whose credential cannot read them keeps archiving
+    // HTTP and DNS; the failure is kept as the policy's last error.
+    let security: SecurityPoint[] = [];
+    let securityError: string | null = null;
+    try {
+      security = await fetchSecuritySeries(ctx, policy.lastPulledAt, now);
+    } catch (err) {
+      if (err instanceof RateLimitExceededError) throw err;
+      securityError = `Security events: ${sanitizeUpstreamMessage(err, [ctx.auth.secret])}`;
+    }
 
     const cutoff = now - policy.retentionDays * DAY;
     let pruned = 0;
@@ -306,16 +338,24 @@ export async function runArchivePull(ctx: ZoneContext, now = Date.now()): Promis
            rcode_json = excluded.rcode_json, qtype_json = excluded.qtype_json`
       );
       for (const p of dns) upDns.run(ctx.zone.cfZoneId, p.ts, p.queryCount, JSON.stringify(p.rcodes), JSON.stringify(p.qtypes));
+      const upSecurity = sqlite.prepare(
+        `INSERT INTO analytics_security_series (cf_zone_id, bucket_ts, block, challenge, other, basis)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(cf_zone_id, bucket_ts) DO UPDATE SET block = excluded.block, challenge = excluded.challenge,
+           other = excluded.other, basis = excluded.basis`
+      );
+      for (const p of security) upSecurity.run(ctx.zone.cfZoneId, p.ts, p.block, p.challenge, p.other, p.basis);
       pruned += sqlite.run('DELETE FROM analytics_http_series WHERE cf_zone_id = ? AND bucket_ts < ?', [ctx.zone.cfZoneId, cutoff]).changes;
       pruned += sqlite.run('DELETE FROM analytics_dns_series WHERE cf_zone_id = ? AND bucket_ts < ?', [ctx.zone.cfZoneId, cutoff]).changes;
+      pruned += sqlite.run('DELETE FROM analytics_security_series WHERE cf_zone_id = ? AND bucket_ts < ?', [ctx.zone.cfZoneId, cutoff]).changes;
       sqlite.run(
         `INSERT INTO analytics_archive_policies (cf_zone_id, enabled, granularity, retention_days, last_pulled_at, last_error, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, ?)
-         ON CONFLICT(cf_zone_id) DO UPDATE SET last_pulled_at = excluded.last_pulled_at, last_error = NULL`,
-        [ctx.zone.cfZoneId, policy.enabled ? 1 : 0, granularity, policy.retentionDays, now, now]
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(cf_zone_id) DO UPDATE SET last_pulled_at = excluded.last_pulled_at, last_error = excluded.last_error`,
+        [ctx.zone.cfZoneId, policy.enabled ? 1 : 0, granularity, policy.retentionDays, now, securityError, now]
       );
     })();
-    return { http: http.length, dns: dns.length, pruned };
+    return { http: http.length, dns: dns.length, security: security.length, pruned };
   } catch (err) {
     sqlite.run(
       `INSERT INTO analytics_archive_policies (cf_zone_id, enabled, granularity, retention_days, last_error, updated_at)
@@ -336,6 +376,14 @@ interface HttpSeriesRow {
   cached_bytes: number;
   threats: number;
   status_json: string;
+}
+
+interface SecuritySeriesRow {
+  bucket_ts: number;
+  block: number;
+  challenge: number;
+  other: number;
+  basis: string;
 }
 
 interface DnsSeriesRow {
@@ -370,7 +418,21 @@ export function getArchivedAnalytics(cfZoneId: string) {
       rcodes: JSON.parse(r.rcode_json) as Record<string, number>,
       qtypes: JSON.parse(r.qtype_json) as Record<string, number>,
     }));
-  const first = Math.min(http[0]?.ts ?? Infinity, dns[0]?.ts ?? Infinity);
+  const unit = policy.granularity === 'hour' ? HOUR : DAY;
+  const rolled = new Map<number, SecurityPoint>();
+  for (const r of sqlite
+    .query<SecuritySeriesRow, [string]>('SELECT * FROM analytics_security_series WHERE cf_zone_id = ? ORDER BY bucket_ts')
+    .all(cfZoneId)) {
+    const ts = floorTo(r.bucket_ts, unit);
+    const point = rolled.get(ts) ?? { ts, block: 0, challenge: 0, other: 0, basis: 'groups' as const };
+    point.block += r.block;
+    point.challenge += r.challenge;
+    point.other += r.other;
+    if (r.basis === 'sample') point.basis = 'sample';
+    rolled.set(ts, point);
+  }
+  const security = [...rolled.values()];
+  const first = Math.min(http[0]?.ts ?? Infinity, dns[0]?.ts ?? Infinity, security[0]?.ts ?? Infinity);
   return {
     range: 'archive' as const,
     source: 'archive' as const,
@@ -379,7 +441,8 @@ export function getArchivedAnalytics(cfZoneId: string) {
     until: policy.lastPulledAt ? new Date(policy.lastPulledAt).toISOString() : null,
     http,
     dns,
-    totals: totalsOf(http, dns),
+    security,
+    totals: { ...totalsOf(http, dns), securityEvents: security.reduce((n, p) => n + p.block + p.challenge + p.other, 0) },
     policy,
     notes: policy.enabled ? [] : ['Local archival is disabled for this zone; enable it in the archive policy.'],
   };
