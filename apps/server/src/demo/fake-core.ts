@@ -1,5 +1,5 @@
 import { PLAN_NAMES, zoneApiObject, type DemoAccount, type DemoZone } from './data';
-import { fail, ok, page, route } from './router';
+import { fail, ok, page, route, type IssuedToken } from './router';
 import { hex, newId, nowIso } from './util';
 
 /**
@@ -27,6 +27,10 @@ function tokenStatus(account: DemoAccount): Record<string, unknown> {
   };
 }
 
+function issuedStatus({ id, status, not_before, expires_on }: IssuedToken): Record<string, unknown> {
+  return { id, status, not_before, expires_on };
+}
+
 /** Hooks run after a zone was created or deleted (other modules keep per-zone state). */
 const zoneCreatedHooks: Array<(zone: DemoZone) => void> = [];
 const zoneDeletedHooks: Array<(zone: DemoZone) => void> = [];
@@ -39,11 +43,14 @@ export function onZoneDeleted(hook: (zone: DemoZone) => void): void {
 
 export function registerCoreRoutes(): void {
   // --- Identity ---------------------------------------------------------------------------
+  // A token issued through the fake token API answers for itself, from the list it belongs to.
   route('GET', '/user/tokens/verify', (req) => {
+    if (req.token) return req.token.owner === 'user' ? issuedStatus(req.token) : fail(401, 1000, 'Invalid API Token');
     if (req.account.credential.authType !== 'user_token') fail(401, 1000, 'Invalid API Token');
     return tokenStatus(req.account);
   });
   route('GET', '/accounts/:accountId/tokens/verify', (req) => {
+    if (req.token) return req.token.owner === 'account' ? issuedStatus(req.token) : fail(401, 1000, 'Invalid API Token');
     if (req.account.credential.authType === 'global_key') fail(400, 6003, 'Invalid request headers');
     return tokenStatus(req.account);
   });
