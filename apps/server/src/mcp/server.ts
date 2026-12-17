@@ -35,7 +35,8 @@ import {
 import { API_SHIELD_LIMITS, serializeDiscovered, serializeOperation, serializeSchema } from '../services/api-shield';
 import { pageShieldState, variantsState } from '../services/zone-resources';
 import { SPEED_PATH, serializeAvailability, serializePage } from '../services/observatory';
-import { findDnsRecords, guardOperation, guardRead, resolveZone, type Operation } from './guardrails';
+import { findDnsRecords, guardOperation, guardRead, resolveAccount, resolveZone, type Operation } from './guardrails';
+import { serializeWidget } from '../services/turnstile';
 import { inspectOpenApi, methods, rawInput, rawOperation, searchOpenApi } from './openapi';
 import { McpError, resourceId, type McpIdentity } from './tokens';
 
@@ -100,6 +101,11 @@ function searchAssets(identity: McpIdentity, query: string, limit: number) {
   return { results };
 }
 
+function operationForAccount(cfAccountId: string, operation: Omit<Operation, 'cfZoneId' | 'cfAccountId' | 'credentialId'>): Operation {
+  const account = resolveAccount(cfAccountId);
+  return { ...operation, kind: 'account_read', cfAccountId: account.cfAccountId, credentialId: account.credentialId };
+}
+
 function operationForZone(zone: ReturnType<typeof resolveZone>, operation: Omit<Operation, 'cfZoneId' | 'cfAccountId' | 'credentialId'>): Operation {
   return { ...operation, cfZoneId: zone.cfZoneId, cfAccountId: zone.cfAccountId, credentialId: zone.credentialId };
 }
@@ -130,6 +136,17 @@ export function createMcpServer(identity: McpIdentity) {
         ({ cfZoneId, cfAccountId, name, status, planId, planName }));
       return { zones };
     }));
+  server.registerTool('list_turnstile_widgets', {
+    description: 'List the Turnstile widgets of an account: sitekey, hosts, mode, pre-clearance level, region and Enterprise options. Secrets are never returned',
+    inputSchema: { account_id: resourceId },
+  }, ({ account_id }) => reply(async () => {
+    const { result } = await guardOperation(identity, operationForAccount(account_id, {
+      kind: 'account_read', tool: 'list_turnstile_widgets', method: 'GET', path: `/accounts/${account_id}/challenges/widgets`,
+      query: { per_page: 50, order: 'created_on', direction: 'desc' },
+    }));
+    const widgets = (Array.isArray(result) ? result : []).map(serializeWidget).filter((widget) => widget !== null);
+    return { widgets };
+  }));
   server.registerTool('search_assets', { description: 'Search visible accounts, zones and DNS records',
     inputSchema: { query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(100).default(20) } },
     ({ query, limit }) => reply(() => searchAssets(identity, query, limit)));
