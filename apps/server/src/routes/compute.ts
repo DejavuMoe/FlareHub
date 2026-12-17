@@ -18,6 +18,7 @@ import {
 } from '../services/compute';
 import { accountFromRequest, assertPathSegment, auditedWrite, type AccountContext } from '../services/dev-platform';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
+import { tailStream } from './worker-tail';
 
 /** Capability required for every Workers / Pages write (scripts, settings, routes, projects …). */
 export const COMPUTE_WRITE_CAPABILITY = 'platform:write' as const;
@@ -70,6 +71,8 @@ export const computeAccountRoutes = new Hono<AppEnv>()
     return c.json(await accountWrite(c, 'workers.script.delete', (ctx) => `Delete Worker ${name} on ${ctx.name}`,
       (ctx) => deleteWorker(ctx, name)));
   })
+
+  .get('/workers/:scriptName/tail', tailStream)
 
   // ---------------------------------------------------------------- Workers: settings, variables, secrets
   .get('/workers/:scriptName/settings', async (c) => {

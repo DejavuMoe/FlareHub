@@ -7,6 +7,8 @@ import { registerFakeRoutes } from './fake-routes';
 import { refusedLookups } from './offline';
 import { dispatch, onUpstreamCall, stats, type FetchLike } from './router';
 import { hex, sleep } from './util';
+import { setTailConnector } from '../services/worker-tail';
+import { demoTailConnector } from './fake-compute';
 
 /**
  * Installs the stateful in-memory fake Cloudflare API on every outbound seam of the server:
@@ -116,6 +118,7 @@ export function installFakeCloudflare(): void {
 
   setCloudflareFetch(dispatch);
   setOpenApiFetch(openApiFetch);
+  setTailConnector(demoTailConnector);
   globalThis.fetch = Object.assign(guardedFetch, { preconnect: () => undefined }) as unknown as typeof fetch;
 
   // The local limiter mirrors Cloudflare's 1,200 requests / 5 minutes per identity. A demo

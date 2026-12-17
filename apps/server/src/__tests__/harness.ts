@@ -88,6 +88,8 @@ export async function demoHarness(name: string) {
   cfRateLimiter.reset();
   registerFakeRoutes();
   setLatencyEnabled(false);
+  const { setTailConnector } = await import('../services/worker-tail');
+  setTailConnector((await import('../demo/fake-compute')).demoTailConnector);
 
   const calls: UpstreamCall[] = [];
   const overrides: Override[] = [];
@@ -141,6 +143,13 @@ export async function demoHarness(name: string) {
       }
       return { status: response.status, body: parsed, headers: response.headers };
     }
+
+    /** The raw response of a GET, for a stream the test reads part of; abort `signal` to hang up. */
+    open = (path: string, signal?: AbortSignal) => {
+      const sent = new Headers();
+      if (this.cookies.size) sent.set('cookie', [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; '));
+      return app.request(ORIGIN + path, { headers: sent, signal });
+    };
 
     get = (path: string) => this.request('GET', path);
     post = (path: string, body: unknown = {}) => this.request('POST', path, body);
@@ -216,6 +225,7 @@ export async function demoHarness(name: string) {
       ).all(action),
     cleanup() {
       setCloudflareFetch();
+      setTailConnector(null);
       setLatencyEnabled(true);
       cfRateLimiter.reset();
       try {
