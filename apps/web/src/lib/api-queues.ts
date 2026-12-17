@@ -3,7 +3,7 @@
  * message tools. Message bodies come back only from a preview or a pull, never with a list or a detail.
  */
 import type {
-  CreateQueueInput, PushQueueMessageInput, Queue, QueueConsumer, QueueConsumerInput, QueueMessage, QueueMetrics, QueuePurgeStatus,
+  AckQueueMessagesInput, CreateQueueInput, PushQueueMessageInput, Queue, QueueConsumer, QueueConsumerInput, QueueMessage, QueueMetrics, QueuePulledMessages, QueuePurgeStatus,
   UpdateQueueSettingsInput,
 } from '@flarehub/shared';
 import { api, endpoint } from './api';
@@ -19,11 +19,7 @@ export const queueKeys = {
   detail: (accountId: string, queueId: string) => ['account', accountId, 'queues', queueId] as const,
 };
 
-export interface PulledMessages {
-  messages: QueueMessage[];
-  visibilityTimeoutMs: number;
-  backlogCount: number | null;
-}
+export type { QueuePulledMessages as PulledMessages };
 
 export const queuesApi = {
   list: (accountId: string, signal?: AbortSignal) => api<{ queues: Queue[] }>(base(accountId), { signal }),
@@ -49,7 +45,7 @@ export const queuesApi = {
   removeMessages: (accountId: string, queueId: string, refs: string[]) =>
     api<{ removed: number; warnings: string[] }>(queueBase(accountId, queueId) + '/messages/remove', { method: 'POST', body: { refs } }),
   pull: (accountId: string, queueId: string, batchSize: number, visibilityTimeoutMs: number) =>
-    api<PulledMessages>(queueBase(accountId, queueId) + '/messages/pull', { method: 'POST', body: { batchSize, visibilityTimeoutMs } }),
-  ack: (accountId: string, queueId: string, input: { acks?: string[]; retries?: Array<{ leaseId: string; delaySeconds?: number }> }) =>
+    api<QueuePulledMessages>(queueBase(accountId, queueId) + '/messages/pull', { method: 'POST', body: { batchSize, visibilityTimeoutMs } }),
+  ack: (accountId: string, queueId: string, input: AckQueueMessagesInput) =>
     api<{ acked: number; retried: number; warnings: string[] }>(queueBase(accountId, queueId) + '/messages/ack', { method: 'POST', body: input }),
 };

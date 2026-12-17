@@ -1,6 +1,6 @@
 import type {
   CreateQueueInput, Queue, QueueConsumer, QueueConsumerInput, QueueJurisdiction, QueueMessage, QueueMetrics, QueueProducer,
-  QueuePurgeStatus, UpdateQueueSettingsInput,
+  QueuePulledMessages, QueuePurgeStatus, UpdateQueueSettingsInput,
 } from '@flarehub/shared';
 import {
   AckQueueMessagesSchema, CreateQueueSchema, PeekQueueMessagesSchema, PullQueueMessagesSchema, PushQueueMessageSchema, QUEUE_DEFAULTS,
@@ -426,7 +426,7 @@ export async function removeMessages(ctx: AccountContext, actor: Actor, queueId:
  * Leases messages as an HTTP pull consumer: until each is acknowledged, retried or its lease runs out, no other
  * consumer receives it, and the pull counts as a delivery attempt.
  */
-export async function pullMessages(ctx: AccountContext, actor: Actor, queueId: string, input: unknown): Promise<{ messages: QueueMessage[]; visibilityTimeoutMs: number; backlogCount: number | null }> {
+export async function pullMessages(ctx: AccountContext, actor: Actor, queueId: string, input: unknown): Promise<QueuePulledMessages> {
   const queue = await readQueue(ctx, queueId);
   const parsed = PullQueueMessagesSchema.parse(input);
   return auditedWrite(

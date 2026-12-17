@@ -3,7 +3,7 @@
  * public access, CORS, lifecycle, bucket lock, event notifications, Sippy migration, usage and settings. Account usage
  * against the free tier sits above the bucket list.
  */
-import { FORMATS } from '@flarehub/shared';
+import { FORMATS, type R2BucketCreateInput } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Input } from '@cloudflare/kumo/components/input';
@@ -21,7 +21,7 @@ import { CopyButton } from '../components/workbench-ui';
 import { queryClient } from '../lib/api';
 import {
   R2_JURISDICTIONS, R2_LOCATION_HINTS, R2_STORAGE_CLASSES, decodeBucketRef, encodeBucketRef, storageApi, storageKeys,
-  type BucketRef, type R2Bucket, type R2Jurisdiction,
+  type BucketRef, type R2Bucket, type R2Jurisdiction, type R2StorageClass,
 } from '../lib/api-storage';
 import { notify } from '../lib/toast';
 import { R2ObjectsTab } from './storage/r2-objects';
@@ -63,8 +63,8 @@ function CreateBucketDialog({ accountId, initialJurisdiction, onClose, onCreated
     mutationFn: () => storageApi.r2Create(accountId, {
       name,
       jurisdiction: scoped ? jurisdiction : undefined,
-      locationHint: !scoped && hint ? hint : undefined,
-      storageClass,
+      locationHint: !scoped && hint ? hint as R2BucketCreateInput['locationHint'] : undefined,
+      storageClass: storageClass as R2StorageClass,
     }),
     onSuccess: async () => {
       notify.success(t('sto_r2BucketCreated'), name);

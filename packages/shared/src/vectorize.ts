@@ -86,6 +86,11 @@ export interface VectorizeMetadataIndex {
   indexType: VectorizeMetadataType;
 }
 
+export interface VectorizeIndexDetail {
+  index: VectorizeIndex;
+  metadataIndexes: VectorizeMetadataIndex[];
+}
+
 export interface VectorizeVector {
   id: string;
   namespace: string | null;

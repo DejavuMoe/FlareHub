@@ -154,6 +154,13 @@ export interface WorkflowInstanceSummary {
   triggerSource: WorkflowTriggerSource;
 }
 
+/** One page of instances, newest first; `cursor` continues where the page stopped. */
+export interface WorkflowInstancePage {
+  instances: WorkflowInstanceSummary[];
+  cursor: string | null;
+  totalCount: number | null;
+}
+
 export interface WorkflowError {
   name: string;
   message: string;

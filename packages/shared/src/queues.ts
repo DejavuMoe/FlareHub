@@ -129,6 +129,7 @@ export const AckQueueMessagesSchema = z.object({
   acks: z.array(LeaseId).max(100).default([]),
   retries: z.array(z.object({ leaseId: LeaseId, delaySeconds: int(QUEUE_LIMITS.retryDelay).optional() }).strict()).max(100).default([]),
 }).strict().refine((value) => value.acks.length + value.retries.length > 0, { message: 'Nothing to acknowledge', ...keyed('nothingToUpdate') });
+export type AckQueueMessagesInput = z.input<typeof AckQueueMessagesSchema>;
 
 /** Deletes peeked messages by their refs. */
 export const RemoveQueueMessagesSchema = z.object({ refs: z.array(z.string().min(1).max(4096)).min(1).max(100) }).strict();
@@ -194,6 +195,13 @@ export interface QueueMessage {
   ref?: string;
   /** Pulled messages: the lease to acknowledge or retry it with. */
   leaseId?: string;
+}
+
+/** Messages leased by a pull (`POST …/messages/pull`): acknowledge or retry them before the lease runs out. */
+export interface QueuePulledMessages {
+  messages: QueueMessage[];
+  visibilityTimeoutMs: number;
+  backlogCount: number | null;
 }
 
 export interface QueuePurgeStatus {

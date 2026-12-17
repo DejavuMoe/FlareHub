@@ -2,6 +2,15 @@
  * KV, D1 and R2 (storage) operations for the Developer Platform pages.
  * Shared account plumbing (context, redaction, raw transport, audit) lives in ./dev-platform.
  */
+import {
+  D1_EXECUTE_MAX_SQL_LENGTH, D1_JURISDICTIONS, D1_LOCATION_HINTS, KV_BULK_DELETE_MAX, KV_JURISDICTIONS, KV_WRITE_LIMIT_BYTES, R2_BULK_DELETE_MAX,
+  R2_CORS_METHODS, R2_DOWNLOAD_LIMIT_BYTES, R2_JURISDICTIONS, R2_LOCATION_HINTS, R2_NOTIFICATION_ACTIONS, R2_STORAGE_CLASSES, R2_UPLOAD_LIMIT_BYTES,
+  type D1Bookmark, type D1Database, type D1DatabaseDetail, type D1Meta, type D1Param, type D1QueryResult as D1ReadOnlyResult, type D1RestoreResult,
+  type D1Rows, type D1RowCounts, type D1Statement, type D1Table, type D1TableSchema, type KvBulkDeleteResult, type KvKeyPage, type KvNamespace,
+  type KvValue, type R2AgeOrDate, type R2Bucket, type R2BucketPage, type R2CorsRule, type R2CustomDomain, type R2DeleteObjectsResult,
+  type R2Jurisdiction, type R2LifecycleRule, type R2LockCondition, type R2LockRule, type R2ManagedDomain, type R2NotificationQueue, type R2Object,
+  type R2ObjectList, type R2UploadResult,
+} from '@flarehub/shared';
 import { cfFetch, cfFetchAll, cfSendOk, CloudflareApiError, readEnvelope, type CfEnvelope, type CfResultInfo } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { accountPath, cfRaw, readCapped, seg, str, type AccountContext } from './dev-platform';
@@ -102,19 +111,20 @@ export function attachmentHeaders(filename: string, size: number | null): Record
 
 /** KV value previews are capped so a large value cannot exhaust server memory. */
 export const KV_PREVIEW_LIMIT_BYTES = 64 * 1024;
-/** Largest value accepted for writes from the UI (Cloudflare's own limit is 25 MiB). */
-export const KV_WRITE_LIMIT_BYTES = 1024 * 1024;
 /** Cloudflare's KV value limit; downloads stream through the server up to this size. */
 export const KV_DOWNLOAD_LIMIT_BYTES = 25 * 1024 * 1024;
-/** Keys per bulk delete request (Cloudflare's limit); the key table's selection stays at 1,000. */
-export const KV_BULK_DELETE_MAX = 10_000;
-export const KV_JURISDICTIONS = ['eu', 'fedramp', 'us'] as const;
+// Request limits and choices live in @flarehub/shared (storage.ts); re-exported for the routes.
+export {
+  D1_EXECUTE_MAX_SQL_LENGTH, D1_JURISDICTIONS, D1_LOCATION_HINTS, KV_BULK_DELETE_MAX, KV_JURISDICTIONS, KV_WRITE_LIMIT_BYTES, R2_BULK_DELETE_MAX,
+  R2_CORS_METHODS, R2_DOWNLOAD_LIMIT_BYTES, R2_JURISDICTIONS, R2_LOCATION_HINTS, R2_NOTIFICATION_ACTIONS, R2_STORAGE_CLASSES, R2_UPLOAD_LIMIT_BYTES,
+};
+export type { R2AgeOrDate, R2CorsRule, R2Jurisdiction, R2LifecycleRule, R2LockCondition, R2LockRule };
 
 function kvNamespacePath(ctx: AccountContext, namespaceId: string): string {
   return accountPath(ctx, `/storage/kv/namespaces/${seg('namespaceId', namespaceId)}`);
 }
 
-function normalizeNamespace(n: Record<string, unknown>) {
+function normalizeNamespace(n: Record<string, unknown>): KvNamespace {
   const jurisdiction = str(n.jurisdiction);
   return {
     id: str(n.id) ?? '',
@@ -125,7 +135,7 @@ function normalizeNamespace(n: Record<string, unknown>) {
   };
 }
 
-export async function listKvNamespaces(ctx: AccountContext) {
+export async function listKvNamespaces(ctx: AccountContext): Promise<{ namespaces: KvNamespace[] }> {
   const items = await cfFetchAll<Record<string, unknown>>(ctx.auth, accountPath(ctx, '/storage/kv/namespaces'), {
     priority: ctx.priority,
     perPage: 100,
@@ -157,7 +167,7 @@ export async function listKvKeys(
   ctx: AccountContext,
   namespaceId: string,
   opts: { prefix?: string; cursor?: string; limit?: number }
-) {
+): Promise<KvKeyPage> {
   const res = await cfFetch<unknown[]>(ctx.auth, `${kvNamespacePath(ctx, namespaceId)}/keys`, {
     priority: ctx.priority,
     query: { prefix: opts.prefix || undefined, cursor: opts.cursor || undefined, limit: opts.limit },
@@ -176,7 +186,7 @@ export async function listKvKeys(
   };
 }
 
-export async function bulkDeleteKvKeys(ctx: AccountContext, namespaceId: string, keys: string[]) {
+export async function bulkDeleteKvKeys(ctx: AccountContext, namespaceId: string, keys: string[]): Promise<KvBulkDeleteResult> {
   const res = await cfFetch<{ successful_key_count?: number; unsuccessful_keys?: unknown[] }>(
     ctx.auth,
     `${kvNamespacePath(ctx, namespaceId)}/bulk/delete`,
@@ -197,7 +207,7 @@ function kvValuePath(ctx: AccountContext, namespaceId: string, key: string): str
   return `${kvNamespacePath(ctx, namespaceId)}/values/${seg('key', key)}`;
 }
 
-export async function readKvValue(ctx: AccountContext, namespaceId: string, key: string) {
+export async function readKvValue(ctx: AccountContext, namespaceId: string, key: string): Promise<KvValue> {
   let res: Response;
   try {
     res = await cfRaw(ctx, kvValuePath(ctx, namespaceId, key), { method: 'GET' });
@@ -283,14 +293,12 @@ export async function deleteKvValue(ctx: AccountContext, namespaceId: string, ke
 // D1
 // =======================================================================================
 
-export const D1_LOCATION_HINTS = ['wnam', 'enam', 'weur', 'eeur', 'apac', 'oc'] as const;
-export const D1_JURISDICTIONS = ['eu', 'fedramp', 'us'] as const;
 
 function d1Path(ctx: AccountContext, databaseId: string): string {
   return accountPath(ctx, `/d1/database/${seg('databaseId', databaseId)}`);
 }
 
-export async function listD1Databases(ctx: AccountContext) {
+export async function listD1Databases(ctx: AccountContext): Promise<{ databases: D1Database[] }> {
   const items = await cfFetchAll<Record<string, unknown>>(ctx.auth, accountPath(ctx, '/d1/database'), {
     priority: ctx.priority,
     perPage: 100,
@@ -312,7 +320,7 @@ export async function listD1Databases(ctx: AccountContext) {
   };
 }
 
-function normalizeD1Detail(d: Record<string, any>) {
+function normalizeD1Detail(d: Record<string, any>): D1DatabaseDetail {
   return {
     uuid: str(d.uuid) ?? '',
     name: str(d.name) ?? '',
@@ -361,8 +369,6 @@ export async function deleteD1Database(ctx: AccountContext, databaseId: string) 
 }
 
 export const D1_MAX_SQL_LENGTH = 10_000;
-/** Statement text accepted by the write-capable console (D1's own statement limit is 100 KB). */
-export const D1_EXECUTE_MAX_SQL_LENGTH = 100_000;
 export const D1_MAX_ROWS = 1000;
 
 const READ_ONLY_LEADS = new Set(['SELECT', 'PRAGMA', 'EXPLAIN', 'WITH']);
@@ -481,8 +487,6 @@ export function assertReadOnlySql(sql: string): string {
   return sql.trim().replace(/;\s*$/, '');
 }
 
-type D1Param = string | number | boolean | null;
-
 interface D1QueryResult {
   results?: unknown[];
   success?: boolean;
@@ -518,7 +522,7 @@ async function runD1Raw(ctx: AccountContext, databaseId: string, sql: string, pa
   });
 }
 
-function normalizeD1Meta(raw: unknown) {
+function normalizeD1Meta(raw: unknown): D1Meta {
   const meta = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
     duration: num(meta.duration),
@@ -541,7 +545,7 @@ function rowObjects(result: { columns: string[]; rows: unknown[][] } | undefined
 export const D1_TABLES_SQL =
   "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name;";
 
-export async function listD1Tables(ctx: AccountContext, databaseId: string) {
+export async function listD1Tables(ctx: AccountContext, databaseId: string): Promise<{ tables: D1Table[] }> {
   const [first] = await runD1(ctx, databaseId, D1_TABLES_SQL);
   const rows = Array.isArray(first?.results) ? first!.results : [];
   return {
@@ -572,7 +576,7 @@ function assertSqlName(kind: string, name: string | undefined): string {
 export const D1_ROW_COUNT_MAX_TABLES = 200;
 
 /** Row count per table (one UNION ALL statement) and the region that served it. */
-export async function countD1Rows(ctx: AccountContext, databaseId: string) {
+export async function countD1Rows(ctx: AccountContext, databaseId: string): Promise<D1RowCounts> {
   const { tables } = await listD1Tables(ctx, databaseId);
   const real = tables.filter((t) => t.type === 'table').slice(0, D1_ROW_COUNT_MAX_TABLES);
   if (!real.length) return { counts: {} as Record<string, number>, servedByRegion: null, truncated: false };
@@ -594,7 +598,7 @@ export async function countD1Rows(ctx: AccountContext, databaseId: string) {
 export const D1_SCHEMA_MAX_INDEXES = 64;
 
 /** Columns, indexes and foreign keys of one table or view (fixed PRAGMA batch, identifiers quoted). */
-export async function describeD1Table(ctx: AccountContext, databaseId: string, table: string) {
+export async function describeD1Table(ctx: AccountContext, databaseId: string, table: string): Promise<D1TableSchema> {
   assertSqlName('table', table);
   const ident = quoteIdent(table);
   const results = await runD1Raw(
@@ -659,7 +663,7 @@ export async function browseD1Rows(
   databaseId: string,
   table: string,
   opts: { limit: number; offset: number; orderBy?: string; direction?: 'asc' | 'desc' }
-) {
+): Promise<D1Rows> {
   assertSqlName('table', table);
   const limit = Math.min(Math.max(1, Math.trunc(opts.limit)), D1_BROWSE_MAX_LIMIT);
   const offset = Math.max(0, Math.trunc(opts.offset));
@@ -682,7 +686,7 @@ export async function browseD1Rows(
   };
 }
 
-export async function queryD1ReadOnly(ctx: AccountContext, databaseId: string, sql: string, params: D1Param[] = []) {
+export async function queryD1ReadOnly(ctx: AccountContext, databaseId: string, sql: string, params: D1Param[] = []): Promise<D1ReadOnlyResult> {
   const statement = assertReadOnlySql(sql);
   const [first] = await runD1(ctx, databaseId, statement, params);
   const rows = Array.isArray(first?.results) ? first!.results : [];
@@ -690,7 +694,7 @@ export async function queryD1ReadOnly(ctx: AccountContext, databaseId: string, s
   const columns = rows.length && rows[0] && typeof rows[0] === 'object' ? Object.keys(rows[0] as object) : [];
   return {
     columns,
-    rows: rows.slice(0, D1_MAX_ROWS),
+    rows: rows.slice(0, D1_MAX_ROWS) as Array<Record<string, unknown>>,
     rowCount: rows.length,
     truncated: rows.length > D1_MAX_ROWS,
     meta: {
@@ -706,7 +710,7 @@ export async function queryD1ReadOnly(ctx: AccountContext, databaseId: string, s
  * every statement's columns, rows (as arrays, capped) and meta. The caller enforces the
  * capability, the explicit `allowWrite` flag and the audit entry.
  */
-export async function executeD1(ctx: AccountContext, databaseId: string, sql: string, params: D1Param[] = []) {
+export async function executeD1(ctx: AccountContext, databaseId: string, sql: string, params: D1Param[] = []): Promise<{ statements: D1Statement[] }> {
   if (!sql.trim()) throw new ApiError(400, 'SQL is required');
   const results = await runD1Raw(ctx, databaseId, sql, params);
   return {
@@ -720,7 +724,7 @@ export async function executeD1(ctx: AccountContext, databaseId: string, sql: st
   };
 }
 
-export async function getD1Bookmark(ctx: AccountContext, databaseId: string, timestamp?: string) {
+export async function getD1Bookmark(ctx: AccountContext, databaseId: string, timestamp?: string): Promise<D1Bookmark> {
   const res = await cfFetch<{ bookmark?: unknown }>(ctx.auth, `${d1Path(ctx, databaseId)}/time_travel/bookmark`, {
     priority: ctx.priority,
     query: { timestamp: timestamp || undefined },
@@ -728,7 +732,7 @@ export async function getD1Bookmark(ctx: AccountContext, databaseId: string, tim
   return { bookmark: str(res.result?.bookmark), timestamp: timestamp ?? null };
 }
 
-export async function restoreD1(ctx: AccountContext, databaseId: string, target: { bookmark?: string; timestamp?: string }) {
+export async function restoreD1(ctx: AccountContext, databaseId: string, target: { bookmark?: string; timestamp?: string }): Promise<D1RestoreResult> {
   const res = await cfFetch<{ bookmark?: unknown; previous_bookmark?: unknown; message?: unknown }>(
     ctx.auth,
     `${d1Path(ctx, databaseId)}/time_travel/restore`,
@@ -749,23 +753,6 @@ export async function restoreD1(ctx: AccountContext, databaseId: string, target:
 // R2
 // =======================================================================================
 
-export const R2_JURISDICTIONS = ['default', 'eu', 'us', 'fedramp', 'fedramp-high'] as const;
-export type R2Jurisdiction = (typeof R2_JURISDICTIONS)[number];
-export const R2_LOCATION_HINTS = ['apac', 'eeur', 'enam', 'weur', 'wnam', 'oc'] as const;
-export const R2_STORAGE_CLASSES = ['Standard', 'InfrequentAccess'] as const;
-export const R2_CORS_METHODS = ['GET', 'PUT', 'POST', 'DELETE', 'HEAD'] as const;
-export const R2_NOTIFICATION_ACTIONS = [
-  'PutObject',
-  'CopyObject',
-  'DeleteObject',
-  'CompleteMultipartUpload',
-  'LifecycleDeletion',
-] as const;
-/** Largest object accepted for uploads through FlareHub (JSON/base64 body). */
-export const R2_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024;
-/** Largest object streamed through FlareHub for downloads. */
-export const R2_DOWNLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
-export const R2_BULK_DELETE_MAX = 1000;
 
 interface R2CallOptions {
   method?: string;
@@ -805,7 +792,7 @@ function objectSeg(key: string | undefined): string {
   return encodeURIComponent(key);
 }
 
-function normalizeBucket(raw: unknown) {
+function normalizeBucket(raw: unknown): R2Bucket {
   const b = (raw ?? {}) as Record<string, unknown>;
   return {
     name: str(b.name) ?? '',
@@ -819,7 +806,7 @@ function normalizeBucket(raw: unknown) {
 export async function listR2Buckets(
   ctx: AccountContext,
   opts: { cursor?: string; nameContains?: string; perPage?: number; jurisdiction?: R2Jurisdiction }
-) {
+): Promise<R2BucketPage> {
   const res = await r2Json<{ buckets?: unknown[] }>(ctx, opts.jurisdiction, accountPath(ctx, '/r2/buckets'), {
     query: { cursor: opts.cursor || undefined, name_contains: opts.nameContains || undefined, per_page: opts.perPage },
   });
@@ -862,7 +849,7 @@ export async function deleteR2Bucket(ctx: AccountContext, bucketName: string, ju
   return { name: bucketName, deleted: true as const };
 }
 
-function normalizeObject(raw: unknown) {
+function normalizeObject(raw: unknown): R2Object {
   const o = (raw ?? {}) as Record<string, any>;
   const http = (o.http_metadata && typeof o.http_metadata === 'object' ? o.http_metadata : {}) as Record<string, unknown>;
   const custom = (o.custom_metadata && typeof o.custom_metadata === 'object' ? o.custom_metadata : {}) as Record<string, unknown>;
@@ -890,7 +877,7 @@ export async function listR2Objects(
   ctx: AccountContext,
   bucketName: string,
   opts: { prefix?: string; delimiter?: string; cursor?: string; perPage?: number; jurisdiction?: R2Jurisdiction }
-) {
+): Promise<R2ObjectList> {
   const res = await r2Json<unknown[]>(ctx, opts.jurisdiction, bucketPath(ctx, bucketName, '/objects'), {
     query: {
       prefix: opts.prefix || undefined,
@@ -912,7 +899,9 @@ export async function listR2Objects(
  * Deletes up to 1000 objects. Cloudflare answers HTTP 200 with `success: false` and one error per
  * failed key when some keys could not be deleted (the others are deleted).
  */
-export async function deleteR2Objects(ctx: AccountContext, bucketName: string, jurisdiction: R2Jurisdiction | undefined, keys: string[]) {
+export async function deleteR2Objects(
+  ctx: AccountContext, bucketName: string, jurisdiction: R2Jurisdiction | undefined, keys: string[],
+): Promise<R2DeleteObjectsResult> {
   try {
     await r2Json(ctx, jurisdiction, bucketPath(ctx, bucketName, '/objects'), { method: 'DELETE', body: keys });
     return { requested: keys.length, deleted: keys.length, failed: 0, errors: [] as string[] };
@@ -960,7 +949,7 @@ export async function putR2Object(
   jurisdiction: R2Jurisdiction | undefined,
   key: string,
   input: { bytes: Uint8Array; contentType?: string; storageClass?: string }
-) {
+): Promise<R2UploadResult> {
   if (input.bytes.byteLength > R2_UPLOAD_LIMIT_BYTES) throw new ApiError(422, 'File is larger than the upload limit');
   const headers = jurisdictionHeaders(jurisdiction);
   if (input.storageClass) headers['cf-r2-storage-class'] = input.storageClass;
@@ -989,7 +978,7 @@ export async function putR2Object(
 
 // ---------------------------------------------------------------- R2 domains
 
-function normalizeCustomDomain(raw: unknown) {
+function normalizeCustomDomain(raw: unknown): R2CustomDomain {
   const d = (raw ?? {}) as Record<string, any>;
   const ciphers = Array.isArray(d.ciphers) ? d.ciphers.filter((c: unknown): c is string => typeof c === 'string') : null;
   return {
@@ -1045,7 +1034,7 @@ export async function removeR2CustomDomain(ctx: AccountContext, bucketName: stri
   return { domain, removed: true as const };
 }
 
-export async function getR2ManagedDomain(ctx: AccountContext, bucketName: string, jurisdiction?: R2Jurisdiction) {
+export async function getR2ManagedDomain(ctx: AccountContext, bucketName: string, jurisdiction?: R2Jurisdiction): Promise<R2ManagedDomain> {
   const res = await r2Json<{ domain?: unknown; enabled?: unknown; bucketId?: unknown }>(
     ctx,
     jurisdiction,
@@ -1054,7 +1043,9 @@ export async function getR2ManagedDomain(ctx: AccountContext, bucketName: string
   return { domain: str(res.result?.domain), enabled: res.result?.enabled === true, bucketId: str(res.result?.bucketId) };
 }
 
-export async function setR2ManagedDomain(ctx: AccountContext, bucketName: string, jurisdiction: R2Jurisdiction | undefined, enabled: boolean) {
+export async function setR2ManagedDomain(
+  ctx: AccountContext, bucketName: string, jurisdiction: R2Jurisdiction | undefined, enabled: boolean,
+): Promise<R2ManagedDomain> {
   const res = await r2Json<{ domain?: unknown; enabled?: unknown; bucketId?: unknown }>(
     ctx,
     jurisdiction,
@@ -1065,13 +1056,6 @@ export async function setR2ManagedDomain(ctx: AccountContext, bucketName: string
 }
 
 // ---------------------------------------------------------------- R2 CORS / lifecycle / lock
-
-export interface R2CorsRule {
-  id?: string;
-  allowed: { origins: string[]; methods: string[]; headers?: string[] };
-  exposeHeaders?: string[];
-  maxAgeSeconds?: number;
-}
 
 function strings(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -1111,17 +1095,6 @@ export async function setR2Cors(ctx: AccountContext, bucketName: string, jurisdi
   }
   await r2Json(ctx, jurisdiction, bucketPath(ctx, bucketName, '/cors'), { method: 'PUT', body: { rules } });
   return { rules };
-}
-
-export type R2AgeOrDate = { type: 'Age'; maxAge: number } | { type: 'Date'; date: string };
-
-export interface R2LifecycleRule {
-  id: string;
-  enabled: boolean;
-  conditions: { prefix: string };
-  deleteObjectsTransition?: { condition: R2AgeOrDate };
-  abortMultipartUploadsTransition?: { condition: { type: 'Age'; maxAge: number } };
-  storageClassTransitions?: Array<{ condition: R2AgeOrDate; storageClass: 'InfrequentAccess' }>;
 }
 
 function ageOrDate(raw: unknown): R2AgeOrDate | null {
@@ -1164,15 +1137,6 @@ export async function setR2Lifecycle(ctx: AccountContext, bucketName: string, ju
   return { rules };
 }
 
-export type R2LockCondition = { type: 'Age'; maxAgeSeconds: number } | { type: 'Date'; date: string } | { type: 'Indefinite' };
-
-export interface R2LockRule {
-  id: string;
-  enabled: boolean;
-  prefix?: string;
-  condition: R2LockCondition;
-}
-
 function normalizeLockRule(raw: unknown): R2LockRule | null {
   const r = (raw ?? {}) as Record<string, any>;
   const c = (r.condition ?? {}) as Record<string, unknown>;
@@ -1209,7 +1173,7 @@ function notificationPath(ctx: AccountContext, bucketName: string, sub = ''): st
   return accountPath(ctx, `/event_notifications/r2/${seg('bucketName', bucketName)}/configuration${sub}`);
 }
 
-export async function getR2Notifications(ctx: AccountContext, bucketName: string, jurisdiction?: R2Jurisdiction) {
+export async function getR2Notifications(ctx: AccountContext, bucketName: string, jurisdiction?: R2Jurisdiction): Promise<{ queues: R2NotificationQueue[] }> {
   try {
     const res = await r2Json<{ queues?: unknown[] }>(ctx, jurisdiction, notificationPath(ctx, bucketName));
     return {

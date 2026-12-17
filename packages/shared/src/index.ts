@@ -160,3 +160,5 @@ export * from './sso';
 export * from './tweaks';
 export * from './openapi';
 export * from './security';
+export * from './compute';
+export * from './storage';
