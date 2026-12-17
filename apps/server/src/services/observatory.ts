@@ -1,4 +1,7 @@
-import { SPEED_REGIONS, pageInZone, type IssueKey, type SpeedRegion } from '@flarehub/shared';
+import {
+  SPEED_REGIONS, pageInZone, type IssueKey, type SpeedAvailability, type SpeedPage, type SpeedRegion, type SpeedReport, type SpeedSchedule,
+  type SpeedTest,
+} from '@flarehub/shared';
 import { cfFetch } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { auditedWrite } from './dev-platform';
@@ -12,38 +15,6 @@ import { zonePath } from './zone-resources';
 
 export const SPEED_PATH = '/speed_api';
 
-export type ReportState = 'RUNNING' | 'COMPLETE' | 'FAILED';
-
-export interface SpeedReport {
-  state: ReportState;
-  performanceScore: number | null;
-  fcp: number | null;
-  lcp: number | null;
-  cls: number | null;
-  tbt: number | null;
-  si: number | null;
-  tti: number | null;
-  ttfb: number | null;
-  error: { code: string; detail: string | null } | null;
-}
-
-export interface SpeedTest {
-  id: string;
-  date: string | null;
-  url: string;
-  region: { value: string; label: string };
-  frequency: 'DAILY' | 'WEEKLY' | null;
-  mobile: SpeedReport | null;
-  desktop: SpeedReport | null;
-}
-
-export interface SpeedPage {
-  url: string;
-  region: { value: string; label: string };
-  /** Set while the page is tested on a schedule. */
-  frequency: 'DAILY' | 'WEEKLY' | null;
-  latest: SpeedTest | null;
-}
 
 type Raw = Record<string, unknown>;
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -106,12 +77,6 @@ export function serializePage(raw: unknown): SpeedPage | null {
 }
 
 /** Quotas and regions for the zone's plan. */
-export interface SpeedAvailability {
-  tests: { remaining: number | null; perPlan: number | null };
-  schedules: { remaining: number | null; perPlan: number | null };
-  regions: Array<{ value: string; label: string; available: boolean }>;
-}
-
 export function serializeAvailability(raw: unknown, plan: string): SpeedAvailability {
   const r = (raw ?? {}) as Raw;
   const quota = (r.quota ?? {}) as Raw;
@@ -135,7 +100,7 @@ export async function readAvailability(ctx: ZoneContext): Promise<SpeedAvailabil
   return serializeAvailability(res.result, ctx.plan);
 }
 
-export async function speedOverview(ctx: ZoneContext) {
+export async function speedOverview(ctx: ZoneContext): Promise<SpeedAvailability & { pages: SpeedPage[] }> {
   const [availability, pages] = await Promise.all([
     readAvailability(ctx),
     cfFetch<unknown[]>(ctx.auth, zonePath(ctx, `${SPEED_PATH}/pages`), { priority: ctx.priority }),
@@ -194,7 +159,7 @@ export async function deleteTests(ctx: ZoneContext, actor: Actor, url: string, r
   );
 }
 
-export async function createSchedule(ctx: ZoneContext, actor: Actor, url: string, regionValue: SpeedRegion) {
+export async function createSchedule(ctx: ZoneContext, actor: Actor, url: string, regionValue: SpeedRegion): Promise<SpeedSchedule> {
   requireZonePage(ctx, url);
   const availability = await readAvailability(ctx);
   if (availability.schedules.remaining === 0) throw new ApiError(409, 'No scheduled tests left in the current quota', { code: 'schedule_quota' });

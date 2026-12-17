@@ -39,3 +39,20 @@ export function parseBreakdownFilter(text: string): BreakdownFilter | null {
 }
 
 export const formatBreakdownFilter = (filter: BreakdownFilter) => `${filter.dimension}:${filter.value}`;
+
+export interface BreakdownRow {
+  value: string;
+  requests: number;
+  bytes: number;
+  visits: number;
+}
+
+/** `GET /api/zones/:zoneId/analytics/breakdown`. */
+export interface HttpBreakdown {
+  range: BreakdownRange;
+  since: string;
+  until: string;
+  filter: BreakdownFilter | null;
+  total: Omit<BreakdownRow, 'value'>;
+  breakdowns: Record<BreakdownDimension, BreakdownRow[]>;
+}

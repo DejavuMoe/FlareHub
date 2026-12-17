@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import type { BulkItemStatus, BulkJobStatus, ZoneRef } from './core-api';
 import { keyed } from './validation';
+import type { PlanTier } from './zone-settings';
 
 /** A DNS record as FlareHub creates or edits it (Cloudflare checks the rest of the content itself). */
 
@@ -80,7 +82,7 @@ export interface DnsRecordView {
 }
 
 export interface DnsListResponse {
-  zone: { cfZoneId: string; name: string; plan: string };
+  zone: ZoneRef;
   source: 'cache' | 'cloudflare';
   syncedAt: number | null;
   revalidating: boolean;
@@ -106,6 +108,9 @@ export interface DnsImportedRecord {
   proxied?: boolean;
   priority?: number;
   comment?: string | null;
+  /** JSON imports keep these from the file. */
+  tags?: string[];
+  data?: Record<string, unknown>;
 }
 
 export interface DnsImportSummary {
@@ -134,4 +139,172 @@ export interface DnsImportResult {
   created?: number;
   updated?: number;
   deleted?: number;
+}
+
+// ---- Batch edits (`POST …/dns/batch`) ------------------------------------------------------------
+
+export const DnsBatchSchema = z
+  .object({
+    action: z.enum(['set_proxied', 'set_ttl', 'delete']),
+    recordIds: z.array(z.string().min(1)).min(1).max(1000),
+    proxied: z.boolean().optional(),
+    ttl: z.number().int().min(1).max(86400).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.action === 'set_proxied' && v.proxied === undefined) ctx.addIssue({ code: 'custom', path: ['proxied'], message: 'proxied is required' });
+    if (v.action === 'set_ttl' && v.ttl === undefined) ctx.addIssue({ code: 'custom', path: ['ttl'], message: 'ttl is required' });
+  });
+export type DnsBatchInput = z.input<typeof DnsBatchSchema>;
+
+export interface DnsBatchResponse {
+  snapshotId: string | null;
+  updated: number;
+  deleted: number;
+  /** Records the action does not apply to (proxying a record type that cannot be proxied). */
+  skipped: string[];
+}
+
+/** `GET …/dns/export?format=json`. */
+export interface DnsJsonExport {
+  zone: string;
+  exportedAt: string;
+  records: DnsRecordView[];
+}
+
+// ---- Record scan (`…/dns/scan`) ------------------------------------------------------------------
+
+/**
+ * How a scanned record fits the zone: `new`, already there (`exists`: same type, name and content), or refused by
+ * Cloudflare if accepted (`conflict`: a CNAME next to an A, AAAA or CNAME of the same name).
+ */
+export type DnsScanFit = 'new' | 'exists' | 'conflict';
+
+export interface DnsScannedRecord extends DnsRecordView {
+  fit: DnsScanFit;
+  /** The zone record that makes it a duplicate or a conflict. */
+  clash?: { id: string; type: string; name: string; content: string };
+}
+
+export interface DnsScanList {
+  zone: { name: string; plan: PlanTier };
+  records: DnsScannedRecord[];
+}
+
+const ScanId = z.string().trim().min(1).max(32);
+export const DnsScanReviewSchema = z
+  .object({
+    accept: z.array(ScanId).max(500).default([]),
+    reject: z.array(ScanId).max(500).default([]),
+  })
+  .strict()
+  .refine((v) => v.accept.length + v.reject.length > 0, 'Nothing to review')
+  .refine((v) => !v.accept.some((id) => v.reject.includes(id)), 'A record cannot be both accepted and rejected');
+export type DnsScanReviewInput = z.input<typeof DnsScanReviewSchema>;
+
+export interface DnsScanReview {
+  accepted: DnsRecordView[];
+  rejected: string[];
+  snapshotId: string | null;
+}
+
+// ---- Cross-account reverse search and bulk replace (`/api/dns`) ------------------------------------
+
+export const DNS_MATCH_MODES = ['exact', 'contains'] as const;
+export type DnsMatchMode = (typeof DNS_MATCH_MODES)[number];
+
+export const DnsReverseSearchQuerySchema = z.object({
+  q: z.string().trim().min(1).max(255),
+  /** Re-sync every visible zone from Cloudflare before searching. */
+  refresh: z.enum(['true', 'false']).optional(),
+  mode: z.enum(DNS_MATCH_MODES).default('contains'),
+  /** Comma-separated record types. */
+  types: z.string().trim().optional(),
+  limit: z.coerce.number().int().min(1).max(5000).default(500),
+});
+
+/** How much of the caller's DNS a search covered. */
+export interface DnsIndexCoverage {
+  /** Zones the caller can see. */
+  zones: number;
+  /** Zones whose records are in the cache, so search covers them. */
+  indexed: number;
+  /** Zones syncing right now (first sync or refresh). */
+  syncing: number;
+  /** Zones whose last sync failed; their records are missing or out of date. */
+  failed: Array<{ cfZoneId: string; zoneName: string; error: string }>;
+  /** Oldest cache among the indexed zones (epoch ms). */
+  oldestSyncAt: number | null;
+}
+
+export interface DnsReverseSearchResult {
+  query: string;
+  mode: DnsMatchMode;
+  total: number;
+  zones: Array<{ cfZoneId: string; zoneName: string; cfAccountId: string; count: number }>;
+  accounts: string[];
+  results: Array<{
+    cfZoneId: string;
+    cfAccountId: string;
+    zoneName: string;
+    record: { id: string; type: string; name: string; content: string; proxied: boolean; ttl: number };
+  }>;
+  /** How much of the caller's DNS the search covered: zones in the local index, syncing, failed. */
+  coverage: DnsIndexCoverage;
+  note: string;
+}
+
+const RecordType = z.string().trim().min(1).max(10).transform((s) => s.toUpperCase());
+
+export const DnsBulkReplaceSchema = z.object({
+  find: z.string().trim().min(1).max(255),
+  replace: z.string().trim().min(1).max(4096),
+  mode: z.enum(DNS_MATCH_MODES).default('exact'),
+  types: z.array(RecordType).max(20).optional(),
+  zoneIds: z.array(z.string().min(1)).max(1000).optional(),
+});
+export type DnsBulkReplaceInput = z.input<typeof DnsBulkReplaceSchema>;
+
+export const DnsBulkReplaceExecuteSchema = DnsBulkReplaceSchema.extend({
+  /** Records picked in the preview; omitted = every writable match. */
+  selection: z.array(z.object({ zoneId: z.string().min(1), recordId: z.string().min(1) })).max(5000).optional(),
+});
+export type DnsBulkReplaceExecuteInput = z.input<typeof DnsBulkReplaceExecuteSchema>;
+
+export interface DnsReplacementChange {
+  cfZoneId: string;
+  zoneName: string;
+  recordId: string;
+  type: string;
+  name: string;
+  before: string;
+  after: string;
+}
+
+export interface DnsBulkReplacePreview {
+  dryRun: true;
+  find: string;
+  replace: string;
+  mode: DnsMatchMode;
+  total: number;
+  writable: number;
+  zones: number;
+  /** `writable`: the caller has `dns:write` and `bulk:execute` on the record's zone. */
+  changes: Array<DnsReplacementChange & { writable: boolean }>;
+}
+
+/** A bulk replace run (`POST /api/dns/bulk-replace/execute`): the finished job and what happened to each record. */
+export interface DnsBulkReplaceExecution {
+  jobId: string;
+  status: BulkJobStatus;
+  report: { total: number; ok: number; failed: number; skipped: number };
+  items: Array<{
+    cfZoneId: string;
+    zoneName: string;
+    recordId: string;
+    before: string;
+    after: string;
+    status: BulkItemStatus;
+    error: string | null;
+    snapshotId: string | null;
+  }>;
 }

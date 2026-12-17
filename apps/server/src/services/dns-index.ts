@@ -1,3 +1,4 @@
+import type { DnsIndexCoverage } from '@flarehub/shared';
 import { sqlite } from '../db';
 import { RateLimitExceededError, type RequestPriority } from '../cloudflare/rate-limiter';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
@@ -119,19 +120,6 @@ export async function waitForSyncs(syncs: Promise<boolean>[], ms: number): Promi
     }),
   ]);
   clearTimeout(timer);
-}
-
-export interface DnsIndexCoverage {
-  /** Zones the caller can see. */
-  zones: number;
-  /** Zones whose records are in the cache, so search covers them. */
-  indexed: number;
-  /** Zones syncing right now (first sync or refresh). */
-  syncing: number;
-  /** Zones whose last sync failed; their records are missing or out of date. */
-  failed: Array<{ cfZoneId: string; zoneName: string; error: string }>;
-  /** Oldest cache among the indexed zones (epoch ms). */
-  oldestSyncAt: number | null;
 }
 
 export function dnsIndexCoverage(zones: ZoneRow[]): DnsIndexCoverage {

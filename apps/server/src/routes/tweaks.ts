@@ -78,11 +78,7 @@ export const zoneTweakRoutes = new Hono<AppEnv>()
 // `/api/zones/:zoneId/settings` — every zone setting, like the dashboard's settings pages
 // ---------------------------------------------------------------------------------------
 
-const ZoneSettingPatchSchema = z.object({
-  value: z.union([z.string(), z.boolean(), z.number(), z.record(z.string(), z.unknown())]),
-  /** Apply even when the catalogue says the zone's plan lacks the setting. */
-  force: z.boolean().optional(),
-});
+import { ZoneSettingPatchSchema, type ZoneSettingApplyResult, type ZoneSettingsList } from '@flarehub/shared';
 
 export const zoneSettingRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -99,7 +95,7 @@ export const zoneSettingRoutes = new Hono<AppEnv>()
           ? { id: setting.id, value: state.state, available: true as const }
           : { id: setting.id, value: null, available: false as const, error: sanitizeUpstreamMessage(state?.error ?? 'unavailable', [ctx.auth.secret]) };
       }),
-    });
+    } satisfies ZoneSettingsList);
   })
 
   .patch('/:settingId', jsonBody(ZoneSettingPatchSchema), async (c) => {
@@ -110,7 +106,7 @@ export const zoneSettingRoutes = new Hono<AppEnv>()
     const def = resolveTarget(`setting:${setting.id}`)!;
     const body = c.req.valid('json');
     const res = await applyTarget(ctx, def, body.value, actorFrom(c), { force: body.force, action: 'zone_setting.update' });
-    return c.json(res);
+    return c.json(res satisfies ZoneSettingApplyResult);
   });
 
 // ---------------------------------------------------------------------------------------

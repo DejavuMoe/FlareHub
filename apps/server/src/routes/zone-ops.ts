@@ -1,6 +1,10 @@
-import { CacheVariantsSchema, HttpBreakdownQuerySchema, PurgeCacheSchema, UpdateCachePerformanceSchema, type PurgeCacheResult } from '@flarehub/shared';
+import {
+  AnalyticsQuerySchema, ArchivePolicySchema, CacheSettingsPatchSchema, CacheVariantsSchema, HttpBreakdownQuerySchema, PurgeCacheSchema,
+  SslPatchSchema, UpdateCachePerformanceSchema, type ArchivePullResult, type CachePerformance, type CacheSettings, type CacheVariants,
+  type CacheVariantsResult, type Hsts, type OnOff, type PurgeCacheResult, type SslMode, type SslState, type Tls13Mode, type TlsVersion,
+  type ZoneFieldResult,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { recordAudit } from '../audit/logger';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
@@ -33,15 +37,7 @@ interface FieldChange {
 
 /** Applies a list of independent resource changes; one failure does not hide the others. */
 async function applyFieldChanges(ctx: ZoneContext, actor: Actor, action: string, changes: FieldChange[]) {
-  const results: Array<{
-    field: string;
-    ok: boolean;
-    changed?: boolean;
-    snapshotId?: string | null;
-    before?: unknown;
-    after?: unknown;
-    error?: string;
-  }> = [];
+  const results: ZoneFieldResult[] = [];
   for (const ch of changes) {
     try {
       const res = await applyResourceChange(ctx, ch.ref, ch.next, {
@@ -58,37 +54,9 @@ async function applyFieldChanges(ctx: ZoneContext, actor: Actor, action: string,
   return results;
 }
 
-const OnOff = z.enum(['on', 'off']);
-
 // ---------------------------------------------------------------------------------------
 // SSL/TLS — `/api/zones/:zoneId/ssl`
 // ---------------------------------------------------------------------------------------
-
-const HstsSchema = z.object({
-  enabled: z.boolean(),
-  max_age: z.number().int().min(0).max(31536000 * 2).default(15552000),
-  include_subdomains: z.boolean().default(false),
-  preload: z.boolean().default(false),
-  nosniff: z.boolean().default(true),
-});
-
-const SslPatchSchema = z
-  .object({
-    ssl: z.enum(['off', 'flexible', 'full', 'strict']).optional(),
-    universalSsl: z.boolean().optional(),
-    alwaysUseHttps: OnOff.optional(),
-    minTlsVersion: z.enum(['1.0', '1.1', '1.2', '1.3']).optional(),
-    tls13: z.enum(['on', 'off', 'zrt']).optional(),
-    automaticHttpsRewrites: OnOff.optional(),
-    hsts: HstsSchema.optional(),
-    ech: OnOff.optional(),
-    /** Authenticated Origin Pulls with Cloudflare's own client certificate (the zone-wide switch). */
-    originPulls: OnOff.optional(),
-    totalTls: z.object({ enabled: z.boolean(), certificateAuthority: z.enum(['google', 'lets_encrypt', 'ssl_com']).optional() }).strict().optional(),
-    /** Required to turn encryption off (`ssl: "off"`), disable Universal SSL or stop Authenticated Origin Pulls. */
-    confirm: z.boolean().optional(),
-  })
-  .refine((v) => Object.keys(v).some((k) => k !== 'confirm'), 'Nothing to update');
 
 const SSL_FIELDS: Record<string, string> = {
   ssl: 'ssl',
@@ -123,20 +91,22 @@ export const sslRoutes = new Hono<AppEnv>()
     } catch (err) {
       if (!(err instanceof CloudflareApiError)) throw err;
     }
-    const header = settings.get('security_header') as { strict_transport_security?: unknown } | undefined;
+    const header = settings.get('security_header') as { strict_transport_security?: Partial<Hsts> } | undefined;
+    // Cloudflare's setting values, as its zone settings API documents them.
+    const setting = <T>(id: string) => (settings.get(id) ?? null) as T | null;
     return c.json({
       zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan },
-      ssl: settings.get('ssl') ?? null,
+      ssl: setting<SslMode>('ssl'),
       universalSsl: universal.enabled,
-      alwaysUseHttps: settings.get('always_use_https') ?? null,
-      minTlsVersion: settings.get('min_tls_version') ?? null,
-      tls13: settings.get('tls_1_3') ?? null,
-      automaticHttpsRewrites: settings.get('automatic_https_rewrites') ?? null,
+      alwaysUseHttps: setting<OnOff>('always_use_https'),
+      minTlsVersion: setting<TlsVersion>('min_tls_version'),
+      tls13: setting<Tls13Mode>('tls_1_3'),
+      automaticHttpsRewrites: setting<OnOff>('automatic_https_rewrites'),
       hsts: header?.strict_transport_security ?? null,
-      ech: ech ?? null,
-      originPulls: settings.get('tls_client_auth') ?? null,
+      ech: (ech ?? null) as OnOff | null,
+      originPulls: setting<OnOff>('tls_client_auth'),
       totalTls,
-    });
+    } satisfies SslState);
   })
 
   .patch('/', jsonBody(SslPatchSchema), async (c) => {
@@ -188,15 +158,6 @@ export const sslRoutes = new Hono<AppEnv>()
 // ---------------------------------------------------------------------------------------
 // Cache — `/api/zones/:zoneId/cache`
 // ---------------------------------------------------------------------------------------
-
-const CacheSettingsPatch = z
-  .object({
-    developmentMode: OnOff.optional(),
-    browserCacheTtl: z.number().int().min(0).max(31536000).optional(),
-    tieredCache: OnOff.optional(),
-    smartTieredCache: OnOff.optional(),
-  })
-  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 export const cacheRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -260,17 +221,17 @@ export const cacheRoutes = new Hono<AppEnv>()
     return c.json({
       zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan },
       developmentMode: {
-        value: byId.get('development_mode')?.value ?? null,
+        value: (byId.get('development_mode')?.value ?? null) as OnOff | null,
         timeRemaining: byId.get('development_mode')?.time_remaining ?? 0,
       },
-      browserCacheTtl: byId.get('browser_cache_ttl')?.value ?? null,
-      cacheLevel: byId.get('cache_level')?.value ?? null,
-      tieredCache: tiered,
-      smartTieredCache: smart,
-    });
+      browserCacheTtl: (byId.get('browser_cache_ttl')?.value ?? null) as number | null,
+      cacheLevel: (byId.get('cache_level')?.value ?? null) as string | null,
+      tieredCache: tiered as OnOff | string,
+      smartTieredCache: smart as OnOff | string | null,
+    } satisfies CacheSettings);
   })
 
-  .patch('/settings', jsonBody(CacheSettingsPatch), async (c) => {
+  .patch('/settings', jsonBody(CacheSettingsPatchSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'cache:purge');
     const body = c.req.valid('json');
     const changes: FieldChange[] = [];
@@ -291,7 +252,7 @@ export const cacheRoutes = new Hono<AppEnv>()
   // Cache Reserve, Regional Tiered Cache, Argo Smart Routing and cache variants.
   .get('/performance', async (c) => {
     const ctx = await zoneFromRequest(c);
-    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...(await cachePerformanceOverview(ctx)) });
+    return c.json({ zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, ...(await cachePerformanceOverview(ctx)) } satisfies CachePerformance);
   })
 
   .patch('/performance', jsonBody(UpdateCachePerformanceSchema), async (c) => {
@@ -307,7 +268,7 @@ export const cacheRoutes = new Hono<AppEnv>()
   .put('/variants', jsonBody(CacheVariantsSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'cache:purge');
     const res = await setVariants(ctx, actorFrom(c), c.req.valid('json').value);
-    return c.json({ value: res.after, changed: res.changed, snapshotId: res.snapshotId });
+    return c.json({ value: res.after as CacheVariants | null, changed: res.changed, snapshotId: res.snapshotId } satisfies CacheVariantsResult);
   })
 
   .get('/reserve/clear', async (c) => {
@@ -324,19 +285,10 @@ export const cacheRoutes = new Hono<AppEnv>()
 // Analytics — `/api/zones/:zoneId/analytics`
 // ---------------------------------------------------------------------------------------
 
-const AnalyticsQuery = z.object({ range: z.enum(['24h', '7d', '30d', 'archive']).default('24h') });
-const ArchivePolicySchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    granularity: z.enum(['hour', 'day']).optional(),
-    retentionDays: z.number().int().min(7).max(3650).optional(),
-  })
-  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
-
 export const analyticsRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
-  .get('/', queryParams(AnalyticsQuery), async (c) => {
+  .get('/', queryParams(AnalyticsQuerySchema), async (c) => {
     const ctx = await zoneFromRequest(c);
     return c.json(await getZoneAnalytics(ctx, c.req.valid('query').range));
   })
@@ -371,5 +323,5 @@ export const analyticsRoutes = new Hono<AppEnv>()
   .post('/archive-now', async (c) => {
     const ctx = await zoneFromRequest(c, 'tweaks:write');
     const pulled = await runArchivePull(ctx);
-    return c.json({ pulled, policy: getArchivePolicy(ctx.zone.cfZoneId) });
+    return c.json({ pulled, policy: getArchivePolicy(ctx.zone.cfZoneId) } satisfies ArchivePullResult);
   });

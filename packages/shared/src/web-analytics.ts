@@ -33,3 +33,40 @@ export const RumRuleSchema = z.object({
   isPaused: z.boolean().default(false),
 }).strict();
 export type RumRuleInput = z.input<typeof RumRuleSchema>;
+
+// ---- Answers of `/api/accounts/:accountId/web-analytics` ----------------------------------------
+
+export interface RumRule {
+  id: string;
+  host: string;
+  paths: string[];
+  /** Measure (true) or skip (false) the matching pages. */
+  inclusive: boolean;
+  isPaused: boolean;
+  priority: number | null;
+  created: string | null;
+}
+
+export interface RumSite {
+  siteTag: string;
+  /** The zone or host the site measures. */
+  name: string;
+  host: string | null;
+  zoneTag: string | null;
+  /** Cloudflare injects the beacon into the zone's pages; otherwise the site pastes `snippet` itself. */
+  autoInstall: boolean;
+  /** Injection on or off (injected sites only). */
+  enabled: boolean;
+  /** Skip injecting for visitors in the EU. */
+  lite: boolean;
+  created: string | null;
+  snippet: string;
+  rulesetId: string | null;
+  rules: RumRule[];
+}
+
+export interface WebAnalyticsOverview {
+  sites: RumSite[];
+  /** The account's zones, with the site measuring each (null: none yet). */
+  zones: Array<{ tag: string; name: string; siteTag: string | null }>;
+}

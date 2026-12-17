@@ -1,4 +1,4 @@
-import { SpeedPageQuerySchema, SpeedTestSchema } from '@flarehub/shared';
+import { SpeedPageQuerySchema, SpeedTestSchema, type SpeedOverview } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { requireAuth } from '../auth/session';
 import { jsonBody, queryParams, type AppEnv } from '../lib/http';
@@ -23,7 +23,7 @@ export const observatoryRoutes = new Hono<AppEnv>()
 
   .get('/', async (c) => {
     const ctx = await zoneFromRequest(c);
-    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...(await speedOverview(ctx)) });
+    return c.json({ zone: { name: ctx.zone.name, plan: ctx.plan }, ...(await speedOverview(ctx)) } satisfies SpeedOverview);
   })
 
   .get('/tests', queryParams(SpeedPageQuerySchema), async (c) => {

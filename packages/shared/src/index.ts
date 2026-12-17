@@ -162,3 +162,7 @@ export * from './openapi';
 export * from './security';
 export * from './compute';
 export * from './storage';
+export * from './zones';
+export * from './ssl';
+export * from './analytics';
+export * from './dns-settings';

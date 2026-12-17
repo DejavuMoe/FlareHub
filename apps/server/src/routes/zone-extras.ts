@@ -1,3 +1,4 @@
+import { DnssecPatchSchema, type DnssecState } from '@flarehub/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireAuth, requireCapability } from '../auth/session';
@@ -31,13 +32,6 @@ const DryRun = z.object({
     verifiedBotCategory: z.string().max(100).optional(),
   }),
 });
-
-const DnssecPatch = z.object({
-  status: z.enum(['active', 'disabled']).optional(),
-  dnssec_multi_signer: z.boolean().optional(),
-  dnssec_presigned: z.boolean().optional(),
-  dnssec_use_nsec3: z.boolean().optional(),
-}).strict().refine((body) => Object.keys(body).length > 0, 'Provide at least one DNSSEC setting');
 
 const TemplateId = z.string().uuid();
 const ExportQuery = z.object({ ids: z.string().max(20_000).optional() });
@@ -97,10 +91,10 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
   )
   .get('/zones/:zoneId/dnssec', requireAuth, async (c) => {
     const ctx = await zoneFromRequest(c);
-    const { result } = await cfFetch(ctx.auth, zonePath(ctx, '/dnssec'), { priority: ctx.priority });
+    const { result } = await cfFetch<DnssecState>(ctx.auth, zonePath(ctx, '/dnssec'), { priority: ctx.priority });
     return c.json({ dnssec: result });
   })
-  .patch('/zones/:zoneId/dnssec', requireAuth, jsonBody(DnssecPatch), async (c) => {
+  .patch('/zones/:zoneId/dnssec', requireAuth, jsonBody(DnssecPatchSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'dns:write');
     const body = c.req.valid('json');
     const { result } = await auditedWrite({
@@ -109,6 +103,6 @@ export const zoneExtrasRoutes = new Hono<AppEnv>()
       targetScope: 'zone:' + ctx.zone.cfZoneId,
       summary: 'Update DNSSEC ' + JSON.stringify(body),
       secret: ctx.auth.secret,
-    }, () => cfFetch(ctx.auth, zonePath(ctx, '/dnssec'), { method: 'PATCH', body, priority: ctx.priority }));
+    }, () => cfFetch<DnssecState>(ctx.auth, zonePath(ctx, '/dnssec'), { method: 'PATCH', body, priority: ctx.priority }));
     return c.json({ dnssec: result });
   });

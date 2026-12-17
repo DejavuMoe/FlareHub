@@ -1,4 +1,4 @@
-import { FORMATS } from '@flarehub/shared';
+import { FORMATS, ORIGIN_VALIDITY_DAYS } from '@flarehub/shared';
 import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { Table } from '@cloudflare/kumo/components/table';
@@ -19,7 +19,7 @@ import { useCan } from '../../components/access';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 const originKey = (zoneId: string) => ['zone', zoneId, 'origin-certificates'] as const;
-const VALIDITIES = [7, 30, 90, 365, 730, 1095, 5475];
+const VALIDITIES = ORIGIN_VALIDITY_DAYS;
 const NEW_ITEM = 'origin-new';
 /** Nothing renews an origin certificate on its own: a month's notice leaves time to replace it on the origin. */
 const RENEW_WARNING_DAYS = 30;
@@ -29,8 +29,8 @@ function CreateDialog({ zoneId, zoneName, onClose, onIssued }: {
 }) {
   const { t } = useTranslation();
   const [hostsText, setHostsText] = useState(`${zoneName}\n*.${zoneName}`);
-  const [keyType, setKeyType] = useState<OriginCertificateInput['keyType']>('rsa');
-  const [validity, setValidity] = useState(5475);
+  const [keyType, setKeyType] = useState<NonNullable<OriginCertificateInput['keyType']>>('rsa');
+  const [validity, setValidity] = useState<(typeof VALIDITIES)[number]>(5475);
   const [touched, setTouched] = useState(false);
   const hostnames = [...new Set(hostsText.split(/[\s,]+/).map((host) => host.trim().toLowerCase()).filter(Boolean))];
   const invalid = hostnames.filter((host) => !FORMATS.wildcardHostname.test(host));
@@ -65,7 +65,7 @@ function CreateDialog({ zoneId, zoneName, onClose, onIssued }: {
           <Segmented label={t('oca_keyType')} value={keyType} onChange={setKeyType} fullWidth size="base"
             options={(['rsa', 'ecc'] as const).map((value) => ({ value, label: t('oca_key_' + value) }))} />
         </div>
-        <Select label={t('crt_validity')} value={String(validity)} onChange={(value) => setValidity(Number(value))}
+        <Select label={t('crt_validity')} value={String(validity)} onChange={(value) => setValidity(Number(value) as (typeof VALIDITIES)[number])}
           options={VALIDITIES.map((days) => ({ value: String(days), label: t('oca_validity_' + days) }))} />
       </div>
       <ErrorNotice error={create.error} />

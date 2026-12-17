@@ -1,6 +1,9 @@
-import { pattern } from '@flarehub/shared';
+import {
+  DnsSettingsPatchSchema, type CustomNameserver, type DnsSettings, type DnsSettingsUpdateResult, type DnsSettingsView, type TransferPeer,
+  type ZoneTransfers,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { hasCapability } from '../auth/rbac';
 import { requireAuth } from '../auth/session';
 import { CloudflareApiError, cfFetch } from '../cloudflare/client';
@@ -51,7 +54,7 @@ export interface CfCustomNameserver {
 }
 
 /** An account custom nameserver, with the addresses to register as glue records at the registrar. */
-export function serializeCustomNameserver(ns: CfCustomNameserver & { ns_name: string }) {
+export function serializeCustomNameserver(ns: CfCustomNameserver & { ns_name: string }): CustomNameserver {
   return {
     name: ns.ns_name,
     set: ns.ns_set ?? 1,
@@ -59,8 +62,6 @@ export function serializeCustomNameserver(ns: CfCustomNameserver & { ns_name: st
     addresses: (ns.dns_records ?? []).map((r) => r.value).filter((v): v is string => typeof v === 'string'),
   };
 }
-
-export type CustomNameserver = ReturnType<typeof serializeCustomNameserver>;
 
 export async function listCustomNameservers(auth: ZoneContext['auth'], cfAccountId: string, priority: ZoneContext['priority']): Promise<CustomNameserver[]> {
   const { result } = await cfFetch<CfCustomNameserver[]>(auth, `/accounts/${seg('accountId', cfAccountId)}/custom_ns`, { priority });
@@ -102,16 +103,6 @@ interface CfTsig {
   secret?: string;
 }
 
-/** A peer as the overview shows it: its TSIG key by name and algorithm only, never the secret. */
-interface TransferPeer {
-  id: string;
-  name: string | null;
-  ip: string | null;
-  port: number | null;
-  ixfr: boolean;
-  tsig: { name: string | null; algorithm: string | null } | null;
-}
-
 type Read<T> = { value: T | null; denied: boolean };
 
 /** A transfer read: not configured (any other 4xx) is null, a token without access is `denied`. */
@@ -124,7 +115,7 @@ async function readOptional<T>(run: () => Promise<T>): Promise<Read<T>> {
   }
 }
 
-async function readTransfers(ctx: ZoneContext) {
+async function readTransfers(ctx: ZoneContext): Promise<ZoneTransfers> {
   const get = <T>(path: string) => readOptional(async () => (await cfFetch<T>(ctx.auth, path, { priority: ctx.priority })).result);
   const [incoming, outgoing, status] = await Promise.all([
     get<CfTransferConfig>(zonePath(ctx, '/secondary_dns/incoming')),
@@ -170,7 +161,7 @@ async function readTransfers(ctx: ZoneContext) {
   };
 }
 
-export function serializeDnsSettings(settings: CfDnsSettings) {
+export function serializeDnsSettings(settings: CfDnsSettings): DnsSettings {
   const soa = settings.soa ?? {};
   return {
     flattenAllCnames: settings.flatten_all_cnames ?? false,
@@ -192,34 +183,7 @@ export function serializeDnsSettings(settings: CfDnsSettings) {
   };
 }
 
-export type DnsSettings = ReturnType<typeof serializeDnsSettings>;
-
 const zonePath = (ctx: ZoneContext, sub: string) => `/zones/${seg('zoneId', ctx.zone.cfZoneId)}${sub}`;
-
-/** A DNS name; the SOA `rname` is one too, with the mailbox's local part as its first label. */
-const dnsName = z.string().trim().toLowerCase().regex(...pattern('dnsName'));
-const seconds = (min: number, max: number) => z.number().int().min(min).max(max);
-
-const SoaSchema = z.object({
-  mname: dnsName.nullable(),
-  rname: dnsName,
-  refresh: seconds(600, 86400),
-  retry: seconds(600, 86400),
-  expire: seconds(86400, 2419200),
-  minTtl: seconds(60, 86400),
-  ttl: seconds(300, 86400),
-}).partial().strict();
-
-const NAMESERVER_TYPES = ['cloudflare.standard', 'cloudflare.advanced', 'custom.account', 'custom.zone'] as const;
-
-const PatchSchema = z.object({
-  flattenAllCnames: z.boolean().optional(),
-  multiProvider: z.boolean().optional(),
-  secondaryOverrides: z.boolean().optional(),
-  nsTtl: seconds(30, 86400).optional(),
-  soa: SoaSchema.optional(),
-  nameservers: z.object({ type: z.enum(NAMESERVER_TYPES), nsSet: z.number().int().min(1).max(5).optional() }).strict().optional(),
-}).strict().refine((body) => Object.keys(body).length > 0, 'Nothing to change');
 
 const SOA_FIELDS: Array<[keyof DnsSettings['soa'], keyof CfSoa]> = [
   ['mname', 'mname'], ['rname', 'rname'], ['refresh', 'refresh'], ['retry', 'retry'], ['expire', 'expire'], ['minTtl', 'min_ttl'], ['ttl', 'ttl'],
@@ -228,7 +192,7 @@ const SOA_FIELDS: Array<[keyof DnsSettings['soa'], keyof CfSoa]> = [
 const nameserversLabel = (value: DnsSettings['nameservers']) => value.type + (value.type === 'custom.account' && value.nsSet ? ` set ${value.nsSet}` : '');
 
 /** The Cloudflare patch for what actually changes, and a line per change for the audit log. */
-function diffSettings(current: DnsSettings, wanted: z.infer<typeof PatchSchema>) {
+function diffSettings(current: DnsSettings, wanted: z.infer<typeof DnsSettingsPatchSchema>) {
   const body: Record<string, unknown> = {};
   const changes: string[] = [];
   const flag = (key: 'flattenAllCnames' | 'multiProvider' | 'secondaryOverrides', field: string) => {
@@ -302,7 +266,7 @@ export const dnsSettingsRoutes = new Hono<AppEnv>()
       nameServers: zone.name_servers ?? [],
       vanityNameServers: zone.vanity_name_servers ?? [],
       customNameservers,
-    });
+    } satisfies DnsSettingsView);
   })
 
   .get('/transfers', async (c) => {
@@ -310,12 +274,12 @@ export const dnsSettingsRoutes = new Hono<AppEnv>()
     return c.json(await readTransfers(ctx));
   })
 
-  .patch('/', jsonBody(PatchSchema), async (c) => {
+  .patch('/', jsonBody(DnsSettingsPatchSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'dns:write');
     const wanted = c.req.valid('json');
     const current = await readSettings(ctx);
     const { body, changes } = diffSettings(current, wanted);
-    if (!changes.length) return c.json({ settings: current, changed: false });
+    if (!changes.length) return c.json({ settings: current, changed: false } satisfies DnsSettingsUpdateResult);
     if (body.nameservers && c.req.query('confirm') !== 'true') {
       throw new ApiError(409, 'Switching nameservers changes which servers answer for the zone; the registrar must point at the new ones first or the zone stops resolving. Resend with ?confirm=true.', {
         requiresConfirmation: true,
@@ -323,5 +287,5 @@ export const dnsSettingsRoutes = new Hono<AppEnv>()
     }
     const result = await audited(ctx, actorFrom(c), 'dns_settings.update', `DNS settings: ${changes.join('; ')}`, async () =>
       (await cfFetch<CfDnsSettings>(ctx.auth, zonePath(ctx, '/dns_settings'), { method: 'PATCH', body, priority: ctx.priority })).result);
-    return c.json({ settings: serializeDnsSettings(result), changed: true });
+    return c.json({ settings: serializeDnsSettings(result), changed: true } satisfies DnsSettingsUpdateResult);
   });

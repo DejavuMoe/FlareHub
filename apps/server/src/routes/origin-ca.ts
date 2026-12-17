@@ -1,6 +1,7 @@
-import { pattern } from '@flarehub/shared';
+import {
+  OriginCertificateCreateSchema, type IssuedOriginCertificate, type OriginCertificate, type OriginCertificateList,
+} from '@flarehub/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { requireAuth } from '../auth/session';
 import { cfFetch, cfFetchAll } from '../cloudflare/client';
 import { generateKeyAndCsr } from '../lib/csr';
@@ -34,7 +35,7 @@ function isoTime(value: string | undefined): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-export function serializeOriginCertificate(cert: CfOriginCertificate) {
+export function serializeOriginCertificate(cert: CfOriginCertificate): OriginCertificate {
   return {
     id: cert.id,
     hostnames: cert.hostnames ?? [],
@@ -43,17 +44,6 @@ export function serializeOriginCertificate(cert: CfOriginCertificate) {
     validityDays: cert.requested_validity ?? null,
   };
 }
-
-/** The validity periods Origin CA offers, 7 days to 15 years. */
-export const ORIGIN_VALIDITY_DAYS = [7, 30, 90, 365, 730, 1095, 5475] as const;
-
-const CreateSchema = z
-  .object({
-    hostnames: z.array(z.string().trim().toLowerCase().regex(...pattern('wildcardHostname'))).min(1).max(100),
-    keyType: z.enum(['rsa', 'ecc']).default('rsa'),
-    validityDays: z.union(ORIGIN_VALIDITY_DAYS.map((days) => z.literal(days))).default(5475),
-  })
-  .strict();
 
 /** A certificate belongs to the zone when it covers at least one of its hostnames; that is also how Cloudflare lists them. */
 const belongsToZone = (ctx: ZoneContext, cert: CfOriginCertificate) =>
@@ -65,10 +55,10 @@ export const originCaRoutes = new Hono<AppEnv>()
   .get('/', async (c) => {
     const ctx = await zoneFromRequest(c);
     const certificates = await cfFetchAll<CfOriginCertificate>(ctx.auth, '/certificates', { query: { zone_id: ctx.zone.cfZoneId }, maxPages: 4 });
-    return c.json({ zone: { name: ctx.zone.name }, certificates: certificates.map(serializeOriginCertificate) });
+    return c.json({ zone: { name: ctx.zone.name }, certificates: certificates.map(serializeOriginCertificate) } satisfies OriginCertificateList);
   })
 
-  .post('/', jsonBody(CreateSchema), async (c) => {
+  .post('/', jsonBody(OriginCertificateCreateSchema), async (c) => {
     const ctx = await zoneFromRequest(c, 'ssl:write');
     const body = c.req.valid('json');
     const hostnames = [...new Set(body.hostnames)];
@@ -85,7 +75,7 @@ export const originCaRoutes = new Hono<AppEnv>()
     if (!issued.certificate) throw new ApiError(502, 'Cloudflare issued the certificate but did not return it');
     // The key exists only in this response; nothing may keep a copy on the way.
     c.header('Cache-Control', 'no-store');
-    return c.json({ certificate: serializeOriginCertificate(issued), pem: issued.certificate, privateKey }, 201);
+    return c.json({ certificate: serializeOriginCertificate(issued), pem: issued.certificate, privateKey } satisfies IssuedOriginCertificate, 201);
   })
 
   .delete('/:certificateId', async (c) => {

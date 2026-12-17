@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { keyed } from './validation';
+import type { PlanTier } from './zone-settings';
 
 /**
  * Observatory speed tests: Lighthouse runs of a page from one of Cloudflare's test regions, on demand or on a
@@ -45,3 +46,62 @@ export type SpeedTestInput = z.input<typeof SpeedTestSchema>;
 
 /** Identifies a tested page (tests and schedules are kept per page and region). */
 export const SpeedPageQuerySchema = z.object({ url: PageUrl, region: z.enum(SPEED_REGIONS) });
+
+// ---- Answers of `/api/zones/:zoneId/speed` -------------------------------------------------------
+
+export type SpeedReportState = 'RUNNING' | 'COMPLETE' | 'FAILED';
+export type SpeedFrequency = 'DAILY' | 'WEEKLY';
+
+/** One Lighthouse report (mobile or desktop) of a test. */
+export interface SpeedReport {
+  state: SpeedReportState;
+  performanceScore: number | null;
+  fcp: number | null;
+  lcp: number | null;
+  cls: number | null;
+  tbt: number | null;
+  si: number | null;
+  tti: number | null;
+  ttfb: number | null;
+  error: { code: string; detail: string | null } | null;
+}
+
+export interface SpeedRegionRef {
+  value: string;
+  label: string;
+}
+
+export interface SpeedTest {
+  id: string;
+  date: string | null;
+  url: string;
+  region: SpeedRegionRef;
+  frequency: SpeedFrequency | null;
+  mobile: SpeedReport | null;
+  desktop: SpeedReport | null;
+}
+
+export interface SpeedPage {
+  url: string;
+  region: SpeedRegionRef;
+  /** Set while the page is tested on a schedule. */
+  frequency: SpeedFrequency | null;
+  latest: SpeedTest | null;
+}
+
+/** The zone's test quota and the regions its plan may test from. */
+export interface SpeedAvailability {
+  tests: { remaining: number | null; perPlan: number | null };
+  schedules: { remaining: number | null; perPlan: number | null };
+  regions: Array<SpeedRegionRef & { available: boolean }>;
+}
+
+export interface SpeedOverview extends SpeedAvailability {
+  zone: { name: string; plan: PlanTier };
+  pages: SpeedPage[];
+}
+
+export interface SpeedSchedule {
+  frequency: SpeedFrequency | null;
+  test: SpeedTest | null;
+}
