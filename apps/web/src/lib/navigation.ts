@@ -1,6 +1,6 @@
 import {
   ArchiveIcon, ArrowsSplitIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
-  EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
+  EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyIcon,
   IdentificationCardIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, UserListIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
@@ -54,6 +54,7 @@ export const NAV_ICONS = {
   notifications: BellIcon,
   alerts: SirenIcon,
   credentials: KeyIcon,
+  apiTokens: IdentificationBadgeIcon,
   rbac: UsersThreeIcon,
   members: UserListIcon,
   audit: ScrollIcon,
@@ -102,6 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'admin', label: 'navg_admin', items: [
       item('credentials', '/credentials', { capability: 'credential:manage' }),
+      item('apiTokens', '/api-tokens', { capability: 'credential:manage' }),
       item('rbac', '/rbac', { capability: 'system:admin' }),
       item('members', '/members'),
       item('audit', '/audit'),

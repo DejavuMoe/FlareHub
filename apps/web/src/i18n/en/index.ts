@@ -16,6 +16,7 @@ import { enAlerts } from './alerts';
 import { enBilling } from './billing';
 import { enCfAudit } from './cf-audit';
 import { enMembers } from './members';
+import { enApiTokens } from './api-tokens';
 import { enHttpBreakdown } from './http-breakdown';
 import { enJobs } from './jobs';
 import { enDns } from './dns';
@@ -37,5 +38,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enMembers, ...enBilling, ...enTurnstile, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enApiTokens, ...enMembers, ...enBilling, ...enTurnstile, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
 };
