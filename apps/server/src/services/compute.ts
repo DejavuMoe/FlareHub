@@ -221,7 +221,7 @@ export async function listWorkers(ctx: AccountContext) {
 }
 
 /** Raw (unredacted) settings of a script. Only used server-side to build PATCH bodies. */
-async function rawWorkerSettings(ctx: AccountContext, scriptName: string): Promise<Record<string, any>> {
+export async function rawWorkerSettings(ctx: AccountContext, scriptName: string): Promise<Record<string, any>> {
   const res = await cfFetch<Record<string, unknown>>(ctx.auth, scriptPath(ctx, scriptName, '/settings'), { priority: ctx.priority });
   return obj(res.result);
 }
@@ -344,9 +344,10 @@ export async function updateWorkerSettings(ctx: AccountContext, scriptName: stri
  * changed is sent as `{ type: 'inherit' }`, so secrets and resource bindings are carried over
  * without their values ever passing through FlareHub.
  */
-async function patchBindings(ctx: AccountContext, scriptName: string, bindings: unknown[]) {
+export async function patchBindings(ctx: AccountContext, scriptName: string, bindings: unknown[], message?: string) {
   const form = new FormData();
-  form.set('settings', jsonBlob({ bindings }));
+  // The version message shows in the Versions tab (annotations are not inherited, so each change names itself).
+  form.set('settings', jsonBlob(message ? { bindings, annotations: { 'workers/message': message.slice(0, 1000) } } : { bindings }));
   await cfEnvelope(ctx, scriptPath(ctx, scriptName, '/settings'), { method: 'PATCH', body: form });
 }
 
@@ -622,6 +623,19 @@ export async function getAccountWorkersSubdomain(ctx: AccountContext) {
     if (isNotFound(err)) return { subdomain: null };
     throw err;
   }
+}
+
+/**
+ * Registers or changes the account's `<subdomain>.workers.dev` (`PUT /accounts/{account_id}/workers/subdomain`).
+ * Changing it moves every Worker's workers.dev URL: the old hostnames stop answering.
+ */
+export async function setAccountWorkersSubdomain(ctx: AccountContext, subdomain: string) {
+  const res = await cfFetch<{ subdomain?: string }>(ctx.auth, accountPath(ctx, '/workers/subdomain'), {
+    method: 'PUT',
+    body: { subdomain },
+    priority: ctx.priority,
+  });
+  return { subdomain: str(res.result?.subdomain) ?? subdomain };
 }
 
 export async function getWorkerSubdomain(ctx: AccountContext, scriptName: string) {

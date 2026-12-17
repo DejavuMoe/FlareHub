@@ -1,5 +1,5 @@
 import { parseMultipart } from '../services/compute';
-import { accountById, type DemoAccount } from './data';
+import { ACCOUNTS, accountById, type DemoAccount } from './data';
 import type { TailConnector } from '../services/worker-tail';
 import {
   MODULE_TYPE,
@@ -26,6 +26,7 @@ import {
   type WorkerSnapshot,
   type WorkerVersionState,
 } from './data-compute';
+import { queuesOf } from './fake-queues';
 import { fail, ok, page, raw, route, type FakeRequest } from './router';
 import { hex, newId, newUuid, nowIso } from './util';
 
@@ -213,18 +214,49 @@ function applyCode(s: WorkerScriptState, upload: Upload): void {
   s.handlers = detectHandlers(upload.modules, s.format);
 }
 
-/** Resolves an uploaded binding list: `inherit` entries keep the current binding of that name. */
-function resolveBindings(current: WorkerBinding[], next: unknown): WorkerBinding[] {
+/** Fields each binding type needs (schema: `workers_binding_kind_*.required`). */
+const REQUIRED_BINDING_FIELDS: Record<string, string[]> = {
+  kv_namespace: ['namespace_id'], r2_bucket: ['bucket_name'], queue: ['queue_name'], service: ['service'], hyperdrive: ['id'],
+  vectorize: ['index_name'], analytics_engine: ['dataset'], secrets_store_secret: ['store_id', 'secret_name'], plain_text: ['text'],
+  secret_text: ['text'], durable_object_namespace: ['class_name'],
+};
+
+/**
+ * Resolves an uploaded binding list: `inherit` entries keep the current binding of that name (renamed when `old_name`
+ * is set), new bindings must carry their type's required fields, names must be unique, and a Queue or Service binding
+ * must name a queue or Worker of the account. Secret values are dropped: only the name is kept.
+ */
+function resolveBindings(account: DemoAccount, current: WorkerBinding[], next: unknown): WorkerBinding[] {
   if (!Array.isArray(next)) fail(400, 10021, 'bindings must be an array.');
+  const seen = new Set<string>();
   return next.map((entry) => {
     const b = (entry ?? {}) as WorkerBinding;
     if (typeof b.name !== 'string' || !b.name) fail(400, 10021, 'Every binding needs a name.');
+    if (seen.has(b.name)) fail(400, 10053, `Binding name '${b.name}' already in use. Please use a different name and try again.`);
+    seen.add(b.name);
     if (b.type === 'inherit') {
-      const kept = current.find((c) => c.name === b.name);
-      if (!kept) fail(400, 10056, `Binding '${b.name}' cannot be inherited: it does not exist on the current version.`);
-      return kept;
+      const from = typeof b.old_name === 'string' && b.old_name ? b.old_name : b.name;
+      const kept = current.find((c) => c.name === from);
+      if (!kept) fail(400, 10056, `Binding '${from}' cannot be inherited: it does not exist on the current version.`);
+      return { ...structuredClone(kept), name: b.name };
+    }
+    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(b.name)) fail(400, 10021, `Binding name '${b.name}' is not a valid JavaScript identifier.`);
+    for (const field of REQUIRED_BINDING_FIELDS[String(b.type)] ?? []) {
+      if (typeof b[field] !== 'string' || (field !== 'text' && !b[field])) fail(400, 10021, `binding ${b.name}: '${field}' is required for a ${String(b.type)} binding.`);
+    }
+    if (b.type === 'd1' && typeof b.database_id !== 'string' && typeof b.id !== 'string') fail(400, 10021, `binding ${b.name}: 'database_id' is required for a d1 binding.`);
+    if (b.type === 'queue' && !queuesOf(account).some((queue) => queue.queue_name === b.queue_name)) {
+      fail(400, 11000, `binding ${b.name}: Queue '${String(b.queue_name)}' does not exist.`);
+    }
+    if (b.type === 'service' && !stateOf(account).scripts.has(String(b.service))) {
+      fail(400, 10143, `binding ${b.name}: Worker '${String(b.service)}' not found. Upload it before binding to it.`);
     }
     if (b.type === 'secret_text') return { type: 'secret_text', name: b.name };
+    // Cloudflare reads a D1 binding back with `id`.
+    if (b.type === 'd1') {
+      const { database_id: databaseId, ...rest } = structuredClone(b);
+      return { ...rest, id: String(b.id ?? databaseId) };
+    }
     return structuredClone(b);
   });
 }
@@ -241,6 +273,9 @@ function multipartBody(modules: WorkerModule[]): { body: Uint8Array; boundary: s
   return { body: new Uint8Array(Buffer.concat(chunks)), boundary };
 }
 
+/** workers.dev subdomains nobody can register (the demo's stand-in for Cloudflare's reserved and taken names). */
+const RESERVED_SUBDOMAINS = new Set(['www', 'api', 'workers', 'cloudflare', 'example', 'test', 'admin']);
+
 function registerWorkerRoutes(): void {
   route('GET', '/accounts/:accountId/workers/scripts', (req) => {
     const state = stateOf(req.account);
@@ -251,6 +286,23 @@ function registerWorkerRoutes(): void {
     const subdomain = stateOf(req.account).workersSubdomain;
     if (!subdomain) fail(404, 10007, 'There is not a workers.dev subdomain on this account.');
     return { subdomain };
+  });
+
+  // Registers or changes the account's workers.dev subdomain. Subdomains are global: one another account holds (or a
+  // reserved word) is refused.
+  route('PUT', '/accounts/:accountId/workers/subdomain', (req) => {
+    const subdomain = String(req.body?.subdomain ?? '').trim().toLowerCase();
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)) fail(400, 10032, 'Subdomain must be a valid DNS label (letters, digits and hyphens, at most 63 characters).');
+    const takenElsewhere = ACCOUNTS.some((other) => other.id !== req.account.id && stateOf(other).workersSubdomain === subdomain);
+    if (takenElsewhere || RESERVED_SUBDOMAINS.has(subdomain)) fail(409, 10036, 'This subdomain is unavailable. Please choose a different one.');
+    stateOf(req.account).workersSubdomain = subdomain;
+    return { subdomain };
+  });
+  route('DELETE', '/accounts/:accountId/workers/subdomain', (req) => {
+    const state = stateOf(req.account);
+    if (!state.workersSubdomain) fail(404, 10007, 'There is not a workers.dev subdomain on this account.');
+    state.workersSubdomain = null;
+    return raw(null, 'application/json', {}, 204);
   });
 
   // ---- Script upload and removal --------------------------------------------------------
@@ -299,7 +351,7 @@ function registerWorkerRoutes(): void {
     if (typeof meta.compatibility_date === 'string') script.compatibilityDate = meta.compatibility_date;
     if (Array.isArray(meta.compatibility_flags)) script.compatibilityFlags = meta.compatibility_flags.map(String);
     if (typeof meta.usage_model === 'string') script.usageModel = meta.usage_model;
-    if (Array.isArray(meta.bindings)) script.bindings = resolveBindings(script.bindings, meta.bindings);
+    if (Array.isArray(meta.bindings)) script.bindings = resolveBindings(req.account, script.bindings, meta.bindings);
     publish(req.account, script, 'upload');
     if (script.versions.length === 1) script.baseline = snapshotOf(script);
     return { ...scriptObject(state, script), startup_time_ms: 4 };
@@ -321,13 +373,14 @@ function registerWorkerRoutes(): void {
   route('PATCH', '/accounts/:accountId/workers/scripts/:scriptName/settings', (req) => {
     const script = scriptOf(req);
     const { metadata: settings } = readUpload(req, 'settings');
-    if (settings.bindings !== undefined) script.bindings = resolveBindings(script.bindings, settings.bindings);
+    if (settings.bindings !== undefined) script.bindings = resolveBindings(req.account, script.bindings, settings.bindings);
     if (typeof settings.compatibility_date === 'string') script.compatibilityDate = settings.compatibility_date;
     if (Array.isArray(settings.compatibility_flags)) script.compatibilityFlags = settings.compatibility_flags.map(String);
     if (typeof settings.usage_model === 'string') script.usageModel = settings.usage_model;
     if (settings.placement && typeof settings.placement === 'object') script.placement = settings.placement;
     if (settings.limits !== undefined) script.limits = settings.limits;
-    publish(req.account, script, 'version_upload');
+    const message = typeof settings.annotations?.['workers/message'] === 'string' ? String(settings.annotations['workers/message']).slice(0, 1000) : null;
+    publish(req.account, script, 'version_upload', message);
     return settingsObject(script);
   });
 

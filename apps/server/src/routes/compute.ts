@@ -12,10 +12,11 @@ import {
   listPagesDeployments, listPagesDomains, listPagesProjects, listWorkerDeployments, listWorkerDomains, listWorkerRoutes,
   listWorkers, listWorkerVersions, PagesDomainSchema, PagesEnvironmentSchema, PagesEnvVarSchema, PagesProjectPatchSchema,
   purgePagesBuildCache, putPagesEnvVar, putWorkerContent, putWorkerSchedules, putWorkerSecret, putWorkerVar,
-  retryPagesDeployment, retryPagesDomain, rollbackPagesDeployment, setWorkerSubdomain, updatePagesProject,
+  retryPagesDeployment, retryPagesDomain, rollbackPagesDeployment, setAccountWorkersSubdomain, setWorkerSubdomain, updatePagesProject,
   updateWorkerRoute, updateWorkerSettings, WorkerContentSchema, WorkerDeploySchema, WorkerDomainSchema, WorkerRouteSchema,
   WorkerSchedulesSchema, WorkerSecretSchema, WorkerSettingsPatchSchema, WorkerSubdomainSchema, WorkerVarSchema,
 } from '../services/compute';
+import { WorkersSubdomainSchema } from '@flarehub/shared';
 import { accountFromRequest, assertPathSegment, auditedWrite, type AccountContext } from '../services/dev-platform';
 import { actorFrom, zoneFromRequest } from '../services/zone-context';
 import { tailStream } from './worker-tail';
@@ -65,6 +66,12 @@ export const computeAccountRoutes = new Hono<AppEnv>()
   .get('/workers-subdomain', async (c) => {
     const ctx = await accountFromRequest(c);
     return c.json(await getAccountWorkersSubdomain(ctx));
+  })
+  // Registering or changing the subdomain moves every workers.dev URL of the account (the UI asks for a typed confirm).
+  .put('/workers-subdomain', jsonBody(WorkersSubdomainSchema), async (c) => {
+    const { subdomain } = c.req.valid('json');
+    return c.json(await accountWrite(c, 'workers.account_subdomain.update', (ctx) => `Set the workers.dev subdomain of ${ctx.name} to ${subdomain}.workers.dev`,
+      (ctx) => setAccountWorkersSubdomain(ctx, subdomain)));
   })
   .delete('/workers/:scriptName', async (c) => {
     const name = param(c, 'scriptName');

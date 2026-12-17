@@ -207,11 +207,11 @@
 
 **目标**：已有的五个产品补到完整，并覆盖其余常用的开发者产品。
 
-- **Workers**：
+- ✅ **Workers**：
   - ✅ 实时日志尾随（Phase 2 遗留）：Worker 详情新增“实时日志”标签页。服务端代为打开 Cloudflare 的 tail WebSocket，以 SSE 推给浏览器：每次调用显示时间、方法与状态码（定时、队列、邮件等非 HTTP 调用显示触发来源）、数据中心、console 输出与异常，请求头一律不转发。支持只看问题、按 URL 或日志内容搜索、暂停（缓冲新日志）、清空，保留最近 500 条。需要 Workers 编辑权限，每次开启记入审计；每人最多同时 3 个、实例最多 20 个，单次 30 分钟自动停止，每秒超过 50 次调用时跳过并提示数量；离开页面即删除 Cloudflare 上的 tail。
   - ✅ 版本详情与灰度发布（按百分比分流）、请求数/错误率/CPU 时间分析：Worker 详情页新增「版本」和「分析」两个页签。版本页签用分段条展示当前部署的流量分配，提供一键全量发布、回滚、调整比例和灰度发布（预设 1/5/10/25/50% 或任意两位小数，提交前预览）；所有发布先在本地校验（最多两个版本、合计必须为 100%），需要 `platform:write`，审计记录带版本号（如「v14 10%, v13 90%」），成功后可撤销，并引导跳转实时日志观察新版本。版本详情展示绑定（secret 只显示名称）、兼容日期与标志、handlers 和代码哈希，版本与部署历史也移到这里。分析页签基于 GraphQL `workersInvocationsAdaptive`，按 24 小时、7 天、30 天展示请求数、错误率、子请求和 CPU p50/p99，灰度期间按版本拆分对比，新版本错误率明显偏高时会给出提示；图表支持悬停十字线、键盘导航、读屏和数据表视图。演示模式下 Northwind 的 storefront-api 默认处于 90/10 灰度发布，fake 会像 Cloudflare 一样拒绝非法的流量分配。
-  - 全类型绑定编辑器（KV、D1、R2、Queue、Durable Object、Service、Hyperdrive、Vectorize、AI 等）。
-  - 账户子域名、Durable Objects 命名空间与对象列表。
+  - ✅ **全类型绑定编辑器（KV、D1、R2、Queue、Durable Object、Service、Hyperdrive、Vectorize、AI 等）**：Worker 设置页可以新增、编辑、改名、移除 KV、D1、R2（含管辖区）、Queue、Durable Object、Service（含 entrypoint）、Hyperdrive、Vectorize、Workers AI、Analytics Engine、Secrets Store、文本/JSON 变量、密钥、浏览器渲染与版本元数据绑定，其他类型只读显示并在修改时原样保留。下拉列表来自账户里的真实资源，读不到的产品退回手动输入。修改通过 `PATCH …/settings` 提交完整绑定数组，未改动的绑定一律 `inherit`（密钥改名用 `old_name`），值不经过 FlareHub；每次修改生成并部署一个带说明的新版本，渐进式部署进行中会提示保存将结束分流。Queue 绑定可直接跳到队列查看积压。写操作需要 `platform:write` 并记入审计，密钥值从不回显。
+  - ✅ **账户子域名、Durable Objects 命名空间与对象列表**：Workers 页可以查看、设置、更改账户的 workers.dev 子域名，更改前说明所有 workers.dev 与预览地址会失效，并要求输入当前子域名确认，被占用时原样显示 Cloudflare 的拒绝。新增 Durable Objects 视图，列出命名空间（类、所属 Worker、SQLite 或键值存储）和各命名空间下的对象（ID、是否有存储数据），按游标分页加载，只读。
 - ✅ **Pages**：部署钩子、Git 源信息、手动触发部署（查看仓库与构建配置，编辑生产/预览分支和路径触发规则，按分支手动部署；部署钩子 API 未开放，提供控制台入口）。
 - ✅ **KV**：批量写入与导入导出（Wrangler 格式导入，最多 1 万对，写入前预览新增和覆盖的数量；按列表或前缀批量删除；导出有上限，超出时明确提示，二进制值用 base64）。
 - ✅ **D1**：导入与导出（服务端按轮询流程执行；导出经服务端下载；导入需输入库名确认，显示进度与结果；全程审计）。

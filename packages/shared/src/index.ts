@@ -128,3 +128,4 @@ export * from './r2';
 export * from './pages-git';
 export * from './storage-transfer';
 export * from './ai-products';
+export * from './worker-bindings';
