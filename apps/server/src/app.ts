@@ -35,6 +35,7 @@ import { turnstileRoutes } from './routes/turnstile';
 import { registrarRoutes } from './routes/registrar';
 import { alertRoutes } from './routes/alerts';
 import { billingRoutes, zonePlanRoutes } from './routes/billing';
+import { cfAuditRoutes } from './routes/cf-audit';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { liveEventRoutes } from './routes/live-events';
@@ -224,6 +225,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/registrar', registrarRoutes)
     .route('/api/accounts/:accountId/alerts', alertRoutes)
     .route('/api/accounts/:accountId/billing', billingRoutes)
+    .route('/api/accounts/:accountId/audit-logs', cfAuditRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)

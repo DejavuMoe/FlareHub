@@ -1,10 +1,12 @@
+import { Banner } from '@cloudflare/kumo/components/banner';
 import { Button } from '@cloudflare/kumo/components/button';
 import { DropdownMenu } from '@cloudflare/kumo/components/dropdown';
 import { Table } from '@cloudflare/kumo/components/table';
+import { Tabs } from '@cloudflare/kumo/components/tabs';
 import { AUDIT_EXPORT_LIMIT, AUDIT_RANGE_MS, AUDIT_RANGES, type AuditRange } from '@flarehub/shared';
 import { CaretDownIcon, ClipboardTextIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useDeferredValue, useState } from 'react';
+import { type ReactNode, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { EmptyState, PageHeader, PanelError, SearchField, SkeletonRows, Toolbar } from '../components/layout';
@@ -14,15 +16,23 @@ import { api, type AuditActor, type AuditEntry, type AuditPage as AuditPageData 
 import { DataTable, PageFooter, tableColumns } from '../components/data-table';
 import { useSearchState, useSearchText } from '../lib/search-state';
 import { notify } from '../lib/toast';
+import type { CfAuditMatch } from '../lib/api-cf-audit';
+import { CF_AUDIT_SEARCH_KEYS, CloudflareAudit, useAuditAccounts } from './audit-cloudflare';
 
 const pageSize = 50;
+/** How much of FlareHub's log around an entry opened from Cloudflare's log is shown. */
+const FOCUS_SPAN_MS = 10 * 60_000;
 const STATUSES = ['ok', 'error', 'denied'] as const;
 type StatusFilter = '' | (typeof STATUSES)[number];
 type RangeFilter = '' | AuditRange;
 
 /** The filters of the page as API query parameters; the window ends now. */
-function filterQuery(filters: { action: string; status: StatusFilter; range: RangeFilter; actor: string }) {
+function filterQuery(filters: { action: string; status: StatusFilter; range: RangeFilter; actor: string; at?: number }) {
   const query = new URLSearchParams();
+  if (filters.at) {
+    query.set('from', String(Math.max(0, filters.at - FOCUS_SPAN_MS)));
+    query.set('to', String(filters.at + FOCUS_SPAN_MS));
+  }
   if (filters.action) query.set('action', filters.action);
   if (filters.status) query.set('status', filters.status);
   if (filters.actor) query.set('actor', filters.actor);
@@ -36,10 +46,29 @@ function actorLabel(entry: AuditEntry, t: TFunction) {
   return entry.actorEmail ?? entry.actorUserId ?? t('auditSystem');
 }
 
-/** Audit log. The action filter (`q`), status, time range, actor and page live in the URL. */
+/**
+ * Audit log: FlareHub's own (default) and, for users with a role on an account, Cloudflare's log of that account
+ * (`view=cloudflare`). An entry opened from Cloudflare's log shows FlareHub's log around it (`focus`, `at`).
+ */
 export function AuditPage() {
   const { t } = useTranslation();
-  const [search, update] = useSearchState({ status: '', range: '', actor: '', page: 1 });
+  const [{ view }, update] = useSearchState({ view: '' });
+  const { readable } = useAuditAccounts();
+  const tab = view === 'cloudflare' ? 'cloudflare' : 'flarehub';
+  const clearAll = Object.fromEntries([...CF_AUDIT_SEARCH_KEYS, 'q', 'status', 'range', 'actor', 'page', 'focus', 'at'].map((key) => [key, undefined]));
+  const setTab = (next: string) => update({ ...clearAll, view: next === 'cloudflare' ? next : undefined });
+  // The tab shows only to users who can read some account's log, or when a link opened it.
+  const tabs = (readable.length > 0 || tab === 'cloudflare') && <Tabs value={tab} onValueChange={setTab} variant="underline"
+    tabs={[{ value: 'flarehub', label: t('cfa_tabFlarehub') }, { value: 'cloudflare', label: t('cfa_tabCloudflare') }]}
+    labels={{ scrollStart: t('scrollTabsLeft'), scrollEnd: t('scrollTabsRight') }} />;
+  const openMatch = (match: CfAuditMatch) => update({ ...clearAll, view: undefined, focus: match.id, at: match.createdAt }, { push: true });
+  return tab === 'cloudflare' ? <CloudflareAudit tabs={tabs} onOpenMatch={openMatch} /> : <FlareHubAudit tabs={tabs} />;
+}
+
+/** FlareHub's log. The action filter (`q`), status, time range, actor and page live in the URL. */
+function FlareHubAudit({ tabs }: { tabs: ReactNode }) {
+  const { t, i18n } = useTranslation();
+  const [search, update] = useSearchState({ status: '', range: '', actor: '', page: 1, focus: '', at: 0 });
   const [actionInput, setActionInput] = useSearchText('q', { page: undefined });
   const status: StatusFilter = STATUSES.find((value) => value === search.status) ?? '';
   const range: RangeFilter = AUDIT_RANGES.find((value) => value === search.range) ?? '';
@@ -47,11 +76,14 @@ export function AuditPage() {
   const page = Math.max(1, Math.trunc(search.page));
   const action = useDeferredValue(actionInput.trim());
   const [exporting, setExporting] = useState(false);
+  // Opened from Cloudflare's log: the time range gives way to a window around the linked entry.
+  const at = search.focus && search.at > 0 ? search.at : undefined;
+  const focusRow = useRef<HTMLTableRowElement>(null);
 
   const audit = useQuery({
-    queryKey: ['audit', page, action, status, range, actor],
+    queryKey: ['audit', page, action, status, range, actor, at],
     queryFn: ({ signal }) => {
-      const query = filterQuery({ action, status, range, actor });
+      const query = filterQuery({ action, status, range: at ? '' : range, actor, at });
       query.set('page', String(page));
       query.set('pageSize', String(pageSize));
       return api<AuditPageData>('/audit?' + query, { signal });
@@ -64,7 +96,11 @@ export function AuditPage() {
     staleTime: 60_000,
   });
   const logs = audit.data?.entries ?? [];
-  const filtered = Boolean(action || status || range || actor);
+  const filtered = Boolean(action || status || range || actor || at);
+  const focusFound = Boolean(at && logs.some((entry) => entry.id === search.focus));
+  useEffect(() => {
+    if (focusFound) focusRow.current?.scrollIntoView({ block: 'center' });
+  }, [focusFound]);
   const actorOptions = [
     { value: '', label: t('au_allActors') },
     ...(actors.data?.actors ?? []).map((item) => ({
@@ -78,7 +114,7 @@ export function AuditPage() {
   const exportAs = async (format: 'csv' | 'json') => {
     setExporting(true);
     try {
-      const query = filterQuery({ action, status, range, actor });
+      const query = filterQuery({ action, status, range: at ? '' : range, actor, at });
       query.set('format', format);
       const content = await api<string>('/audit/export?' + query, { text: true });
       downloadText(`flarehub-audit-${new Date().toISOString().slice(0, 10)}.${format}`, content, format === 'csv' ? 'text/csv' : 'application/json');
@@ -106,13 +142,19 @@ export function AuditPage() {
         </DropdownMenu.Content>
       </DropdownMenu>
     } />
+    {tabs}
+    {at && <Banner variant="default" size="sm" className="mb-3" description={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span>{t('cfa_focusBanner', { time: new Date(at).toLocaleString(i18n.resolvedLanguage, { dateStyle: 'medium', timeStyle: 'medium' }) })}</span>
+      <Button size="xs" variant="ghost" onClick={() => window.history.back()}>{t('cfa_focusBack')}</Button>
+      <Button size="xs" variant="ghost" onClick={() => update({ focus: undefined, at: undefined, page: undefined })}>{t('cfa_focusClear')}</Button>
+    </span>} />}
     <section className="panel overflow-clip">
       <Toolbar end={audit.data && <span className="text-sm text-kumo-subtle tabular-nums">{t('au_total', { count: audit.data.total })}</span>}>
         <SearchField value={actionInput} placeholder={t('au_actionFilter')} className="w-full sm:w-72"
           onChange={setActionInput} />
         <Select aria-label={t('au_actor')} size="sm" className="w-full sm:w-56" value={actor} options={actorOptions}
           onChange={(value) => update({ actor: value, page: undefined })} />
-        <Segmented label={t('au_range')} value={range} onChange={(value) => update({ range: value, page: undefined })} options={[
+        <Segmented label={t('au_range')} value={at ? '' : range} disabled={Boolean(at)} onChange={(value) => update({ range: value, page: undefined })} options={[
           { value: '', label: t('au_rangeAll') }, ...AUDIT_RANGES.map((value) => ({ value, label: t(`au_range_${value}`) })),
         ]} />
         <Segmented label={t('status')} value={status} onChange={(value) => update({ status: value, page: undefined })} options={[
@@ -123,12 +165,14 @@ export function AuditPage() {
       {audit.isPending ? <SkeletonRows rows={10} columns={6} />
         : audit.isError ? <PanelError error={audit.error} retry={() => void audit.refetch()} />
           : !logs.length ? <EmptyState icon={ClipboardTextIcon} title={t(filtered ? 'noMatches' : 'au_empty')}
-            action={filtered ? <Button onClick={() => { setActionInput(''); update({ status: undefined, range: undefined, actor: undefined, page: undefined }); }}>{t('ux_clearFilters')}</Button> : undefined} />
+            action={filtered ? <Button onClick={() => { setActionInput(''); update({ status: undefined, range: undefined, actor: undefined, page: undefined, focus: undefined, at: undefined }); }}>{t('ux_clearFilters')}</Button> : undefined} />
             : <div className={audit.isPlaceholderData ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
               <DataTable label={t('audit')} minWidth="62rem" columns={tableColumns([t('timestamp'), t('actor'), t('action'), t('target'), t('summary'), t('status')], ['10rem', '16%', '11rem', '16%', '', '6rem'])}>
                 {logs.map((entry) => {
                   const who = actorLabel(entry, t);
-                  return <Table.Row key={entry.id}>
+                  const focused = entry.id === search.focus;
+                  return <Table.Row key={entry.id} ref={focused ? focusRow : undefined} aria-current={focused || undefined}
+                    className={focused ? 'bg-kumo-info-tint outline outline-2 -outline-offset-2 outline-kumo-info' : undefined}>
                     <Table.Cell className="whitespace-nowrap text-kumo-subtle tabular-nums"><DateValue value={entry.createdAt} /></Table.Cell>
                     <Table.Cell><span className="block truncate" title={who}>{who}</span></Table.Cell>
                     <Table.Cell><code className="block truncate text-xs" title={entry.action}>{entry.action}</code></Table.Cell>
