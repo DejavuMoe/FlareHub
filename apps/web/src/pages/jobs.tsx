@@ -40,6 +40,10 @@ function useJobTitle(blueprintNames: Map<string, string>) {
       const { find, replace } = job.params as { find?: string; replace?: string };
       return { kind: t('jb_kind_dns_bulk_replace'), detail: find !== undefined ? `${find} → ${replace ?? ''}` : null };
     }
+    if (job.kind === 'rule_pack_apply') {
+      const { pack, version } = job.params as { pack?: string; version?: string };
+      return { kind: t('jb_kind_rule_pack_apply'), detail: pack ? `${pack} ${version ?? ''}`.trim() : null };
+    }
     return { kind: job.kind, detail: null };
   };
 }

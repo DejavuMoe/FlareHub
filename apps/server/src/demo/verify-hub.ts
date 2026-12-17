@@ -99,6 +99,29 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(copyId, 'blueprint create returns an id', JSON.stringify(copy).slice(0, 160));
   }
 
+  // ---- Rule packs: the built-in packs are listed; on the Free labs zone one pack's cache rule is applied, applied again
+  // without a write and removed; a polish item is refused by plan; a throwaway pack is refused when invalid, imported
+  // and deleted.
+  const packs: any[] = (await ctx.get('/api/rule-packs'))?.packs ?? [];
+  ctx.check(packs.filter((pack) => pack.source === 'builtin').length === 4, 'four built-in rule packs', packs.map((pack) => pack.id).join(', '));
+  const labsPacks = `/api/zones/${ctx.zone('northwind-labs.example').cfZoneId}/rule-packs`;
+  const wordpress = await ctx.get(`${labsPacks}/wordpress-basics/preview`);
+  ctx.check(wordpress?.items?.find((item: any) => item.id === 'polish')?.blockedBy === 'plan', 'a Pro-only pack item is blocked on a Free zone', JSON.stringify(wordpress?.items?.map((item: any) => item.status)));
+  const packApplied = await ctx.send('POST', `${labsPacks}/static-assets-caching/apply`, { items: ['cache-static-assets'] });
+  ctx.check(packApplied?.summary && packApplied.summary.failed === 0 && packApplied.summary.skipped === 0, 'a rule pack item is applied', JSON.stringify(packApplied?.summary));
+  const packAgain = await ctx.send('POST', `${labsPacks}/static-assets-caching/apply`, { items: ['cache-static-assets'] });
+  ctx.check(packAgain?.summary?.unchanged === 1, 'applying a rule pack again changes nothing', JSON.stringify(packAgain?.summary));
+  const packRemoved = await ctx.send('DELETE', `${labsPacks}/static-assets-caching/rules`, {});
+  ctx.check(packRemoved?.removed?.length === 1, "a rule pack's rules are removed again", JSON.stringify(packRemoved).slice(0, 160));
+  const verifyPack = {
+    schemaVersion: 1, id: 'verify-pack', name: 'Verify pack', description: 'throwaway', author: 'verify', version: '1.0.0',
+    items: [{ id: 'brotli', kind: 'setting', title: 'Brotli', explain: 'throwaway', setting: 'brotli', value: 'on' }],
+  };
+  await ctx.send('POST', '/api/rule-packs', { pack: { ...verifyPack, homepage: 'ftp://example.com' } }, { expect: 400 });
+  const importedPack = await ctx.send('POST', '/api/rule-packs', { pack: verifyPack, replace: true }, { expect: [200, 201] });
+  ctx.check(importedPack?.pack?.source === 'imported', 'a rule pack is imported', JSON.stringify(importedPack).slice(0, 160));
+  await ctx.send('DELETE', '/api/rule-packs/verify-pack', undefined, { expect: 204 });
+
   // ---- Drift monitors -------------------------------------------------------------------------------------------
   const monitors: any[] = (await ctx.get('/api/drift/monitors'))?.monitors ?? [];
   const states = monitors.map((m) => m.lastStatus ?? 'never').sort().join(',');
