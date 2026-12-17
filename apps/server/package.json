@@ -19,6 +19,7 @@
     "@simplewebauthn/server": "^14.2.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
+    "jose": "^6.3.1",
     "otpauth": "^9.6.0",
     "zod": "^4.6.7"
   },

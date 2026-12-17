@@ -6,10 +6,10 @@ import { Table } from '@cloudflare/kumo/components/table';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
 import {
   BUILTIN_ROLE_IDS, CAPABILITIES, CreateRoleSchema, CreateUserSchema, SCOPE_TYPES,
-  ScopeTypeSchema, UpdateUserBindingsSchema, type Capability,
+  ScopeTypeSchema, UpdateUserBindingsSchema, type Capability, type SsoIdentityView,
 } from '@flarehub/shared';
 import {
-  CheckCircleIcon, PencilSimpleIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, TrashIcon, UsersIcon,
+  CheckCircleIcon, LinkBreakIcon, PencilSimpleIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, TrashIcon, UsersIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { z } from 'zod';
@@ -240,6 +240,23 @@ export function RbacPage() {
     message: t('ux_deleted', { name: roleName(role.id) }),
     invalidate: [usersKey],
   });
+  // The user keeps their account; the next single sign-on with a verified email links again, so Undo is enough.
+  const unlinkSso = (user: User, identity: SsoIdentityView) => deleteWithUndo<{ users: User[] }>({
+    queryKey: usersKey,
+    hide: (data) => ({
+      ...data,
+      users: data.users.map((item) => item.id !== user.id ? item
+        : { ...item, ssoIdentities: item.ssoIdentities?.filter((linked) => linked.id !== identity.id) }),
+    }),
+    commit: () => api(endpoint('/rbac/users', user.id) + endpoint('/sso', identity.id), { method: 'DELETE' }),
+    message: t('sso_unlinked', { name: user.displayName || user.email }),
+  });
+  function ssoTitle(identity: SsoIdentityView) {
+    const used = identity.lastLoginAt
+      ? t('sso_lastUsed', { time: new Date(identity.lastLoginAt).toLocaleString(i18n.resolvedLanguage, { dateStyle: 'medium', timeStyle: 'short' }) })
+      : t('sso_neverUsed');
+    return `${t(`sso_linkedTo_${identity.provider}`, { email: identity.email, issuer: identity.issuer })} · ${used}`;
+  }
   const busy = changeStatus.isPending;
   const needle = search.trim().toLowerCase();
   const userList = sortRows((users.data?.users ?? []).filter((user) => !needle
@@ -275,6 +292,10 @@ export function RbacPage() {
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate font-medium" title={user.email}>{user.displayName || user.email}</span>
                   {user.isOwner && <Badge variant="info">{t('owner')}</Badge>}
+                  {user.ssoIdentities?.map((identity) => <span key={identity.id} title={ssoTitle(identity)} className="inline-flex">
+                    <Badge variant="neutral">{t(`sso_badge_${identity.provider}`)}</Badge>
+                    <span className="sr-only">{ssoTitle(identity)}</span>
+                  </span>)}
                   {user.id === principal.userId && <Badge variant="neutral">{t('rb_you')}</Badge>}
                 </div>
                 {user.displayName && <div className="truncate text-xs text-kumo-subtle">{user.email}</div>}
@@ -294,12 +315,17 @@ export function RbacPage() {
                 </div>
               </Table.Cell>
               <Table.Cell>
-                {!user.isOwner && <div className="flex items-center justify-end gap-1">
-                  <Button size="sm" icon={ShieldCheckIcon} disabled={!roles.data || busy} onClick={() => setUserDialog(user)}>{t('rb_access')}</Button>
-                  <RowActions actions={[user.id !== principal.userId && (user.status === 'active'
-                    ? { label: t('disable'), icon: ProhibitIcon, danger: true, onSelect: () => changeStatus.mutate(user) }
-                    : { label: t('activate'), icon: CheckCircleIcon, onSelect: () => changeStatus.mutate(user) })]} />
-                </div>}
+                <div className="flex items-center justify-end gap-1">
+                  {!user.isOwner && <Button size="sm" icon={ShieldCheckIcon} disabled={!roles.data || busy} onClick={() => setUserDialog(user)}>{t('rb_access')}</Button>}
+                  <RowActions actions={[
+                    ...(user.ssoIdentities ?? []).map((identity) => ({
+                      label: t(`sso_unlink_${identity.provider}`), icon: LinkBreakIcon, onSelect: () => unlinkSso(user, identity),
+                    })),
+                    !user.isOwner && user.id !== principal.userId && (user.status === 'active'
+                      ? { label: t('disable'), icon: ProhibitIcon, danger: true, separated: true, onSelect: () => changeStatus.mutate(user) }
+                      : { label: t('activate'), icon: CheckCircleIcon, separated: true, onSelect: () => changeStatus.mutate(user) }),
+                  ]} />
+                </div>
               </Table.Cell>
             </Table.Row>)}
           </DataTable>}

@@ -187,6 +187,27 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 12,
+    name: 'single sign-on identities',
+    up(sqlite) {
+      // One identity per user, provider and issuer; the subject is what a later sign-in is matched by.
+      sqlite.exec(`
+        CREATE TABLE user_sso_identities (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          provider TEXT NOT NULL,
+          issuer TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          email TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          last_login_at INTEGER
+        );
+        CREATE UNIQUE INDEX idx_sso_identity_subject ON user_sso_identities(provider, issuer, subject);
+        CREATE UNIQUE INDEX idx_sso_identity_user ON user_sso_identities(user_id, provider, issuer);
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {

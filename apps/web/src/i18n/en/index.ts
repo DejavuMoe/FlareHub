@@ -14,6 +14,7 @@ import { enTrafficApps } from './traffic-apps';
 import { enTurnstile } from './turnstile';
 import { enRulePacks } from './rule-packs';
 import { enAccessTokens } from './access-tokens';
+import { enSso } from './sso';
 import { enLoadBalancing } from './load-balancing';
 import { enCustomHostnames } from './custom-hostnames';
 import { enLogpush } from './logpush';
@@ -56,7 +57,7 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enApiTokens, ...enMembers, ...enBilling, ...enTurnstile, ...enZeroTrust, ...enMedia, ...enCustomHostnames, ...enLogpush, ...enLoadBalancing, ...enTrafficApps, ...enAiProducts, ...enWorkerVersions, ...enWorkerBindings, ...enEmailSending, ...enQueues, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enR2Ops, ...enDevProducts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enTransfer, ...enUx, ...enRulePacks, ...enAccessTokens,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enApiTokens, ...enMembers, ...enBilling, ...enTurnstile, ...enZeroTrust, ...enMedia, ...enCustomHostnames, ...enLogpush, ...enLoadBalancing, ...enTrafficApps, ...enAiProducts, ...enWorkerVersions, ...enWorkerBindings, ...enEmailSending, ...enQueues, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enR2Ops, ...enDevProducts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enTransfer, ...enUx, ...enRulePacks, ...enAccessTokens, ...enSso,
   ...enAccess,
   ...enGateway,
 };

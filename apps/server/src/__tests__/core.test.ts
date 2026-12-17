@@ -247,7 +247,7 @@ describe('owner bootstrap & sessions', () => {
   test('status reports bootstrap needed on an empty database', async () => {
     const res = await owner.get('/api/auth/status');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ needsBootstrap: true, setupTokenRequired: false, authenticated: false });
+    expect(res.body).toEqual({ needsBootstrap: true, setupTokenRequired: false, authenticated: false, sso: { access: false, ssoOnly: false } });
   });
 
   test('protected routes reject anonymous callers', async () => {

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -8,9 +8,11 @@ import {
   CreateUserSchema,
   UpdateUserBindingsSchema,
   type Capability,
+  type SsoIdentityView,
+  type SsoProvider,
 } from '@flarehub/shared';
 import { db, sqlite } from '../db';
-import { roles, userRoleBindings, users } from '../db/schema';
+import { roles, userRoleBindings, userSsoIdentities, users } from '../db/schema';
 import { recordAudit } from '../audit/logger';
 import { requireAuth, requireCapability, revokeUserSessions } from '../auth/session';
 import { clientIp, jsonBody, type AppEnv } from '../lib/http';
@@ -92,12 +94,31 @@ function listUsersWithBindings() {
     list.push(b);
     byUser.set(b.userId, list);
   }
-  return userRows.map((u) => serializeUser(u, byUser.get(u.id) ?? []));
+  const identities = new Map<string, SsoIdentityView[]>();
+  for (const row of db.select().from(userSsoIdentities).orderBy(userSsoIdentities.createdAt).all()) {
+    const list = identities.get(row.userId) ?? [];
+    list.push(serializeIdentity(row));
+    identities.set(row.userId, list);
+  }
+  return userRows.map((u) => serializeUser(u, byUser.get(u.id) ?? [], identities.get(u.id) ?? []));
+}
+
+function serializeIdentity(row: typeof userSsoIdentities.$inferSelect): SsoIdentityView {
+  return {
+    id: row.id,
+    provider: row.provider as SsoProvider,
+    issuer: row.issuer,
+    subject: row.subject,
+    email: row.email,
+    createdAt: row.createdAt,
+    lastLoginAt: row.lastLoginAt,
+  };
 }
 
 function serializeUser(
   u: typeof users.$inferSelect,
-  bindings: { id: string; roleId: string; roleName: string; scopeType: string; scopeId: string | null }[]
+  bindings: { id: string; roleId: string; roleName: string; scopeType: string; scopeId: string | null }[],
+  ssoIdentities: SsoIdentityView[] = []
 ) {
   return {
     id: u.id,
@@ -115,6 +136,7 @@ function serializeUser(
       scopeType: b.scopeType,
       scopeId: b.scopeId,
     })),
+    ssoIdentities,
   };
 }
 
@@ -310,6 +332,31 @@ export const rbacRoutes = new Hono<AppEnv>()
       action: 'rbac.user.status',
       targetScope: 'global',
       summary: `User ${target.email} set to ${status}`,
+      status: 'ok',
+      ip: clientIp(c),
+    });
+    return c.json({ user: getUserWithBindings(id) });
+  })
+
+  /**
+   * Unlinks a single sign-on identity. The user keeps their account and sessions; their next sign-in with that
+   * provider links by verified email again, which is how an identity whose subject changed at the provider (or a
+   * conflicting one) is replaced.
+   */
+  .delete('/users/:id/sso/:identityId', async (c) => {
+    const principal = c.get('principal');
+    const id = c.req.param('id');
+    const target = db.select().from(users).where(eq(users.id, id)).get();
+    if (!target) return c.json({ error: 'User not found' }, 404);
+    const match = and(eq(userSsoIdentities.id, c.req.param('identityId')), eq(userSsoIdentities.userId, id));
+    const identity = db.select().from(userSsoIdentities).where(match).get();
+    if (!identity) return c.json({ error: 'SSO identity not found' }, 404);
+    db.delete(userSsoIdentities).where(match).run();
+    await recordAudit({
+      actorUserId: principal.userId,
+      action: 'rbac.user.sso_unlink',
+      targetScope: 'global',
+      summary: `${identity.provider === 'oidc' ? 'OIDC' : 'Cloudflare Access'} identity (${identity.email}) unlinked from ${target.email}`,
       status: 'ok',
       ip: clientIp(c),
     });

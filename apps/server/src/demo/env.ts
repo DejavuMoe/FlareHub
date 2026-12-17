@@ -54,6 +54,32 @@ for (const name of [
   delete process.env[name];
 }
 
+// Never inherit single sign-on settings; the demo brings its own identity provider below.
+for (const name of Object.keys(process.env)) {
+  if (name.startsWith('FLAREHUB_OIDC_') || name.startsWith('FLAREHUB_ACCESS_') || name === 'FLAREHUB_SSO_ONLY') delete process.env[name];
+}
+
+/**
+ * Issuer of the demo identity provider (fake-oidc.ts), served by this process under /api so the Vite proxy reaches it
+ * too. Plain HTTP issuers are only accepted on loopback, so an origin elsewhere leaves single sign-on off.
+ */
+export const demoSsoIssuer = (() => {
+  const { protocol, hostname } = new URL(demoOrigin);
+  const loopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+  return protocol === 'https:' || loopback ? `${demoOrigin}/api/__demo/sso` : null;
+})();
+if (demoSsoIssuer) {
+  process.env.FLAREHUB_OIDC_ISSUER = demoSsoIssuer;
+  process.env.FLAREHUB_OIDC_CLIENT_ID = 'flarehub-demo';
+  process.env.FLAREHUB_OIDC_CLIENT_SECRET = 'flarehub-demo-client-secret';
+  process.env.FLAREHUB_OIDC_NAME = 'Northwind SSO';
+  process.env.FLAREHUB_OIDC_ALLOWED_DOMAINS = 'northwind.example,aurora-studio.example';
+  process.env.FLAREHUB_OIDC_AUTO_PROVISION = 'true';
+  process.env.FLAREHUB_OIDC_DEFAULT_ROLE = 'viewer';
+  process.env.FLAREHUB_OIDC_ROLE_CLAIM = 'groups';
+  process.env.FLAREHUB_OIDC_ROLE_MAP = 'flarehub-operators=operator';
+}
+
 // Public-IP probes are answered by the stubbed global fetch (see fake-cloudflare.ts).
 process.env.FLAREHUB_EGRESS_IPV4_PROBES = 'https://egress4.flarehub-demo.example/';
 process.env.FLAREHUB_EGRESS_IPV6_PROBES = 'https://egress6.flarehub-demo.example/';

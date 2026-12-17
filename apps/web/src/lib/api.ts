@@ -1,6 +1,6 @@
 import { pollUnlessLive } from './live-state';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
-import type { Capability, CfAuthType, ScopeType } from '@flarehub/shared';
+import type { Capability, CfAuthType, ScopeType, SsoErrorCode, SsoIdentityView, SsoStatusView } from '@flarehub/shared';
 import { createCacheOverlay } from './cache-overlay';
 
 export interface Binding {
@@ -23,6 +23,10 @@ export interface AuthStatus {
   setupTokenRequired?: boolean;
   authenticated: boolean;
   user?: Principal;
+  /** Single sign-on methods the server offers (absent on a server that predates them). */
+  sso?: SsoStatusView;
+  /** Why a Cloudflare Access assertion did not sign this visitor in. */
+  ssoError?: SsoErrorCode;
   /** Set in this tab only, after a deliberate sign-out. */
   signedOut?: boolean;
 }
@@ -85,6 +89,8 @@ export interface User {
   status: 'active' | 'disabled';
   isOwner: boolean;
   bindings: Binding[];
+  /** Single sign-on identities linked to the user. */
+  ssoIdentities?: SsoIdentityView[];
 }
 
 export interface Passkey {
@@ -139,7 +145,9 @@ function clearPrivateData() {
  */
 export function clearSession(signedOut = false) {
   void queryClient.cancelQueries({ queryKey: authKey });
-  queryClient.setQueryData<AuthStatus>(authKey, { authenticated: false, needsBootstrap: false, signedOut });
+  // The sign-in methods do not change with the session: the sign-in page shows them at once.
+  const sso = queryClient.getQueryData<AuthStatus>(authKey)?.sso;
+  queryClient.setQueryData<AuthStatus>(authKey, { authenticated: false, needsBootstrap: false, signedOut, sso });
   clearPrivateData();
 }
 
