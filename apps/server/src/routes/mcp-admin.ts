@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { BindImUserSchema, CreateChannelSchema, EditChannelSchema } from '@flarehub/shared';
 import { z } from 'zod';
 import { resolveScopeFilter } from '../auth/scope';
-import { requireAuth, requireCapability } from '../auth/session';
+import { requireAuth, requireCapability, requireSession } from '../auth/session';
 import { db } from '../db';
 import { approvalRequests, imUserBindings, inAppNotifications, notificationChannels } from '../db/mcp-tables';
 import { users } from '../db/schema';
@@ -100,11 +100,12 @@ export const mcpAdminRoutes = new Hono<AppEnv>()
     throw err;
   })
   .get('/mcp/tokens', requireAuth, (c) => c.json({ tokens: listMcpTokens(c.get('principal').userId) }))
-  .post('/mcp/tokens', requireAuth, requireCapability('mcp:token_manage'), jsonBody(createMcpTokenSchema), (c) => {
+  // Minting or revoking MCP tokens needs a browser session: a personal access token cannot hand out more tokens.
+  .post('/mcp/tokens', requireAuth, requireSession, requireCapability('mcp:token_manage'), jsonBody(createMcpTokenSchema), (c) => {
     c.header('Cache-Control', 'no-store');
     return c.json(createMcpToken(c.get('principal'), c.req.valid('json')), 201);
   })
-  .delete('/mcp/tokens/:id', requireAuth, (c) => revokeMcpToken(c.get('principal').userId, c.req.param('id'))
+  .delete('/mcp/tokens/:id', requireAuth, requireSession, (c) => revokeMcpToken(c.get('principal').userId, c.req.param('id'))
     ? c.body(null, 204) : c.json({ error: 'Token not found' }, 404))
   .get('/approvals', requireAuth, queryParams(pagination), (c) => {
     const { limit, offset } = c.req.valid('query');

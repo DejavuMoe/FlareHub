@@ -8,13 +8,17 @@ import { db, sqlite } from '../db';
 import { sessions } from '../db/schema';
 import { generateRandomToken, sha256Hex } from '../crypto/vault';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from './rbac';
+import { authenticateAccessToken, hasAccessTokenHeader } from './access-tokens';
 import { clientIp } from '../lib/http';
+import { requestContext } from '../lib/log';
 
 export const SESSION_COOKIE_NAME = 'flarehub_session';
 
 export interface AppVariables {
   principal: AuthPrincipal;
   sessionId: string;
+  /** Set when the request was authenticated with a personal access token instead of the session cookie. */
+  accessTokenId?: string;
 }
 
 export async function createSession(
@@ -57,13 +61,24 @@ export async function revokeCurrentSession(c: Context): Promise<void> {
 }
 
 export type SessionLookup =
-  | { ok: true; sessionId: string; principal: AuthPrincipal }
-  | { ok: false; reason: 'missing' | 'invalid' | 'disabled' };
+  | { ok: true; sessionId: string; principal: AuthPrincipal; accessTokenId?: string }
+  | { ok: false; reason: 'missing' | 'invalid' | 'disabled' | 'token_invalid' };
 
-/** Resolves the session cookie on a request into a principal without rejecting the request. */
+/**
+ * Resolves the session cookie on a request into a principal without rejecting the request. A request without the
+ * cookie may instead carry a personal access token (`Authorization: Bearer fhpat_…`, see ./access-tokens).
+ */
 export async function lookupSession(c: Context): Promise<SessionLookup> {
   const rawToken = getCookie(c, SESSION_COOKIE_NAME);
-  if (!rawToken) return { ok: false, reason: 'missing' };
+  if (!rawToken) {
+    const authorization = c.req.header('authorization');
+    if (!hasAccessTokenHeader(authorization)) return { ok: false, reason: 'missing' };
+    const found = await authenticateAccessToken(authorization);
+    if (!found.ok) return { ok: false, reason: 'token_invalid' };
+    const context = requestContext.getStore();
+    if (context) context.accessTokenId = found.token.id;
+    return { ok: true, sessionId: `token:${found.token.id}`, principal: found.principal, accessTokenId: found.token.id };
+  }
 
   const rows = await db
     .select()
@@ -94,6 +109,9 @@ export const requireAuth: MiddlewareHandler<{ Variables: AppVariables }> = async
   const result = await lookupSession(c);
   if (!result.ok) {
     if (result.reason === 'missing') return c.json({ error: 'Unauthorized', code: 'unauthenticated' }, 401);
+    if (result.reason === 'token_invalid') {
+      return c.json({ error: 'Access token is invalid, expired or revoked', code: 'token_invalid' }, 401, { 'WWW-Authenticate': 'Bearer' });
+    }
     if (result.reason === 'invalid') {
       deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
       return c.json({ error: 'Session expired or invalid', code: 'session_expired' }, 401);
@@ -103,6 +121,18 @@ export const requireAuth: MiddlewareHandler<{ Variables: AppVariables }> = async
 
   c.set('principal', result.principal);
   c.set('sessionId', result.sessionId);
+  if (result.accessTokenId) c.set('accessTokenId', result.accessTokenId);
+  await next();
+};
+
+/**
+ * After `requireAuth`: refuses requests made with a personal access token. Guards what a leaked token must not be
+ * able to do on top of the user's role: change the account's password or second factors, and mint more tokens.
+ */
+export const requireSession: MiddlewareHandler<{ Variables: AppVariables }> = async (c, next) => {
+  if (c.get('accessTokenId')) {
+    return c.json({ error: 'This needs a signed-in browser session; access tokens cannot do it', code: 'session_required' }, 403);
+  }
   await next();
 };
 

@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { config } from './config';
 import { sqlite } from './db';
 import { authRoutes } from './routes/auth';
+import { accessTokenRoutes } from './routes/access-tokens';
 import { rbacRoutes } from './routes/rbac';
 import { credentialRoutes } from './routes/credentials';
 import { assetRoutes } from './routes/assets';
@@ -192,6 +193,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
       }
     })
     .route('/api/auth', authRoutes)
+    .route('/api/access-tokens', accessTokenRoutes)
     .route('/api/rbac', rbacRoutes)
     .route('/api/credentials', credentialRoutes)
     .route('/api/assets', assetRoutes)

@@ -29,6 +29,9 @@ jobs:
         working-directory: apps/server
       - run: bun test
         working-directory: apps/web
+      # The flarehub CLI, against the server test harness in-process.
+      - run: bun test
+        working-directory: apps/cli
       - run: pnpm --filter @flarehub/web build
       # The whole app against the fake Cloudflare: every page's API, end to end, in one process.
       - name: Demo self-check

@@ -43,6 +43,9 @@ export interface AuditEntry {
   actorEmail: string | null;
   actorMcpTokenId: string | null;
   actorMcpTokenName: string | null;
+  /** The personal access token the user acted with (the CLI, a script); null in the web UI. */
+  actorAccessTokenId: string | null;
+  actorAccessTokenName: string | null;
   action: string;
   targetScope: string;
   summary: string;

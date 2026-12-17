@@ -2,23 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { sqlite } from '../db';
 import { CloudflareApiError, cfFetch, cfFetchAll } from '../cloudflare/client';
+import type { DnsRecordView } from '@flarehub/shared';
 import type { ZoneContext } from './zone-context';
 
 /** A DNS record as returned by Cloudflare (`/zones/{zone_id}/dns_records`). */
-export interface DnsRecord {
-  id: string;
-  type: string;
-  name: string;
-  content: string;
-  proxied?: boolean;
-  proxiable?: boolean;
-  ttl: number;
-  priority?: number;
-  comment?: string | null;
-  tags?: string[];
-  data?: Record<string, unknown>;
-  [key: string]: unknown;
-}
+export type DnsRecord = DnsRecordView;
 
 /** Fields accepted when creating / overwriting a record. */
 export interface DnsRecordInput {

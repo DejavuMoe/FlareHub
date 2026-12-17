@@ -1,6 +1,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import type { DriftMonitorView, DriftRunView } from '@flarehub/shared';
 import { hasCapability } from '../auth/rbac';
 import { requireAuth, requireCapability } from '../auth/session';
 import { db } from '../db';
@@ -45,7 +46,7 @@ const monitorRoutes = new Hono<AppEnv>()
     const zones = new Map(listDistinctZones().map((zone) => [zone.cfZoneId, zone]));
     const monitors = db.select().from(driftMonitors).orderBy(desc(driftMonitors.createdAt)).all()
       .filter((monitor) => hasCapability(principal, 'asset:read', zones.get(monitor.cfZoneId) ?? { cfZoneId: monitor.cfZoneId }));
-    return c.json({ monitors });
+    return c.json({ monitors: monitors satisfies DriftMonitorView[] });
   })
   .post('/', jsonBody(createMonitor), (c) => {
     const input = c.req.valid('json');
@@ -89,7 +90,7 @@ const monitorRoutes = new Hono<AppEnv>()
     const { limit, offset } = c.req.valid('query');
     const runs = db.select().from(driftRuns).where(eq(driftRuns.monitorId, monitor.id))
       .orderBy(desc(driftRuns.createdAt), desc(driftRuns.id)).limit(limit).offset(offset).all().map(serializeDriftRun);
-    return c.json({ runs });
+    return c.json({ runs: runs satisfies DriftRunView[] });
   });
 
 export function mountDriftTerraformRoutes(app: Hono<AppEnv>): void {

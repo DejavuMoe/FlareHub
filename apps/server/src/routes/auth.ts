@@ -12,13 +12,14 @@ import {
   type AuthenticatorTransport,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { BootstrapRequestSchema, BUILTIN_ROLE_IDS, ChangePasswordSchema, formatted, LoginSchema } from '@flarehub/shared';
+import { BootstrapRequestSchema, BUILTIN_ROLE_IDS, ChangePasswordSchema, formatted, LoginSchema, type AccessTokenIdentity, type MeResponse } from '@flarehub/shared';
 import { config } from '../config';
 import { db, sqlite } from '../db';
 import { userPasskeys, userRoleBindings, users } from '../db/schema';
 import { recordAudit } from '../audit/logger';
 import { loadPrincipal, serializePrincipal } from '../auth/rbac';
-import { createSession, lookupSession, requireAuth, revokeCurrentSession, revokeUserSessions } from '../auth/session';
+import { createSession, lookupSession, requireAuth, requireSession, revokeCurrentSession, revokeUserSessions } from '../auth/session';
+import { findAccessToken } from '../auth/access-tokens';
 import {
   buildTotp,
   decryptTotpSecret,
@@ -238,11 +239,17 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  .get('/me', requireAuth, (c) => c.json({ user: serializePrincipal(c.get('principal')) }))
+  .get('/me', requireAuth, (c) => {
+    const tokenId = c.get('accessTokenId');
+    const token = tokenId ? findAccessToken(tokenId) : null;
+    // `accessToken` tells a script which token it is using (the CLI's `whoami` and `logout --revoke`).
+    const accessToken: AccessTokenIdentity | undefined = token ? { id: token.id, name: token.name, expiresAt: token.expiresAt } : undefined;
+    return c.json({ user: serializePrincipal(c.get('principal')), ...(accessToken ? { accessToken } : {}) } satisfies MeResponse);
+  })
 
   // ---- Password ---------------------------------------------------------------------------
   /** Changes the caller's password; every other session of the user is signed out. */
-  .post('/password', requireAuth, jsonBody(ChangePasswordSchema), async (c) => {
+  .post('/password', requireAuth, requireSession, jsonBody(ChangePasswordSchema), async (c) => {
     const principal = c.get('principal');
     const body = c.req.valid('json');
     const ip = clientIp(c);
@@ -268,7 +275,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
 
   // ---- TOTP 2FA --------------------------------------------------------------------------
-  .post('/totp/setup', requireAuth, async (c) => {
+  .post('/totp/setup', requireAuth, requireSession, async (c) => {
     const principal = c.get('principal');
     if (principal.totpEnabled) return c.json({ error: 'TOTP is already enabled' }, 409);
 
@@ -282,7 +289,7 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ secret, otpauthUrl: totp.toString() });
   })
 
-  .post('/totp/enable', requireAuth, jsonBody(TotpCodeSchema), async (c) => {
+  .post('/totp/enable', requireAuth, requireSession, jsonBody(TotpCodeSchema), async (c) => {
     const principal = c.get('principal');
     const { code } = c.req.valid('json');
     const user = db.select().from(users).where(eq(users.id, principal.userId)).get();
@@ -305,7 +312,7 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ ok: true, totpEnabled: true });
   })
 
-  .post('/totp/disable', requireAuth, jsonBody(TotpDisableSchema), async (c) => {
+  .post('/totp/disable', requireAuth, requireSession, jsonBody(TotpDisableSchema), async (c) => {
     const principal = c.get('principal');
     const body = c.req.valid('json');
     const user = db.select().from(users).where(eq(users.id, principal.userId)).get();
@@ -336,7 +343,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
 
   // ---- Passkeys (WebAuthn) ---------------------------------------------------------------
-  .post('/passkey/register/options', requireAuth, async (c) => {
+  .post('/passkey/register/options', requireAuth, requireSession, async (c) => {
     const principal = c.get('principal');
     const existing = db.select().from(userPasskeys).where(eq(userPasskeys.userId, principal.userId)).all();
 
@@ -357,7 +364,7 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json(options);
   })
 
-  .post('/passkey/register/verify', requireAuth, jsonBody(PasskeyRegisterVerifySchema), async (c) => {
+  .post('/passkey/register/verify', requireAuth, requireSession, jsonBody(PasskeyRegisterVerifySchema), async (c) => {
     const principal = c.get('principal');
     const body = c.req.valid('json');
     const pending = consumeChallenge(c, 'register');
@@ -511,7 +518,7 @@ export const authRoutes = new Hono<AppEnv>()
     });
   })
 
-  .delete('/passkeys/:id', requireAuth, async (c) => {
+  .delete('/passkeys/:id', requireAuth, requireSession, async (c) => {
     const principal = c.get('principal');
     const id = c.req.param('id');
     const owned = and(eq(userPasskeys.id, id), eq(userPasskeys.userId, principal.userId));
