@@ -4,7 +4,7 @@ import type { VerifyContext, VerifyZone } from './verify-lib';
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
 const FLAKY_BROKEN = new Set(['ssl', 'cache/settings', 'terraform', 'waf/managed', 'ddos/http', 'security-events', 'firewall/access-rules', 'firewall/ua-rules',
-  'firewall/lockdowns', 'hold', 'security-txt', 'client-security', 'api-shield']);
+  'firewall/lockdowns', 'hold', 'security-txt', 'client-security', 'api-shield', 'speed']);
 
 const BIND_IMPORT = `; verify import
 verify-import-a   300 IN A     192.0.2.211
@@ -60,6 +60,9 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     ctx.check(features.every((key) => typeof performance?.[key]?.available === 'boolean')
       && performance.regionalTieredCache.available === (performance.zone?.plan === 'enterprise'),
       `${zone.name}: cache performance`, JSON.stringify(performance).slice(0, 200));
+    const speed = await read('speed');
+    if (!flaky) ctx.check(Array.isArray(speed?.pages) && Array.isArray(speed.regions) && speed.regions.some((r: any) => r.available)
+      && speed.pages.every((page: any) => typeof page.url === 'string' && page.region?.value), `${zone.name}: speed tests`, JSON.stringify(speed).slice(0, 200));
     await read('dnssec');
     const scan = await read('dns/scan');
     ctx.check(Array.isArray(scan?.records), `${zone.name}: scanned DNS records`, JSON.stringify(scan).slice(0, 160));
@@ -179,6 +182,26 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
     const free = ctx.zone('northwind-labs.example');
     await ctx.send('PATCH', `/api/zones/${free.cfZoneId}/cache/performance`, { regionalTieredCache: 'on' }, { expect: 403 });
     await ctx.send('PUT', `/api/zones/${free.cfZoneId}/cache/variants`, { value: null }, { expect: 403 });
+  });
+
+  // ---- Observatory: a test, a schedule and the history, all removed again -------------------------------------
+  await ctx.section('zone:speed', async () => {
+    const cdn = ctx.zone('northwind-cdn.example');
+    const base = `/api/zones/${cdn.cfZoneId}/speed`;
+    const page = `${cdn.name}/verify`;
+    const query = `?url=${encodeURIComponent(page)}&region=us-east1`;
+    const started = await ctx.send('POST', `${base}/tests`, { url: `https://${page}`, region: 'us-east1' }, { expect: 201 });
+    ctx.check(started?.test?.url === page && started.test.mobile?.state === 'RUNNING', 'a speed test starts for a page of the zone', JSON.stringify(started).slice(0, 200));
+    await ctx.send('POST', `${base}/tests`, { url: 'example.org', region: 'us-east1' }, { expect: 400 });
+    const history = await ctx.get(`${base}/tests${query}`);
+    ctx.check(history?.tests?.length === 1, 'the new page has one test', JSON.stringify(history).slice(0, 200));
+    const scheduled = await ctx.send('POST', `${base}/schedule`, { url: page, region: 'us-east1' }, { expect: 201 });
+    ctx.check(scheduled?.frequency === 'DAILY', 'a Pro page is scheduled daily', JSON.stringify(scheduled).slice(0, 200));
+    await ctx.send('DELETE', `${base}/schedule${query}`, undefined, { expect: 204 });
+    const deleted = await ctx.send('DELETE', `${base}/tests${query}`);
+    ctx.check(deleted?.deleted === 2, 'deleting the history removes both tests', JSON.stringify(deleted));
+    const after = await ctx.get(base);
+    ctx.check(!after?.pages?.some((item: any) => item.url === page), 'the page is gone once it has no tests and no schedule');
   });
 
   // ---- Edge certificates: order, validate, delete -------------------------------------------------------------

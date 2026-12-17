@@ -4,6 +4,7 @@ import { registerFirewallToolRoutes } from './fake-firewall-tools';
 import { registerZoneProtectionRoutes } from './fake-zone-protection';
 import { registerNetworkRoutes } from './fake-network';
 import { registerStorageRoutes } from './fake-storage';
+import { registerObservatoryRoutes } from './fake-observatory';
 import { registerZoneRoutes } from './fake-zone';
 
 let registered = false;
@@ -16,6 +17,7 @@ export function registerFakeRoutes(): void {
   if (registered) return;
   registered = true;
   registerZoneRoutes();
+  registerObservatoryRoutes();
   registerFirewallToolRoutes();
   registerZoneProtectionRoutes();
   registerClientSecurityRoutes();
