@@ -34,6 +34,8 @@ type Operation = {
   toastId: string;
   run: () => Promise<void>;
   undo: () => void;
+  /** Too large to send as a keepalive request when the page closes (see `DeferredOptions.large`). */
+  large: boolean;
 };
 
 const operations: Operation[] = [];
@@ -46,6 +48,13 @@ function listen() {
   if (listening) return;
   listening = true;
   window.addEventListener('pagehide', () => flushPendingUndo());
+  // Browsers cap keepalive requests at 64 KB in total, so a large pending action could be lost when the tab closes:
+  // ask first, and the user can stay until it is sent.
+  window.addEventListener('beforeunload', (event) => {
+    if (!operations.some((operation) => operation.large)) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
   window.addEventListener('keydown', (event) => {
     if (event.key.toLowerCase() !== 'z' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
@@ -87,6 +96,11 @@ export type DeferredOptions = {
   /** Queries refreshed after the request settles. */
   invalidate?: QueryKey[];
   delay?: number;
+  /**
+   * The request body is too large for a keepalive request (browsers allow 64 KB in total), e.g. a bulk delete of
+   * thousands of keys. While it is pending, closing the tab asks first instead of risking the request being dropped.
+   */
+  large?: boolean;
 };
 
 type CacheOptions<TData> = DeferredOptions & {
@@ -108,6 +122,7 @@ function start<TData>(options: DeferredOptions, cache?: { queryKey: QueryKey; hi
     hash,
     timer: 0,
     toastId: '',
+    large: Boolean(options.large),
     run: async () => {
       // Bake the removal into the server copy, so the item does not flash back before the refetch lands.
       operation.layer?.commit();
@@ -162,9 +177,13 @@ export const changeWithUndo = deleteWithUndo;
  */
 export function flushPendingUndo() {
   if (!operations.length) return Promise.resolve();
-  transport.keepalive = true;
   try {
-    return Promise.allSettled([...operations].map((operation) => operation.run())).then(() => undefined);
+    // `run` starts its request synchronously, so the flag applies to that request only. A large one is sent without
+    // keepalive (which would refuse it outright): it still completes on sign-out, and closing the tab asked first.
+    return Promise.allSettled([...operations].map((operation) => {
+      transport.keepalive = !operation.large;
+      return operation.run();
+    })).then(() => undefined);
   } finally {
     transport.keepalive = false;
   }

@@ -228,6 +228,7 @@ function BulkDeleteDialog({ accountId, namespace, prefix, onClose }: {
       queryKey: storageKeys.kv(accountId, namespace.id, 'keys', prefix),
       hide: (data) => ({ ...data, pages: data.pages.map((page) => ({ ...page, keys: page.keys.filter((key) => !gone.has(key.name)) })) }),
       message: t('ux_deletedCount', { count: doomed.length }),
+      large: utf8Bytes(JSON.stringify(doomed)) > 60_000,
       commit: async () => {
         const result = await storageApi.kvBulkDelete(accountId, namespace.id, doomed);
         if (result.unsuccessfulKeys.length) notify.warning(t('sto_kvKeysFailed', { count: result.unsuccessfulKeys.length }), result.unsuccessfulKeys.slice(0, 5).join(', '));
