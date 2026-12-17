@@ -1,6 +1,6 @@
 /**
  * R2 object browser: folders (prefix + delimiter), breadcrumbs, cursor pagination, object detail, upload,
- * download and (bulk) delete.
+ * download and (bulk) delete. Files above the single-request limit go up in parts (see ./r2-multipart).
  */
 import { Badge } from '@cloudflare/kumo/components/badge';
 import { Banner } from '@cloudflare/kumo/components/banner';
@@ -8,8 +8,10 @@ import { Button, LinkButton } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Input } from '@cloudflare/kumo/components/input';
 import {
-  ArrowSquareOutIcon, ArrowsClockwiseIcon, CloudArrowUpIcon, DownloadSimpleIcon, EyeIcon, FileIcon, FolderSimpleIcon, TrashIcon, UploadSimpleIcon,
+  ArrowSquareOutIcon, ArrowsClockwiseIcon, ClockCounterClockwiseIcon, CloudArrowUpIcon, DownloadSimpleIcon, EyeIcon, FileIcon, FolderSimpleIcon, StopIcon, TrashIcon,
+  UploadSimpleIcon,
 } from '@phosphor-icons/react';
+import { R2_MULTIPART_DEFAULT_PART_BYTES, R2_MULTIPART_MAX_OBJECT_BYTES, planR2Multipart } from '@flarehub/shared';
 import { useInfiniteQuery, useMutation, useQuery, type InfiniteData } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,8 +25,10 @@ import {
   R2_BULK_DELETE_MAX, R2_DOWNLOAD_LIMIT_BYTES, R2_STORAGE_CLASSES, R2_UPLOAD_LIMIT_BYTES, encodeBucketRef, fileToBase64, storageApi, storageKeys,
   type BucketRef, type R2Object, type R2ObjectList,
 } from '../../lib/api-storage';
+import { r2OpsKeys, uploadLargeFile, type TransferProgress } from '../../lib/api-r2-ops';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
+import { IncompleteUploadsDialog, TransferStatus, useIncompleteUploads, useLeaveGuard, useMultipartSupport } from './r2-multipart';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable, LoadMore } from '../../components/data-table';
 
@@ -33,7 +37,8 @@ const PAGE_SIZE = 200;
 type Dialog =
   | { kind: 'view'; object: R2Object }
   | { kind: 'bulk' }
-  | { kind: 'upload'; files: File[] };
+  | { kind: 'upload'; files: File[] }
+  | { kind: 'incomplete' };
 
 /** Public URL of an object when the bucket has r2.dev access enabled (keys are encoded per path segment). */
 export function useR2PublicBase(accountId: string, ref: BucketRef) {
@@ -115,7 +120,10 @@ function ObjectDetail({ accountId, bucket, object, publicBase, canWrite, onClose
 // Upload
 // =======================================================================================
 
-type UploadStatus = 'pending' | 'uploading' | 'done' | 'failed' | 'skipped';
+type UploadStatus = 'pending' | 'uploading' | 'done' | 'failed' | 'skipped' | 'cancelled';
+type FileStatus = { state: UploadStatus; error?: string; progress?: TransferProgress };
+
+const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 
 function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUploaded }: {
   accountId: string;
@@ -131,47 +139,82 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
   const [folder, setFolder] = useState(prefix);
   const [singleKey, setSingleKey] = useState('');
   const [storageClass, setStorageClass] = useState('');
-  const [status, setStatus] = useState<Record<number, { state: UploadStatus; error?: string }>>({});
+  const [status, setStatus] = useState<Record<number, FileStatus>>({});
   const [dragging, setDragging] = useState(false);
+  const stopper = useRef<AbortController | null>(null);
+  const multipart = useMultipartSupport(accountId);
+  const partsAvailable = multipart.data?.available === true;
   const single = files.length === 1;
   const keyFor = (file: File) => (single && singleKey ? singleKey : folder + file.name);
-  const tooBig = (file: File) => file.size > R2_UPLOAD_LIMIT_BYTES;
+  // Small files take the single-request upload; larger ones go up in parts, when the credential can sign S3 requests.
+  const inParts = (file: File) => file.size > R2_UPLOAD_LIMIT_BYTES;
+  const tooBig = (file: File) => inParts(file) && (!partsAvailable || !planR2Multipart(file.size));
   const keyError = (key: string) => (!key ? t('sto_required') : byteLength(key) > 1024 ? t('sto_tooLong', { max: '1024 B' }) : null);
   const uploadable = files.filter((file) => !tooBig(file) && !keyError(keyFor(file)));
   const folderError = folder && !folder.endsWith('/') ? t('sto_r2FolderSlash') : null;
 
   const upload = useMutation({
     mutationFn: async () => {
+      const controller = new AbortController();
+      stopper.current = controller;
       let ok = 0;
+      let cancelled = 0;
       for (const [index, file] of files.entries()) {
         if (status[index]?.state === 'done') { ok += 1; continue; }
+        if (controller.signal.aborted) {
+          cancelled += 1;
+          setStatus((prev) => ({ ...prev, [index]: { state: 'cancelled' } }));
+          continue;
+        }
         if (tooBig(file) || keyError(keyFor(file))) {
           setStatus((prev) => ({ ...prev, [index]: { state: 'skipped' } }));
           continue;
         }
         setStatus((prev) => ({ ...prev, [index]: { state: 'uploading' } }));
         try {
-          await storageApi.r2Upload(accountId, bucket, keyFor(file), {
-            contentBase64: await fileToBase64(file),
-            contentType: file.type || undefined,
-            storageClass: storageClass || undefined,
-          });
+          if (inParts(file)) {
+            let shown = 0;
+            await uploadLargeFile({
+              accountId, ref: bucket, key: keyFor(file), file, storageClass: storageClass || undefined, signal: controller.signal,
+              onProgress: (progress) => {
+                // A few repaints a second are enough for a progress bar.
+                const now = performance.now();
+                if (now - shown < 150 && progress.loaded < progress.total) return;
+                shown = now;
+                setStatus((prev) => ({ ...prev, [index]: { state: 'uploading', progress } }));
+              },
+            });
+          } else {
+            await storageApi.r2Upload(accountId, bucket, keyFor(file), {
+              contentBase64: await fileToBase64(file),
+              contentType: file.type || undefined,
+              storageClass: storageClass || undefined,
+            });
+          }
           ok += 1;
           setStatus((prev) => ({ ...prev, [index]: { state: 'done' } }));
         } catch (error) {
-          setStatus((prev) => ({ ...prev, [index]: { state: 'failed', error: error instanceof Error ? error.message : String(error) } }));
+          if (isAbort(error)) {
+            cancelled += 1;
+            setStatus((prev) => ({ ...prev, [index]: { state: 'cancelled' } }));
+          } else {
+            setStatus((prev) => ({ ...prev, [index]: { state: 'failed', error: error instanceof Error ? (error as { detail?: string }).detail ?? error.message : String(error) } }));
+          }
         }
       }
-      return ok;
+      stopper.current = null;
+      return { ok, cancelled };
     },
-    onSuccess: (ok) => {
+    onSuccess: ({ ok, cancelled }) => {
       onUploaded();
-      const failed = files.length - ok;
+      const failed = files.length - ok - cancelled;
       if (ok) notify.success(t('sto_r2Uploaded', { count: ok }));
-      if (failed) notify.warning(t('sto_r2UploadFailedCount', { count: failed }));
-      if (!failed) onClose();
+      if (cancelled) notify.info(t('r2x_uploadsCancelled', { count: cancelled }));
+      if (failed > 0) notify.warning(t('sto_r2UploadFailedCount', { count: failed }));
+      if (failed <= 0 && !cancelled) onClose();
     },
   });
+  useLeaveGuard(upload.isPending);
 
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
@@ -194,15 +237,22 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
   }
   const fmt = (n: number) => formatBytes(n, i18n.resolvedLanguage);
   const badge = (state: UploadStatus | undefined, file: File) => {
-    if (tooBig(file)) return <Badge variant="error">{t('sto_r2TooLarge')}</Badge>;
+    if (tooBig(file)) {
+      return <Badge variant="error">{t(!inParts(file) || !planR2Multipart(file.size) ? 'sto_r2TooLarge' : multipart.data?.reason === 'global_key' ? 'r2x_needsToken' : 'sto_r2TooLarge')}</Badge>;
+    }
     if (state === 'uploading') return <Badge variant="info">{t('sto_r2Uploading')}</Badge>;
+    if (state === 'cancelled') return <Badge variant="neutral">{t('r2x_cancelled')}</Badge>;
     if (state === 'done') return <Badge variant="success">{t('sto_r2Done')}</Badge>;
     if (state === 'failed') return <Badge variant="error">{t('sto_r2Failed')}</Badge>;
     if (state === 'skipped') return <Badge variant="neutral">{t('sto_r2Skipped')}</Badge>;
     return <Badge variant="secondary">{t('sto_r2Ready')}</Badge>;
   };
 
-  return <Modal size="xl" title={t('sto_r2UploadTitle')} description={t('sto_r2UploadHint', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) })}
+  const hint = partsAvailable
+    ? t('r2x_uploadHintParts', { limit: fmt(R2_UPLOAD_LIMIT_BYTES), part: fmt(R2_MULTIPART_DEFAULT_PART_BYTES), max: fmt(R2_MULTIPART_MAX_OBJECT_BYTES) })
+    : multipart.data?.reason === 'global_key' ? t('r2x_uploadHintGlobalKey', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) })
+      : t('sto_r2UploadHint', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) });
+  return <Modal size="xl" title={t('sto_r2UploadTitle')} description={hint}
     busy={upload.isPending} onClose={onClose}>
     <form className="grid gap-5" onSubmit={submit}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target; the file picker inside is the keyboard route */}
@@ -228,12 +278,15 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
 
       {files.length > 0 && <div className="overflow-hidden rounded-lg border border-kumo-hairline">
         <DataTable label={t('sto_r2Files')} minWidth="32rem" columns={[
-          { header: t('sto_r2ObjectKey') }, { header: t('sto_size'), width: '7rem' }, { header: t('status'), width: '8rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3rem' },
+          { header: t('sto_r2ObjectKey') }, { header: t('sto_size'), width: '7rem' }, { header: t('status'), width: '12rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3rem' },
         ]}>
           {files.map((file, index) => <Table.Row key={index} title={status[index]?.error}>
             <Table.Cell><Truncate mono text={keyFor(file)} /></Table.Cell>
             <Table.Cell><span className={'tabular-nums ' + (tooBig(file) ? 'text-kumo-danger' : '')}>{fmt(file.size)}</span></Table.Cell>
-            <Table.Cell>{badge(status[index]?.state, file)}</Table.Cell>
+            <Table.Cell>{status[index]?.state === 'uploading' && status[index]?.progress
+              ? <TransferStatus progress={status[index]!.progress!} />
+              : <span className="flex flex-wrap items-center gap-1.5">{badge(status[index]?.state, file)}
+                {inParts(file) && !tooBig(file) && !status[index] && <span className="text-xs text-kumo-subtle">{t('r2x_inParts')}</span>}</span>}</Table.Cell>
             <Table.Cell className="text-right">
               <Button type="button" size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={t('remove')} disabled={upload.isPending}
                 onClick={() => { setFiles(files.filter((_, i) => i !== index)); setStatus({}); setSingleKey(''); }} />
@@ -245,7 +298,9 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
       <ErrorNotice error={upload.error} />
       <div className="flex items-center justify-end gap-2">
         <span className="mr-auto text-xs text-kumo-subtle tabular-nums">{t('sto_r2UploadSummary', { count: uploadable.length, size: fmt(uploadable.reduce((sum, f) => sum + f.size, 0)) })}</span>
-        <Button type="button" onClick={onClose} disabled={upload.isPending}>{t('cancel')}</Button>
+        {upload.isPending
+          ? <Button type="button" variant="secondary-destructive" icon={StopIcon} onClick={() => stopper.current?.abort()}>{t('r2x_stopUpload')}</Button>
+          : <Button type="button" onClick={onClose}>{t('cancel')}</Button>}
         <Button type="submit" variant="primary" icon={UploadSimpleIcon} loading={upload.isPending} disabled={!uploadable.length || Boolean(folderError)}>
           {t('sto_r2Upload')}
         </Button>
@@ -293,7 +348,12 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
   const folders = useMemo(() => [...new Set(pages.flatMap((page) => page.prefixes))], [objects.data]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: pages derives from objects.data
   const files = useMemo(() => pages.flatMap((page) => page.objects), [objects.data]);
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', item, 'objects') });
+  const invalidate = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: storageKeys.r2(accountId, 'bucket', item, 'objects') }),
+    queryClient.invalidateQueries({ queryKey: r2OpsKeys.uploads(accountId, bucket) }),
+  ]);
+  const incomplete = useIncompleteUploads(accountId, bucket, useMultipartSupport(accountId).data?.available === true);
+  const incompleteCount = incomplete.data?.uploads.length ?? 0;
 
   // One object is hidden at once and deleted after the undo window; R2 keeps no copy once it is sent.
   const removeOne = (object: R2Object) => {
@@ -337,6 +397,9 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
         <Button size="sm" variant="secondary-destructive" icon={TrashIcon} onClick={() => { removeMany.reset(); setDialog({ kind: 'bulk' }); }}>{t('delete')}</Button>
         <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>{t('clearSelection')}</Button>
       </>}
+      {incompleteCount > 0 && <Button size="sm" variant="ghost" icon={ClockCounterClockwiseIcon} onClick={() => setDialog({ kind: 'incomplete' })}>
+        {t('r2x_incompleteButton', { count: incompleteCount })}
+      </Button>}
       <Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')}
         loading={objects.isFetching && !objects.isFetchingNextPage} onClick={() => void objects.refetch()} />
     </>}>
@@ -405,6 +468,7 @@ export function R2ObjectsTab({ accountId, bucket, prefix, onPrefix }: {
       onClose={() => setDialog(null)} onDelete={() => removeOne(dialog.object)} />}
     {dialog?.kind === 'upload' && <UploadDialog accountId={accountId} bucket={bucket} prefix={prefix} initialFiles={dialog.files}
       onClose={() => setDialog(null)} onUploaded={() => void invalidate()} />}
+    {dialog?.kind === 'incomplete' && <IncompleteUploadsDialog accountId={accountId} bucket={bucket} canWrite={canWrite} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'bulk' && <Confirm title={t('sto_r2BulkDeleteTitle', { count })}
       description={t('sto_r2BulkDeletePrompt', { count, bucket: bucket.name, sample: [...selected].slice(0, 5).join('\n') })}
       action={t('sto_deleteCount', { count })} busy={removeMany.isPending} error={removeMany.error}

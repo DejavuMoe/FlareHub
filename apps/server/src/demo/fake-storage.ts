@@ -469,7 +469,7 @@ function registerD1Routes(): void {
 // R2
 // =======================================================================================
 
-interface R2Object {
+export interface R2Object {
   key: string;
   size: number;
   etag: string;
@@ -491,7 +491,7 @@ interface R2Domain {
   activeAt: number;
 }
 
-interface R2Bucket {
+export interface R2Bucket {
   name: string;
   creationDate: string;
   location: string;
@@ -519,7 +519,7 @@ const TEXT_BODIES: Record<string, string> = {
     'northwind-backups\n=================\n\ndaily/   logical dumps written by the nightly-reports Worker at 03:00 UTC (kept 90 days, locked for 30)\nweekly/  full exports, moved to Infrequent Access (legal hold)\n\nRestore instructions: https://docs.northwind.example/runbooks/restore\n',
 };
 
-function r2Of(account: DemoAccount): Map<string, R2Bucket> {
+export function r2Of(account: DemoAccount): Map<string, R2Bucket> {
   let state = r2States.get(account.id);
   if (!state) {
     state = new Map();

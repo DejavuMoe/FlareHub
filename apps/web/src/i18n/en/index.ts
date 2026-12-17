@@ -21,6 +21,7 @@ import { enApiTokens } from './api-tokens';
 import { enQueues } from './queues';
 import { enEmailSending } from './email-sending';
 import { enDevProducts } from './dev-products';
+import { enR2Ops } from './r2-ops';
 import { enHttpBreakdown } from './http-breakdown';
 import { enJobs } from './jobs';
 import { enDns } from './dns';
@@ -42,5 +43,5 @@ import { enV4 } from './v4';
 
 export default {
   ...enCommon, ...enV1, ...enV2, ...enV3, ...enV4,
-  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enApiTokens, ...enMembers, ...enBilling, ...enTurnstile, ...enWorkerVersions, ...enEmailSending, ...enQueues, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enDevProducts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
+  ...enBlueprints, ...enCerts, ...enDns, ...enFirewall, ...enLists, ...enRedirects, ...enCompute, ...enCustomErrors, ...enRuleSettings, ...enPageRules, ...enAccountWaf, ...enCachePerformance, ...enObservatory, ...enWebAnalytics, ...enApiTokens, ...enMembers, ...enBilling, ...enTurnstile, ...enWorkerVersions, ...enEmailSending, ...enQueues, ...enCfAudit, ...enRegistrar, ...enAlerts, ...enR2Ops, ...enDevProducts, ...enHttpBreakdown, ...enJobs, ...enNetwork, ...enRules, ...enSecurity, ...enShield, ...enSnippets, ...enForm, ...enStorage, ...enUx,
 };

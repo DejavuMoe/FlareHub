@@ -775,7 +775,7 @@ interface R2CallOptions {
 }
 
 /** R2 JSON call: plain `cfFetch` unless a jurisdiction or storage-class header is needed. */
-async function r2Json<T>(ctx: AccountContext, jurisdiction: R2Jurisdiction | undefined, path: string, opts: R2CallOptions = {}) {
+export async function r2Json<T>(ctx: AccountContext, jurisdiction: R2Jurisdiction | undefined, path: string, opts: R2CallOptions = {}) {
   const headers: Record<string, string> = { ...opts.headers };
   if (jurisdiction && jurisdiction !== 'default') headers['cf-r2-jurisdiction'] = jurisdiction;
   if (!Object.keys(headers).length) {
