@@ -2,12 +2,13 @@ import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { BindImUserSchema, CreateChannelSchema, EditChannelSchema } from '@flarehub/shared';
 import { z } from 'zod';
+import { recordAudit } from '../audit/logger';
 import { resolveScopeFilter } from '../auth/scope';
 import { requireAuth, requireCapability, requireSession } from '../auth/session';
 import { db } from '../db';
 import { approvalRequests, imUserBindings, inAppNotifications, notificationChannels } from '../db/mcp-tables';
 import { users } from '../db/schema';
-import { jsonBody, queryParams, type AppEnv } from '../lib/http';
+import { clientIp, jsonBody, queryParams, type AppEnv } from '../lib/http';
 import { canSeeApproval, decideApproval, expireApprovals, serializeApproval } from '../mcp/guardrails';
 import { createMcpToken, createMcpTokenSchema, listMcpTokens, McpError, revokeMcpToken } from '../mcp/tokens';
 import { startTelegramPolling } from '../notifications/callbacks';
@@ -101,12 +102,32 @@ export const mcpAdminRoutes = new Hono<AppEnv>()
   })
   .get('/mcp/tokens', requireAuth, (c) => c.json({ tokens: listMcpTokens(c.get('principal').userId) }))
   // Minting or revoking MCP tokens needs a browser session: a personal access token cannot hand out more tokens.
-  .post('/mcp/tokens', requireAuth, requireSession, requireCapability('mcp:token_manage'), jsonBody(createMcpTokenSchema), (c) => {
+  // Both are audited like personal access tokens: an MCP token lets an agent act with the owner's permissions.
+  .post('/mcp/tokens', requireAuth, requireSession, requireCapability('mcp:token_manage'), jsonBody(createMcpTokenSchema), async (c) => {
+    const principal = c.get('principal');
+    const created = createMcpToken(principal, c.req.valid('json'));
+    const scopes = created.grants.map((grant) => (grant.scopeType === 'global' ? 'global' : `${grant.scopeType}:${grant.scopeId}`)).join(', ');
+    await recordAudit({
+      actorUserId: principal.userId, action: 'mcp.token.create', targetScope: 'global',
+      summary: `MCP token "${created.name}" (${created.tokenPrefix}…) created by ${principal.email}: risk ${created.maxRiskLevel}, ${
+        created.grants.reduce((sum, grant) => sum + grant.capabilities.length, 0)} capabilities in ${scopes}${
+        created.allowRawOpenapi ? ', raw OpenAPI allowed' : ''}, ${
+        created.expiresAt === null ? 'no expiry' : `expires ${new Date(created.expiresAt).toISOString().slice(0, 10)}`}`,
+      status: 'ok', ip: clientIp(c),
+    });
     c.header('Cache-Control', 'no-store');
-    return c.json(createMcpToken(c.get('principal'), c.req.valid('json')), 201);
+    return c.json(created, 201);
   })
-  .delete('/mcp/tokens/:id', requireAuth, requireSession, (c) => revokeMcpToken(c.get('principal').userId, c.req.param('id'))
-    ? c.body(null, 204) : c.json({ error: 'Token not found' }, 404))
+  .delete('/mcp/tokens/:id', requireAuth, requireSession, async (c) => {
+    const principal = c.get('principal');
+    const revoked = revokeMcpToken(principal.userId, c.req.param('id'));
+    if (!revoked) return c.json({ error: 'Token not found' }, 404);
+    await recordAudit({
+      actorUserId: principal.userId, action: 'mcp.token.revoke', targetScope: 'global',
+      summary: `MCP token "${revoked.name}" (${revoked.tokenPrefix}…) revoked by ${principal.email}`, status: 'ok', ip: clientIp(c),
+    });
+    return c.body(null, 204);
+  })
   .get('/approvals', requireAuth, queryParams(pagination), (c) => {
     const { limit, offset } = c.req.valid('query');
     return c.json({ approvals: listApprovals(c.get('principal'), limit, offset) });

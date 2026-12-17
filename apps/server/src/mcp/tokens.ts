@@ -107,10 +107,11 @@ export function listMcpTokens(userId: string) {
     .orderBy(desc(mcpTokens.createdAt)).all().map(serializeToken);
 }
 
+/** Revokes one of the user's live tokens; returns what the audit row names it by, or null when there was none. */
 export function revokeMcpToken(userId: string, id: string) {
-  return !!db.update(mcpTokens).set({ revokedAt: Date.now() })
+  return db.update(mcpTokens).set({ revokedAt: Date.now() })
     .where(and(eq(mcpTokens.userId, userId), eq(mcpTokens.id, id), isNull(mcpTokens.revokedAt)))
-    .returning({ id: mcpTokens.id }).get();
+    .returning({ id: mcpTokens.id, name: mcpTokens.name, tokenPrefix: mcpTokens.tokenPrefix }).get() ?? null;
 }
 
 export async function loadMcpIdentity(token: TokenRow | undefined): Promise<McpIdentity | null> {
