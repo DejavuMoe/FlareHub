@@ -346,6 +346,7 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     const registrar = `/api/accounts/${account.cfAccountId}/registrar`;
     const listed = await ctx.get(registrar);
     ctx.check(Array.isArray(listed?.registrations), `${account.name}: Registrar domains`, JSON.stringify(listed).slice(0, 160));
+    if (account.name !== 'Northwind Trading') continue;
     const labs = listed.registrations.find((item: any) => item.domainName === 'northwind-labs.example');
     ctx.check(labs?.autoRenew === false && labs.zone?.cfZoneId, 'a Northwind domain expires soon without auto-renew', JSON.stringify(labs).slice(0, 160));
     await ctx.send('PATCH', `${registrar}/domains/northwind-labs.example`, { autoRenew: 'yes' }, { expect: 400 });
