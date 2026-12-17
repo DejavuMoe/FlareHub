@@ -13,6 +13,7 @@ import { cfAccounts, cfCredentials, cfZones } from '../db/schema';
 import { dispatchApproval } from '../notifications/dispatcher';
 import { McpError, refreshMcpIdentity, type McpIdentity, type RiskLevel, type ScopeTarget } from './tokens';
 import { log } from '../lib/log';
+import { publish } from '../services/live-events';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type Operation = ScopeTarget & {
@@ -212,6 +213,7 @@ export async function guardOperation(identity: McpIdentity, operation: Operation
   }).returning().get();
   await recordAudit({ actorUserId: current.token.userId, actorMcpTokenId: current.token.id,
     action: 'mcp.approval_requested', targetScope: targetScope(operation), summary: `${request.actionType} (${id})`, status: 'ok' });
+  publish('approvals');
   await dispatchApproval(request, current.token.name);
   return { status: 'pending_approval', approvalId: id, message: 'A scoped approver must approve this Cloudflare operation.' };
 }
@@ -228,12 +230,13 @@ function canDecideApproval(principal: AuthPrincipal, approval: Approval) {
 
 export function expireApprovals() {
   const now = Date.now();
-  db.update(approvalRequests).set({ status: 'expired' })
-    .where(and(eq(approvalRequests.status, 'pending'), lte(approvalRequests.expiresAt, now))).run();
+  const expired = db.update(approvalRequests).set({ status: 'expired' })
+    .where(and(eq(approvalRequests.status, 'pending'), lte(approvalRequests.expiresAt, now))).returning({ id: approvalRequests.id }).all().length;
   // A process can stop after submitting a write. Leave its outcome uncertain and never replay it.
-  db.update(approvalRequests).set({ status: 'failed', executionResultJson: JSON.stringify({
+  const interrupted = db.update(approvalRequests).set({ status: 'failed', executionResultJson: JSON.stringify({
     error: 'Execution was interrupted. Check upstream state before submitting a new request.',
-  }) }).where(and(eq(approvalRequests.status, 'approved'), lte(approvalRequests.decidedAt, now - 120_000))).run();
+  }) }).where(and(eq(approvalRequests.status, 'approved'), lte(approvalRequests.decidedAt, now - 120_000))).returning({ id: approvalRequests.id }).all().length;
+  if (expired || interrupted) publish('approvals');
 }
 
 export function serializeApproval({ requestPayloadJson: _payload, dryRunDiffJson, executionResultJson, ...row }: Approval) {
@@ -260,8 +263,10 @@ async function executeApproval(approval: Approval, deciderUserId: string) {
   } catch (err) {
     executionResult = { error: err instanceof McpError || err instanceof CloudflareApiError ? err.message : 'Execution failed' };
   }
-  return db.update(approvalRequests).set({ status, executionResultJson: JSON.stringify(executionResult) })
+  const finished = db.update(approvalRequests).set({ status, executionResultJson: JSON.stringify(executionResult) })
     .where(eq(approvalRequests.id, approval.id)).returning().get();
+  publish('approvals');
+  return finished;
 }
 
 export async function decideApproval(
@@ -282,6 +287,7 @@ export async function decideApproval(
     }
     throw new McpError(409, 'Approval has already been decided');
   }
+  publish('approvals');
   await recordAudit({ actorUserId: deciderUserId, actorMcpTokenId: approval.mcpTokenId,
     action: `mcp.approval_${decision}`, targetScope: targetScope(approval), summary: `${approvalId} via ${via}`, status: 'ok' });
   if (decision === 'rejected') return serializeApproval(claimed);

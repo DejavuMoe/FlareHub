@@ -12,6 +12,7 @@ import { cfCredentials, users } from '../db/schema';
 import { activeChannels, credentialEvent } from '../notifications/dispatcher';
 import { deliver } from '../notifications/outbox';
 import { log } from '../lib/log';
+import { publish } from './live-events';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -57,6 +58,7 @@ async function alert(title: string, body: string): Promise<void> {
         .run();
     }
   });
+  publish('notifications', principals.flatMap((principal) => principal && hasCapability(principal, 'credential:manage') ? [principal.userId] : []));
   const notification = { event: credentialEvent, title, body, link: new URL(link, config.origin).href } as const;
   await Promise.all(activeChannels().map((channel) => deliver(channel, notification)));
 }

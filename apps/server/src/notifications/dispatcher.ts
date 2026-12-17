@@ -14,6 +14,7 @@ import { inAppNotifications, notificationChannels, type approvalRequests } from 
 import { users } from '../db/schema';
 import { assertPublicDestination } from './egress';
 import { deliver } from './outbox';
+import { publish } from '../services/live-events';
 
 export const approvalEvent = APPROVAL_EVENT;
 export const driftEvent = DRIFT_EVENT;
@@ -181,12 +182,15 @@ export async function dispatchApproval(approval: Approval, tokenName: string) {
   const link = `/approvals/${approval.id}`;
   const candidates = db.select({ id: users.id }).from(users).where(eq(users.status, 'active')).all();
   const approvers = await Promise.all(candidates.map(({ id }) => loadPrincipal(id)));
+  const notified: string[] = [];
   for (const approver of approvers) {
     if (approver && hasCapability(approver, 'approval:decide', target)) {
       db.insert(inAppNotifications).values({ id: crypto.randomUUID(), userId: approver.userId,
         type: approvalEvent, title, body, link, createdAt: Date.now() }).run();
+      notified.push(approver.userId);
     }
   }
+  publish('notifications', notified);
   const notification = { event: approvalEvent, title, body, approvalId: approval.id, link: new URL(link, config.origin).href } as const;
   await Promise.all(activeChannels().map((channel) => deliver(channel, notification)));
 }

@@ -15,6 +15,7 @@ import { applyTarget, dryRunBlueprintOnZone, resolveTarget, validateBlueprintIte
 import { findZone, zoneContextFor, type ZoneContext } from './zone-context';
 import { capabilityForResource, jsonEqual, refId } from './zone-resources';
 import { log } from '../lib/log';
+import { publish } from './live-events';
 
 type Monitor = typeof driftMonitors.$inferSelect;
 type Run = typeof driftRuns.$inferSelect;
@@ -76,6 +77,7 @@ async function dispatchDriftAlert(zone: ZoneContext['zone'], diff: DriftDiff[], 
       tx.insert(inAppNotifications).values({ id: crypto.randomUUID(), userId, type: driftEvent, title, body, createdAt: Date.now() }).run();
     }
   });
+  publish('notifications', recipients);
   // A channel that is down right now still counts: the outbox keeps trying.
   const delivered = await Promise.all(activeChannels().map((channel) => deliver(channel, { event: driftEvent, title, body })));
   return recipients.length > 0 || delivered.some((outcome) => outcome !== 'skipped');

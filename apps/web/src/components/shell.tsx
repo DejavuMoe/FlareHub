@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accountSearch, useContextAccount, useOpenZone } from '../lib/account-context';
 import { api, approvalsQuery, clearSession, inboxQuery, type Principal } from '../lib/api';
+import { useLiveEvents } from '../lib/live-events';
 import { goKeyFor } from '../lib/hotkeys';
 import { onStorageUserChange, readUserItem, writeUserItem } from '../lib/user-storage';
 import { AccountMenu, useAccountMenuShown } from './account-menu';
@@ -259,6 +260,7 @@ export function Shell({ user }: { user: Principal }) {
   const account = useContextAccount();
   const { goPending } = useGlobalKeys({ user, pathname, account, openPalette, openHelp, enabled: !searchOpen && !helpOpen });
 
+  useLiveEvents();
   const approvals = useQuery(approvalsQuery);
   const inbox = useQuery(inboxQuery);
   const { zoneId, zone } = useOpenZone();

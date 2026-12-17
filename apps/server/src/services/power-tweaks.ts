@@ -10,6 +10,7 @@ import { ApiError } from '../lib/errors';
 import { applyResourceChange } from './snapshots';
 import type { Actor, PlanId, ZoneContext } from './zone-context';
 import { jsonEqual, readResources, refId, type ResourceRef } from './zone-resources';
+import { publish } from './live-events';
 
 /** Plan Matrix badge (SPEC M4). */
 export type Availability = 'available' | 'api_only' | 'pro_required' | 'enterprise_required';
@@ -448,6 +449,7 @@ export function createBulkJob(opts: {
         .run();
     });
   });
+  publish('jobs');
   return id;
 }
 
@@ -459,6 +461,7 @@ export function updateBulkItem(
     .set({ ...patch, updatedAt: Date.now() })
     .where(eq(bulkJobItems.id, itemId))
     .run();
+  publish('jobs');
 }
 
 const INTERRUPTED_BY_RESTART = 'Interrupted: the server restarted before this item ran';
@@ -487,6 +490,7 @@ export function finalizeBulkJob(jobId: string, interruption = INTERRUPTED_BY_SHU
     .set({ status, okItems: ok, failedItems: failed, skippedItems: skipped, finishedAt: now })
     .where(eq(bulkJobs.id, jobId))
     .run();
+  publish('jobs');
   return db.select().from(bulkJobs).where(eq(bulkJobs.id, jobId)).get()!;
 }
 
@@ -548,6 +552,7 @@ export function getBulkJob(jobId: string): { job: BulkJobRow; items: BulkJobItem
 
 export function markBulkJobRunning(jobId: string): void {
   db.update(bulkJobs).set({ status: 'running', startedAt: Date.now() }).where(eq(bulkJobs.id, jobId)).run();
+  publish('jobs');
 }
 
 /**
