@@ -34,16 +34,21 @@ FlareHub is one container with one port and one SQLite file. You don't need an e
 | --- | --- |
 | 🔎 **Cross-account search** | Zones and DNS records from every account are indexed in SQLite FTS5. Press `⌘K` / `Ctrl+K` to find any domain or record, or type an intent such as `a www 203.0.113.10 proxied` or `purge shop.example`. |
 | 🔁 **Reverse lookup & bulk replace** | Find records by old IP or content across all accounts, preview every change, apply in one batch, and roll back from the pre-write snapshot. |
-| 🧭 **Plan-aware zone workbench** | DNS, SSL/TLS, caching, Rulesets, Analytics and about 70 zone settings. Free-plan rule quotas and restricted syntax are checked before anything is submitted. |
-| 🧩 **Power Tweaks & Blueprints** | Expose hidden switches (for example, turning off Bot Fight Mode JS detection on Free with `enable_js: false`, ECH, protocol acceleration). Blueprints preview and push a baseline to many zones at once. |
-| 📚 **OpenAPI Explorer** | Sync Cloudflare's official schema to browse every REST operation, inspect parameters, copy `curl`, and call it within your token permissions, FlareHub RBAC and execution guardrails. |
-| 🛠️ **Developer Platform** | Workers settings and bindings (secrets redacted), Pages deployments, KV, D1 (read-only console by default) and R2, all per account. |
-| 🌐 **Network** | Cloudflare Tunnel connections and ingress rules (the catch-all rule is always kept), plus Email Routing rules and destinations. |
+| 🧭 **Plan-aware zone workbench** | DNS (DNSSEC, record scan, zone transfers), SSL/TLS (edge, Origin CA, custom and client certificates, Authenticated Origin Pulls), caching (Cache Reserve, Tiered Cache, Argo), Rulesets, lists, bulk redirects, Snippets, custom errors, Page Rules, analytics, speed tests and about 70 zone settings. Plan quotas and restricted syntax are checked before anything is submitted. |
+| 🔐 **Security** | WAF managed rules and exceptions, account WAF rulesets, DDoS overrides, bot settings, security events, IP and user-agent rules, Zone Lockdown, leaked credentials detection, client-side security, API Shield and Turnstile. |
+| 🧩 **Power Tweaks, rule packs & Blueprints** | Expose hidden switches (for example, turning off Bot Fight Mode JS detection on Free with `enable_js: false`, ECH, protocol acceleration). Import community rule packs, dry-run them against a zone, then apply. Blueprints preview and push a baseline to many zones at once. |
+| 📚 **OpenAPI Explorer** | Cloudflare's full operation index ships with the image: browse every REST operation, inspect parameters, copy `curl`, and call it within your token permissions, FlareHub RBAC and execution guardrails. |
+| 🛠️ **Developer Platform** | Workers (code, bindings, versions and gradual deployments, live logs, analytics), Pages with Git deploys, KV bulk transfers, D1 import/export (read-only console by default), R2 with multipart uploads and Sippy, Queues, Hyperdrive, Vectorize, Secrets Store, Workflows, Workers AI and AI Gateway. |
+| 🎞️ **Media** | Cloudflare Images (uploads, variants, signing keys) and Stream videos. |
+| 🚦 **Traffic & reliability** | Load Balancing, Health Checks, Waiting Room, Spectrum, Zaraz, custom hostnames (Cloudflare for SaaS), Logpush and Instant Logs. |
+| 🌐 **Network & Zero Trust** | Tunnels and virtual networks, WARP devices and enrollment, Access applications, policies, groups, service tokens and identity providers, Gateway policies, lists and locations, plus Email Routing and Email Sending. |
+| 🏢 **Account governance** | Subscriptions and usage, zone plan changes, Registrar domains with expiry reminders, account members, API tokens, alert notifications, and Cloudflare's account audit log beside FlareHub's. |
 | 📐 **Drift detection** | Scheduled checks against Blueprints show expected and actual values per setting, raise `drift.detected` alerts, and reconcile in one click. |
 | 🧱 **Terraform export** | Export DNS, zone settings, Bot Management and Rulesets as `cloudflare-<zone>.tf`. |
 | 🤖 **Hybrid MCP gateway** | Curated tools for common tasks plus `cf_api_search` / `cf_api_inspect` / `cf_api_execute` for everything else, with L0/L1/L2 risk levels and human approval. |
-| 🛡️ **Safety by default** | Snapshots, undo windows instead of confirm dialogs, audit log, notifications (Telegram, Feishu, Slack, Discord, webhook) and per-identity rate limiting to avoid Cloudflare 429s. |
-| 👥 **Multi-user RBAC** | Email + password (Argon2id), TOTP and Passkeys. Owner / Admin / Operator / Viewer roles plus custom roles, scoped to accounts or individual zones. |
+| ⌨️ **Command line** | The `flarehub` CLI covers zones, DNS (including BIND import and export), cache purges, audit, jobs, snapshots and drift, signed in with a personal access token for scripts and CI. |
+| 🛡️ **Safety by default** | Snapshots, undo windows instead of confirm dialogs, a filterable and exportable audit log, notifications (Telegram, Feishu, Slack, Discord, webhook), live updates over SSE, and per-identity rate limiting to avoid Cloudflare 429s. |
+| 👥 **Multi-user RBAC** | Email + password (Argon2id), TOTP, Passkeys, and single sign-on through OIDC or Cloudflare Access. Owner / Admin / Operator / Viewer roles plus custom roles, scoped to accounts or individual zones. |
 
 The UI is keyboard-first: `j` / `k` to move, `Enter` to open, `e` to edit, `g` + letter to jump, and `?` to list every shortcut. The UI is available in English and Simplified Chinese.
 
@@ -108,7 +113,7 @@ You need Docker Compose v2 on a Linux host.
 
 ```sh
 mkdir -p flarehub && cd flarehub
-curl -fL -o compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.3.3/compose.yml
+curl -fL -o compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.4.0/compose.yml
 mkdir -p data && chmod 700 data
 docker compose pull && docker compose up -d
 ```
@@ -121,7 +126,7 @@ Open `http://localhost:3456` on the host, or through an SSH tunnel from another 
 > [!TIP]
 > To build from source, comment out `image:` in `compose.yml`, enable `build: .`, and run `docker compose up -d --build`.
 
-For HTTPS reverse proxies (Caddy, Nginx, Cloudflare Tunnel), backups, upgrades and master-key rotation, see the **[deployment guide](docs/DEPLOYMENT.md)**.
+For HTTPS reverse proxies (Caddy, Nginx, Cloudflare Tunnel), single sign-on, backups, upgrades, the CLI and master-key rotation, see the **[deployment guide](docs/DEPLOYMENT.md)**.
 
 ### Configuration
 
@@ -135,6 +140,10 @@ Copy [`.env.example`](.env.example) to `.env` next to `compose.yml`.
 | `FLAREHUB_RP_ID` | host of origin | WebAuthn RP ID for Passkeys. |
 | `FLAREHUB_RP_NAME` | `Flarehub` | Display name shown in Passkey prompts. |
 | `FLAREHUB_SESSION_TTL_DAYS` | `7` | Web session lifetime in days. |
+| `FLAREHUB_TRUST_PROXY` | `0` | Number of trusted reverse proxies in front of FlareHub; `X-Forwarded-For` is ignored while it is `0`. |
+| `FLAREHUB_LOG_FORMAT` | `text` | `json` writes one JSON object per log line. |
+
+`.env.example` also lists single sign-on (`FLAREHUB_OIDC_*`, `FLAREHUB_ACCESS_*`, `FLAREHUB_SSO_ONLY`), history retention (`FLAREHUB_RETENTION_*_DAYS`), private webhook targets and request logging; the deployment guide explains each one. FlareHub checks the environment at start and exits with a list of problems instead of falling back to defaults.
 
 ## Connect Cloudflare accounts
 
@@ -278,6 +287,8 @@ The web app runs on `http://localhost:5173`, and Vite proxies `/api` and `/mcp` 
 | `pnpm dev` | Start the server and web dev servers together. |
 | `pnpm build` | Build `shared`, `web` and `server`. |
 | `pnpm typecheck` | Type-check the whole workspace. |
+| `pnpm lint` | Run Biome; warnings fail, as in CI. |
+| `bun test` | Run the tests in `apps/server`, `apps/web` or `apps/cli`. |
 
 ### Demo mode (no Cloudflare account needed)
 
@@ -288,7 +299,7 @@ FLAREHUB_DEMO_ORIGIN=http://localhost:5173 pnpm --filter @flarehub/server demo  
 FLAREHUB_API=http://127.0.0.1:3466 pnpm --filter @flarehub/web dev
 ```
 
-Sign in as `riley@northwind.example` / `flarehub-demo-2026` (Owner). The demo data has 3 accounts and 12 zones, plus sample Workers, Pages, KV, D1, R2, tunnels and Email Routing. `Kite Labs` shows empty states and `flaky.example` shows upstream errors. Run `bun src/demo/verify.ts` to check every endpoint against the running demo. The fake answers only methods and paths that Cloudflare's official API schema lists: a test checks its routes against `apps/server/src/data/cloudflare-api-routes.json`, which `pnpm --filter @flarehub/server api:routes` refreshes from [cloudflare/api-schemas](https://github.com/cloudflare/api-schemas).
+Sign in as `riley@northwind.example` / `flarehub-demo-2026` (Owner). The demo data has 3 accounts and 12 zones, plus sample resources for every product page, Zero Trust included. `Kite Labs` shows empty states and `flaky.example` shows upstream errors. Run `bun src/demo/verify.ts` to check every endpoint against the running demo. The fake answers only methods and paths that Cloudflare's official API schema lists: a test checks its routes against `apps/server/src/data/cloudflare-api-routes.json`, which `pnpm --filter @flarehub/server api:routes` refreshes from [cloudflare/api-schemas](https://github.com/cloudflare/api-schemas).
 
 ### Project layout
 
@@ -296,9 +307,10 @@ Sign in as `riley@northwind.example` / `flarehub-demo-2026` (Owner). The demo da
 FlareHub
 ├── apps/
 │   ├── server/      # Bun + Hono + Drizzle (bun:sqlite) + MCP server
-│   └── web/         # Vite + React 19 + TanStack Router/Query + @cloudflare/kumo + Tailwind v4
+│   ├── web/         # Vite + React 19 + TanStack Router/Query + @cloudflare/kumo + Tailwind v4
+│   └── cli/         # flarehub command-line client (Bun)
 ├── packages/
-│   └── shared/      # Zod schemas, RBAC capabilities and API types shared by both apps
+│   └── shared/      # Zod schemas, RBAC capabilities and API types shared by server, web and CLI
 ├── docs/            # SPEC, ROADMAP, ADR, deployment guide
 ├── Dockerfile       # Multi-arch single-container build
 └── compose.yml      # Self-hosting entry point
@@ -308,7 +320,7 @@ FlareHub
 
 | Document | Contents |
 | --- | --- |
-| [Deployment guide](docs/DEPLOYMENT.md) | Compose, HTTPS proxies, backups, upgrades, key rotation, Telegram and Feishu approvals |
+| [Deployment guide](docs/DEPLOYMENT.md) | Compose, HTTPS proxies, single sign-on, backups, upgrades, retention, logs, the CLI, key rotation, Telegram and Feishu approvals |
 | [Product & architecture spec](docs/SPEC.md) | Modules, RBAC model, data model, MCP risk levels |
 | [Roadmap](docs/ROADMAP.md) | Phased delivery plan |
 | [ADR-001: Tech stack](docs/ADR-001-tech-stack.md) | Technology choices and the reasons for them |
