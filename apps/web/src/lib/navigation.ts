@@ -1,7 +1,7 @@
 import {
   ArchiveIcon, ArrowsSplitIcon, BellIcon, ChartLineUpIcon, BracketsCurlyIcon, BrowsersIcon, ChartLineIcon, ClockCounterClockwiseIcon, DatabaseIcon,
   EnvelopeSimpleIcon, FileCodeIcon, FingerprintIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeSimpleIcon, HardDrivesIcon, KeyIcon,
-  IdentificationCardIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SlidersHorizontalIcon,
+  IdentificationCardIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, PathIcon, PlugIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ScrollIcon, ShieldCheckeredIcon, ShieldCheckIcon, ShieldStarIcon, SirenIcon, SlidersHorizontalIcon,
   StackIcon, TerminalWindowIcon, UsersThreeIcon, type Icon,
 } from '@phosphor-icons/react';
 import type { Capability } from '@flarehub/shared';
@@ -52,6 +52,7 @@ export const NAV_ICONS = {
   openapi: TerminalWindowIcon,
   mcp: PlugIcon,
   notifications: BellIcon,
+  alerts: SirenIcon,
   credentials: KeyIcon,
   rbac: UsersThreeIcon,
   audit: ScrollIcon,
@@ -93,7 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: 'analytics', label: 'navg_analytics', items: [item('webAnalytics', '/web-analytics')] },
   {
     id: 'integrations', label: 'navg_integrations', items: [
-      item('openapi', '/openapi', { capability: 'openapi:read' }), item('mcp', '/integrations/mcp'), item('notifications', '/notifications'),
+      item('openapi', '/openapi', { capability: 'openapi:read' }), item('mcp', '/integrations/mcp'), item('notifications', '/notifications'), item('alerts', '/alerts'),
     ],
   },
   {

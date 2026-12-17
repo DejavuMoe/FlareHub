@@ -249,6 +249,12 @@ const registrar = createRoute({
   validateSearch: resourceSearch,
   component: lazyRouteComponent(() => import('./pages/registrar'), 'RegistrarPage'),
 });
+const alerts = createRoute({
+  getParentRoute: () => authLayout,
+  path: '/alerts',
+  validateSearch: resourceSearch,
+  component: lazyRouteComponent(() => import('./pages/alerts'), 'AlertsPage'),
+});
 const tunnels = createRoute({
   getParentRoute: () => authLayout,
   path: '/tunnels',
@@ -302,7 +308,7 @@ const legacy = ([
 const routeTree = root.addChildren([
   setup, login, authLayout.addChildren([
     zones, credentials, rbac, audit, security, zoneWorkbench, reverseSearch, blueprints, openapi, mcp, approvalLink,
-    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, turnstile, registrar, jobs, legacyDev, legacyNetwork, drift, ...legacy,
+    notifications, workers, pagesProjects, kv, d1, r2, tunnels, emailRouting, lists, bulkRedirects, accountWaf, webAnalytics, turnstile, registrar, alerts, jobs, legacyDev, legacyNetwork, drift, ...legacy,
   ]),
 ]);
 
