@@ -322,12 +322,12 @@ function DnsRecordsView({ zoneId }: { zoneId: string }) {
   }
 
   // A record typed into the command palette arrives in the URL: open it as a prefilled row, then drop the param.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: act once per palette hand-off in the URL
   useEffect(() => {
     if (urlSearch.q !== undefined) setSearch(urlSearch.q);
     const quick = canWrite ? decodeQuickRecord(urlSearch.add) : null;
     if (quick) startEdit(undefined, quickToDraft(quick));
     if (urlSearch.add !== undefined) void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'dns', q: urlSearch.q }, replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSearch.add, urlSearch.q]);
 
   const term = search.trim();

@@ -41,6 +41,7 @@ export function useCommands(commands: Array<Command | false | null | undefined>)
   const latest = useRef(list);
   latest.current = list;
   const signature = list.map((command) => [command.id, command.title, command.subtitle ?? '', command.shortcut ?? ''].join('|')).join('\n');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-register only when what the palette shows changes; run() reads the newest closure
   useEffect(() => {
     // `run` always calls the newest closure, so pages do not have to memoise their handlers.
     sources.set(key, latest.current.map((command, index) => ({ ...command, run: () => latest.current[index]?.run() })));

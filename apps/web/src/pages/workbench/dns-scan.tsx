@@ -161,9 +161,7 @@ export function ScanDialog({ zoneId, canWrite, onClose, onChanged }: {
           <p className="fh-empty-title">{t('dscan_scanning')}</p>
         </div>
         : scanned ? <EmptyState icon={BinocularsIcon} title={t('dscan_noneFound')} description={t('dscan_noneFoundHint')}
-          action={<>
-            <Button icon={ArrowsClockwiseIcon} loading={list.isFetching} onClick={() => void list.refetch()}>{t('dscan_checkAgain')}</Button>
-          </>} />
+          action={<Button icon={ArrowsClockwiseIcon} loading={list.isFetching} onClick={() => void list.refetch()}>{t('dscan_checkAgain')}</Button>} />
         : <EmptyState icon={BinocularsIcon} title={t('dscan_emptyTitle')} description={canWrite ? t('dscan_emptyHint') : undefined}
           action={canWrite && <Button variant="primary" icon={BinocularsIcon} loading={start.isPending} onClick={() => start.mutate()}>{t('dscan_start')}</Button>} />}
       <ErrorNotice error={start.error ?? review.error} />

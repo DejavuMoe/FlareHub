@@ -34,7 +34,7 @@ function settingsOf(zone: DemoZone): Settings {
 const advanced = (zone: DemoZone) => zone.name === 'northwind.example';
 const business = (zone: DemoZone) => zone.plan === 'business' || zone.plan === 'enterprise';
 
-function seen(seed: string, index: number) {
+function seen(_seed: string, index: number) {
   return { added_at: daysAgo(60 + index * 7), first_seen_at: daysAgo(58 + index * 7), last_seen_at: index % 4 === 3 ? daysAgo(index + 3) : hoursAgo(index + 1) };
 }
 

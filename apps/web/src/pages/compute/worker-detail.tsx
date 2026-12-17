@@ -267,7 +267,7 @@ function WorkerCode({ accountId, name }: { accountId: string; name: string }) {
     <div className="grid gap-3 p-4">
       {content.isPending ? <SkeletonBlock className="h-96" />
         : content.isError ? <ErrorNotice error={content.error} retry={() => void content.refetch()} />
-          : data && data.truncated ? <Banner variant="alert" size="sm" description={t('cmp_codeTooLarge', { size: formatBytes(data.limitBytes, i18n.resolvedLanguage) })} />
+          : data?.truncated ? <Banner variant="alert" size="sm" description={t('cmp_codeTooLarge', { size: formatBytes(data.limitBytes, i18n.resolvedLanguage) })} />
             : data && <>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{data.format === 'service-worker' ? t('cmp_formatServiceWorker') : t('cmp_formatModules')}</Badge>

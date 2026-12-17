@@ -999,7 +999,7 @@ function normalizeCustomDomain(raw: unknown) {
     minTls: str(d.minTLS),
     zoneId: str(d.zoneId),
     zoneName: str(d.zoneName),
-    ...(ciphers && ciphers.length ? { ciphers } : {}),
+    ...(ciphers?.length ? { ciphers } : {}),
   };
 }
 

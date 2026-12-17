@@ -241,7 +241,7 @@ function setupOrdersDb(db: Database): void {
     const hook = db.prepare('INSERT INTO webhook_deliveries VALUES (?, ?, ?, ?, ?, ?, ?)');
     const notes = [null, null, null, null, 'Gift wrap, please.', 'Leave with the neighbour at number 14 if nobody is home.', 'Customer asked for a single parcel.', 'Address corrected by support (ticket #48213).'];
     for (let id = 1; id <= 236; id++) {
-      const ageMs = ms.minutes(20) + Math.pow(next(), 1.6) * ms.days(120);
+      const ageMs = ms.minutes(20) + next() ** 1.6 * ms.days(120);
       const ageDays = ageMs / ms.days(1);
       const roll = next();
       const status = ageDays < 1 ? (roll < 0.5 ? 'pending' : 'paid') : ageDays < 4 ? (roll < 0.2 ? 'paid' : 'shipped') : roll < 0.06 ? 'cancelled' : roll < 0.1 ? 'refunded' : 'delivered';

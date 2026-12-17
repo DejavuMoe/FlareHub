@@ -187,7 +187,7 @@ function HostnamesPanel({ zoneId, data, canWrite, onEdit }: { zoneId: string; da
             <ShieldWarningIcon size={16} className="mt-0.5 shrink-0 text-kumo-warning" aria-hidden />
             <span>{t('mtls_enforceHint')}</span>
           </div>
-          <pre className="code-block m-0 overflow-x-auto text-xs" tabIndex={0} aria-label={t('mtls_ruleExpression')}>{expression}</pre>
+          <pre className="code-block m-0 overflow-x-auto text-xs" role="region" tabIndex={0} aria-label={t('mtls_ruleExpression')}>{expression}</pre>
           <div className="flex flex-wrap justify-end gap-2">
             <CopyButton text={expression} size="xs" />
             <Button size="xs" onClick={() => void navigate({ to: '/zones/$zoneId', params: { zoneId }, search: { tab: 'rulesets', view: 'http_request_firewall_custom' } })}>

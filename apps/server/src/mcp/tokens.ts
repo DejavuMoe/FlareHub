@@ -1,9 +1,9 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { CreateMcpTokenSchema, formatted, MCP_TOKEN_CAPABILITIES, type Capability } from '@flarehub/shared';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { hasCapability, loadPrincipal, type AuthPrincipal, type ResolvedBinding } from '../auth/rbac';
 import { db } from '../db';
-import { mcpTokens, riskLevels } from '../db/mcp-tables';
+import { mcpTokens, type riskLevels } from '../db/mcp-tables';
 import { cfZones } from '../db/schema';
 import { generateRandomToken, sha256Hex } from '../crypto/vault';
 

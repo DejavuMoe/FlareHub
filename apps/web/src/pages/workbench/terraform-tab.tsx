@@ -65,7 +65,7 @@ export function TerraformTab({ zoneId }: { zoneId: string }) {
         : exported.isError ? <div className="p-3 sm:p-4"><ErrorNotice error={exported.error} retry={() => void exported.refetch()} /></div>
           : data && <div className="grid gap-2 p-3 sm:p-4">
             <p className="text-xs text-kumo-subtle">{t('terraformImportHint')}</p>
-            <pre className="code-block max-h-[40rem] overflow-auto text-xs" aria-label={t('terraformHcl')} tabIndex={0}>{data.hcl}</pre>
+            <pre className="code-block max-h-[40rem] overflow-auto text-xs" role="region" aria-label={t('terraformHcl')} tabIndex={0}>{data.hcl}</pre>
           </div>}
     </Panel>}
   </>;

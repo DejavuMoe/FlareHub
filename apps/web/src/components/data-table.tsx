@@ -56,6 +56,7 @@ export function DataTable({ label, columns, children, empty, loading, minWidth =
   // A table wider than its place scrolls sideways; one that fits keeps its header row in view instead (CSS
   // `position: sticky` stops working inside a scroll container). Comparing widths does not depend on which of the
   // two the wrapper currently is, so switching never oscillates.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: remeasure when rows replace the skeleton
   useLayoutEffect(() => {
     const node = wrapper.current;
     const table = node?.firstElementChild as HTMLElement | null | undefined;

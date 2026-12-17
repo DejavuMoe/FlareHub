@@ -120,7 +120,7 @@ export function TunnelDetail({ accountId, tunnelId, view, onView, onInstall, onR
 // =======================================================================================
 
 function StatValue({ loading, children }: { loading: boolean; children: ReactNode }) {
-  return loading ? <span className="fh-skeleton inline-block h-6 w-10 align-middle" /> : <>{children}</>;
+  return loading ? <span className="fh-skeleton inline-block h-6 w-10 align-middle" /> : children;
 }
 
 function TunnelOverview({ accountId, tunnel, onView }: {

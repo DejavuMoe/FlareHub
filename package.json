@@ -10,6 +10,10 @@
     "dev:web": "pnpm --filter @flarehub/web dev",
     "build": "pnpm --filter @flarehub/shared build && pnpm --filter @flarehub/web build && pnpm --filter @flarehub/server build",
     "typecheck": "pnpm -r typecheck",
-    "start": "pnpm --filter @flarehub/server start"
+    "start": "pnpm --filter @flarehub/server start",
+    "lint": "biome lint --error-on-warnings"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11"
   }
 }

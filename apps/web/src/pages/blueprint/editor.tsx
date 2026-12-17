@@ -168,8 +168,9 @@ function CatalogBrowser({ catalog, added, onAdd }: {
             </span>
             <PlanTag entry={entry} />
             <span className={'grid size-6 shrink-0 place-items-center rounded-md ' + (isAdded ? 'text-kumo-success' : 'text-kumo-subtle')}
-              aria-label={isAdded ? t('bp_added') : t('bp_add')}>
+              >
               {isAdded ? <CheckIcon size={15} aria-hidden /> : <PlusIcon size={15} aria-hidden />}
+              <span className="sr-only">{isAdded ? t('bp_added') : t('bp_add')}</span>
             </span>
           </button>;
         })}

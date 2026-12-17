@@ -47,7 +47,7 @@ export function writeUserItem(name: string, value: string) {
  * accepted, so a crafted `/login?next=…` link cannot send anyone to another site.
  */
 export function safeReturnPath(next: string | undefined): string | undefined {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return undefined;
+  if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\')) return undefined;
   if (/[\u0000-\u001f]/.test(next)) return undefined;
   const path = next.split(/[?#]/)[0]!;
   if (path === '/' || path === '/login' || path === '/setup') return undefined;

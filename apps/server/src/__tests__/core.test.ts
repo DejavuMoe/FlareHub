@@ -31,7 +31,7 @@ const sqlite = () => dbModule.sqlite;
 const { createApp } = await import('../app');
 const { decryptSecret } = await import('../crypto/vault');
 const { setCloudflareFetch } = await import('../cloudflare/client');
-const { SlidingWindowRateLimiter, RateLimitExceededError, rateLimitIdentityKey } = await import(
+const { SlidingWindowRateLimiter, RateLimitExceededError } = await import(
   '../cloudflare/rate-limiter'
 );
 const { sanitizeUpstreamMessage, withholdPrivateKeys, WITHHELD } = await import('../cloudflare/redact');

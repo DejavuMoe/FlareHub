@@ -260,7 +260,7 @@ class Parser {
 
   private operand(): Operand {
     const token = this.next();
-    if (!token || token.type !== 'word') throw new Error('expected field');
+    if (token?.type !== 'word') throw new Error('expected field');
     if (this.is('(')) {
       this.index++;
       const args: Array<Operand | Value> = [];
@@ -425,6 +425,11 @@ function leftField(operand: Operand) {
   return first && first.kind === 'field' ? first.name : undefined;
 }
 
+/** Chinese subject + predicate, spaced when the subject ends in Latin text ("客户端 IP 属于", not "客户端 IP属于"). */
+function zhJoin(subject: string, predicate: string) {
+  return /[A-Za-z0-9)\]"]$/.test(subject) && !predicate.startsWith(' ') ? `${subject} ${predicate}` : subject + predicate;
+}
+
 function render(node: Node, lang: Lang, parent?: Node['kind']): string {
   switch (node.kind) {
     case 'and':
@@ -442,13 +447,13 @@ function render(node: Node, lang: Lang, parent?: Node['kind']): string {
       const item = node.item;
       if (item.kind === 'cmp' && item.op === 'in' && item.right?.kind === 'list') {
         const subject = operandText(item.left, lang);
-        return lang === 'zh' ? `${subject}不在${listText(item.right.name, lang)}中` : `${subject} is not in ${listText(item.right.name, lang)}`;
+        return lang === 'zh' ? zhJoin(subject, `不在${listText(item.right.name, lang)}中`) : `${subject} is not in ${listText(item.right.name, lang)}`;
       }
       if (item.kind === 'cmp' && item.op && NEG_TEXT[item.op] && item.right) {
         const field = leftField(item.left);
         const words = NEG_TEXT[item.op]!;
         const subject = operandText(item.left, lang);
-        return lang === 'zh' ? `${subject}${words[0]} ${valueText(item.right, lang, field)}`
+        return lang === 'zh' ? zhJoin(subject, `${words[0]} ${valueText(item.right, lang, field)}`)
           : `${subject} ${words[1]} ${valueText(item.right, lang, field)}`;
       }
       if (item.kind === 'cmp' && !item.op && item.left.kind === 'fn' && ['starts_with', 'ends_with'].includes(item.left.name)) {
@@ -456,7 +461,7 @@ function render(node: Node, lang: Lang, parent?: Node['kind']): string {
         const subject = first ? operandText(first, lang) : '';
         const target = second ? operandText(second, lang) : '';
         const starts = item.left.name === 'starts_with';
-        return lang === 'zh' ? `${subject}不以 ${target} ${starts ? '开头' : '结尾'}` : `${subject} does not ${starts ? 'start' : 'end'} with ${target}`;
+        return lang === 'zh' ? zhJoin(subject, `不以 ${target} ${starts ? '开头' : '结尾'}`) : `${subject} does not ${starts ? 'start' : 'end'} with ${target}`;
       }
       if (item.kind === 'cmp' && !item.op && item.left.kind === 'field' && NOT_BOOLEAN_TEXT[item.left.name]) {
         return NOT_BOOLEAN_TEXT[item.left.name]![lang === 'zh' ? 0 : 1];
@@ -474,19 +479,19 @@ function render(node: Node, lang: Lang, parent?: Node['kind']): string {
         const [first, second] = left.args;
         const subject = first ? operandText(first, lang) : '';
         const target = second ? operandText(second, lang) : '';
-        if (left.name === 'starts_with') return lang === 'zh' ? `${subject}以 ${target} 开头` : `${subject} starts with ${target}`;
-        if (left.name === 'ends_with') return lang === 'zh' ? `${subject}以 ${target} 结尾` : `${subject} ends with ${target}`;
+        if (left.name === 'starts_with') return lang === 'zh' ? zhJoin(subject, `以 ${target} 开头`) : `${subject} starts with ${target}`;
+        if (left.name === 'ends_with') return lang === 'zh' ? zhJoin(subject, `以 ${target} 结尾`) : `${subject} ends with ${target}`;
         if (left.name === 'any') return lang === 'zh' ? `任一 ${subject}` : `any of ${subject}`;
         if (left.name === 'all') return lang === 'zh' ? `全部 ${subject}` : `all of ${subject}`;
         return operandText(left, lang);
       }
       const subject = operandText(left, lang);
       if (op === 'in' && right.kind === 'list') {
-        return lang === 'zh' ? `${subject}在${listText(right.name, lang)}中` : `${subject} is in ${listText(right.name, lang)}`;
+        return lang === 'zh' ? zhJoin(subject, `在${listText(right.name, lang)}中`) : `${subject} is in ${listText(right.name, lang)}`;
       }
       const words = OP_TEXT[op] ?? [op, op];
       const field = leftField(left);
-      return lang === 'zh' ? `${subject}${words[0]} ${valueText(right, lang, field)}` : `${subject} ${words[1]} ${valueText(right, lang, field)}`;
+      return lang === 'zh' ? zhJoin(subject, `${words[0]} ${valueText(right, lang, field)}`) : `${subject} ${words[1]} ${valueText(right, lang, field)}`;
     }
   }
 }
@@ -520,7 +525,8 @@ export function explainExpression(expression: string, lang: Lang): string | null
   const node = parseExpression(trimmed);
   if (!node) return null;
   const text = render(node, lang);
-  return lang === 'en' ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  // A sentence starts with a capital, unless it starts with a raw field or function name ("ip.geoip.country …").
+  return lang === 'en' && !/^[a-z0-9_]+[.([]/.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
 const ACTION_TEXT: Record<string, [zh: string, en: string]> = {

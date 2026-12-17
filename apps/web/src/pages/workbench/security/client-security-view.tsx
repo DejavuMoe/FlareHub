@@ -17,7 +17,7 @@ import { IsoDate } from '../../../components/platform-ui';
 import { Panel, PlanBadge, Segmented } from '../../../components/workbench-ui';
 import { queryClient, type PlanId } from '../../../lib/api';
 import {
-  clientSecurityApi, clientSecurityKey, type ClientConnection, type ClientCookie, type ClientPolicy, type ClientScript, type ClientSecurityView,
+  clientSecurityApi, clientSecurityKey, type ClientConnection, type ClientCookie, type ClientPolicy, type ClientScript, type ClientSecurityView as ClientSecurityData,
   type ShieldList,
 } from '../../../lib/api-security';
 import { useCommands } from '../../../lib/commands';
@@ -56,13 +56,13 @@ export function ClientSecurityView({ zoneId }: { zoneId: string }) {
   const query = useQuery({ queryKey: key, queryFn: ({ signal }) => clientSecurityApi.get(zoneId, signal) });
   const data = query.data;
 
-  const toggle = useMutation(optimistic(key, (cached: ClientSecurityView, enabled: boolean) => cached.settings
+  const toggle = useMutation(optimistic(key, (cached: ClientSecurityData, enabled: boolean) => cached.settings
     ? { ...cached, settings: { ...cached.settings, enabled } } : cached, {
     mutationFn: (enabled) => clientSecurityApi.setEnabled(zoneId, enabled),
     failed: t('cs_failed'),
     invalidate: [zoneSnapshotsKey(zoneId)],
     onSuccess: (result, enabled) => {
-      queryClient.setQueryData<ClientSecurityView>(key, (cached) => cached?.settings ? { ...cached, settings: { ...cached.settings, enabled: result.enabled } } : cached);
+      queryClient.setQueryData<ClientSecurityData>(key, (cached) => cached?.settings ? { ...cached, settings: { ...cached.settings, enabled: result.enabled } } : cached);
       notifyChange(t, t(enabled ? 'cs_turnedOn' : 'cs_turnedOff', { zone: data?.zone.name ?? '' }), result, [key, zoneSnapshotsKey(zoneId)]);
     },
   }));
@@ -120,14 +120,14 @@ function ListLabel({ name, list }: { name: string; list: ShieldList<unknown> }) 
   </span>;
 }
 
-function SettingsSummary({ settings }: { settings: NonNullable<ClientSecurityView['settings']> }) {
+function SettingsSummary({ settings }: { settings: NonNullable<ClientSecurityData['settings']> }) {
   const { t } = useTranslation();
   return <span className="hidden text-xs text-kumo-subtle lg:inline">
     {t(settings.useCloudflareReportingEndpoint ? 'cs_reportsCloudflare' : 'cs_reportsOwn')} · {t(settings.useConnectionUrlPath ? 'cs_pathsOn' : 'cs_pathsOff')}
   </span>;
 }
 
-function ListBody({ list, data, text, plan }: { list: ClientListName; data: ClientSecurityView; text: string; plan: PlanId }) {
+function ListBody({ list, data, text, plan }: { list: ClientListName; data: ClientSecurityData; text: string; plan: PlanId }) {
   const { t } = useTranslation();
   const entry = data[list];
   if (!entry.available) {
