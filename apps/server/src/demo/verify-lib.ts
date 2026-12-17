@@ -54,6 +54,8 @@ export interface VerifyContext {
   get(path: string, opts?: RequestOptions): Promise<any>;
   /** Write request (JSON body) that must answer 2xx (or `opts.expect`). Returns the parsed body. */
   send(method: string, path: string, body?: unknown, opts?: RequestOptions): Promise<any>;
+  /** The session cookies as a `Cookie` header, for requests the helpers cannot make (an event stream). */
+  cookie(): string;
   /** Plain request: nothing is recorded, the caller inspects the response. */
   request(method: string, path: string, body?: unknown, opts?: RequestOptions): Promise<VerifyResponse>;
   /** Records a failure unless `condition` is truthy. */
@@ -124,6 +126,7 @@ export function createVerifyContext(baseUrl: string): VerifyContext {
       return found;
     },
     request,
+    cookie: () => [...cookies].map(([k, v]) => `${k}=${v}`).join('; '),
     async get(path, opts) {
       return ctx.send('GET', path, undefined, opts);
     },

@@ -33,6 +33,7 @@ import { accountWafRoutes } from './routes/account-waf';
 import { webAnalyticsRoutes } from './routes/web-analytics';
 import { zoneExtrasRoutes } from './routes/zone-extras';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
+import { liveEventRoutes } from './routes/live-events';
 import { openapiRoutes } from './routes/openapi';
 import { computeAccountRoutes, zoneWorkerRoutes } from './routes/compute';
 import { storageAccountRoutes } from './routes/storage';
@@ -218,6 +219,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)
     .route('/api/bulk-jobs', bulkJobRoutes)
+    .route('/api/events', liveEventRoutes)
     .route('/api/openapi', openapiRoutes)
     .route('/api/snapshots', snapshotRoutes)
     .route('/api', zoneExtrasRoutes)

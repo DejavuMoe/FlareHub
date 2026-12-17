@@ -10,6 +10,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useMemo, useRef, useState } from 'react';
+import { isLive } from '../lib/live-state';
 import { useTranslation } from 'react-i18next';
 import {
   EmptyState, ListItem, PageHeader, Panel, RowActions, SearchField, SkeletonBlock, SkeletonRows, SplitView,
@@ -143,7 +144,7 @@ function JobTracker({ jobId, labels }: { jobId: string; labels: ReturnType<typeo
   const job = useQuery({
     queryKey: ['bulk-jobs', jobId],
     queryFn: ({ signal }) => blueprintsApi.job(jobId, signal),
-    refetchInterval: (query) => (['queued', 'running'].includes(query.state.data?.job.status ?? 'queued') ? 1500 : false),
+    refetchInterval: (query) => (!isLive() && ['queued', 'running'].includes(query.state.data?.job.status ?? 'queued') ? 1500 : false),
   });
   if (job.isPending) return <Panel title={t('bulkJob')}><SkeletonRows rows={4} columns={5} /></Panel>;
   if (job.isError) return <ErrorNotice error={job.error} retry={() => void job.refetch()} />;

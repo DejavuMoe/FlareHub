@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { ZONE_SETTINGS, findZoneSetting } from '@flarehub/shared';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { db } from '../db';
 import { driftMonitors } from '../db/drift-tables';
-import { blueprints, type BlueprintItem } from '../db/workbench-tables';
+import { blueprints, bulkJobs, type BlueprintItem } from '../db/workbench-tables';
+import { users } from '../db/schema';
 import { recordAudit } from '../audit/logger';
 import { hasCapability, type AuthPrincipal } from '../auth/rbac';
 import { resolveScopeFilter } from '../auth/scope';
@@ -386,10 +387,49 @@ function serializeJob(jobId: string) {
   };
 }
 
-export const bulkJobRoutes = new Hono<AppEnv>().use(requireAuth).get('/:id', (c) => {
-  const principal = c.get('principal');
-  const data = serializeJob(c.req.param('id'));
-  const canSeeAll = hasCapability(principal, 'system:admin') || resolveScopeFilter(principal, 'asset:read').all;
-  if (!canSeeAll && data.job.createdBy !== principal.userId) throw new ApiError(404, 'Bulk job not found');
-  return c.json(data);
+/** Whether the user sees every bulk job (an admin, or a global reader), not only the ones they started. */
+const seesAllJobs = (principal: AuthPrincipal) => hasCapability(principal, 'system:admin') || resolveScopeFilter(principal, 'asset:read').all;
+
+const JobListQuery = z.object({
+  status: z.enum(['active', 'finished']).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+
+export const bulkJobRoutes = new Hono<AppEnv>().use(requireAuth)
+  // Recent jobs, newest first, without their items: the global job view.
+  .get('/', queryParams(JobListQuery), (c) => {
+    const principal = c.get('principal');
+    const { status, limit } = c.req.valid('query');
+    const conditions = [
+      ...(seesAllJobs(principal) ? [] : [eq(bulkJobs.createdBy, principal.userId)]),
+      ...(status === 'active' ? [inArray(bulkJobs.status, ['queued', 'running'])] : status === 'finished' ? [notInArray(bulkJobs.status, ['queued', 'running'])] : []),
+    ];
+    const rows = db.select({ job: bulkJobs, email: users.email, name: users.displayName }).from(bulkJobs)
+      .leftJoin(users, eq(users.id, bulkJobs.createdBy))
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(bulkJobs.createdAt)).limit(limit).all();
+    return c.json({
+      jobs: rows.map(({ job, email, name }) => ({
+        id: job.id,
+        kind: job.kind,
+        blueprintId: job.blueprintId,
+        status: job.status,
+        totalItems: job.totalItems,
+        okItems: job.okItems,
+        failedItems: job.failedItems,
+        skippedItems: job.skippedItems,
+        params: JSON.parse(job.paramsJson),
+        createdBy: job.createdBy,
+        createdByName: name ?? email ?? null,
+        createdAt: job.createdAt,
+        startedAt: job.startedAt,
+        finishedAt: job.finishedAt,
+      })),
+    });
+  })
+  .get('/:id', (c) => {
+    const principal = c.get('principal');
+    const data = serializeJob(c.req.param('id'));
+    if (!seesAllJobs(principal) && data.job.createdBy !== principal.userId) throw new ApiError(404, 'Bulk job not found');
+    return c.json(data);
+  });

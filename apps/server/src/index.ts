@@ -13,6 +13,7 @@ import { startDriftScheduler } from './services/drift';
 import { startRetention } from './services/retention';
 import { drainBulkJobs, recoverInterruptedBulkJobs } from './services/power-tweaks';
 import { log } from './lib/log';
+import { closeAllStreams } from './services/live-events';
 
 for (const warning of configWarnings(config)) log.warn(`${warning}`);
 
@@ -32,6 +33,8 @@ const app = createApp();
 const server = Bun.serve({
   port: config.port,
   hostname: config.host,
+  // Live event streams (`/api/events`) send a heartbeat every 25 s; Bun's default would close them after 10 s.
+  idleTimeout: 60,
   fetch: app.fetch,
 });
 
@@ -75,6 +78,8 @@ function shutdown(signal: string) {
   stopCredentialWatch();
   stopOutbox();
   clearInterval(sweep);
+  // Open live event streams would keep server.stop() waiting.
+  closeAllStreams();
   // Let in-flight requests finish, but never hang on long-lived streams (MCP, keep-alive).
   setTimeout(() => process.exit(0), 10_000).unref?.();
   // Bulk jobs finish the item they are on and close themselves as interrupted, so none is left `running`.
