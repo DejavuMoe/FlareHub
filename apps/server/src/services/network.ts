@@ -1,11 +1,11 @@
-import { CidrText, FORMATS } from '@flarehub/shared';
+import { CidrText, CreateVirtualNetworkSchema, FORMATS, UpdateVirtualNetworkSchema, type CreateVirtualNetworkInput, type UpdateVirtualNetworkInput } from '@flarehub/shared';
 import { z } from 'zod';
 import type { AuthPrincipal } from '../auth/rbac';
 import { recordAudit } from '../audit/logger';
 import { cfFetch, cfFetchAll, CloudflareApiError, type CfAuth } from '../cloudflare/client';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { ApiError } from '../lib/errors';
-import { accountPath, seg, stripSensitive, type AccountContext } from './dev-platform';
+import { accountPath, auditedWrite, seg, stripSensitive, type AccountContext } from './dev-platform';
 import { normalizeContent, normalizeName, type DnsRecord } from './dns';
 import { executeDnsChange } from './snapshots';
 import { listDistinctZones, principalCan, resolveZoneFor, type Actor, type ZoneContext, type ZoneRow } from './zone-context';
@@ -865,22 +865,137 @@ export async function deleteTunnelRoute(ctx: AccountContext, routeId: string) {
   return { id: routeId, deleted: true as const };
 }
 
-export async function listVirtualNetworks(ctx: AccountContext) {
-  const items = await cfFetchAll<Record<string, unknown>>(ctx.auth, accountPath(ctx, '/teamnet/virtual_networks'), {
+export function serializeVirtualNetwork(raw: unknown, routeCount = 0) {
+  const v = (raw ?? {}) as Record<string, unknown>;
+  return {
+    id: str(v.id) ?? '',
+    name: str(v.name) ?? '',
+    comment: str(v.comment) || null,
+    isDefault: v.is_default_network === true,
+    createdAt: str(v.created_at),
+    /** Private network routes that use it: Cloudflare refuses to delete a network while any are left. */
+    routeCount,
+  };
+}
+export type VirtualNetworkView = ReturnType<typeof serializeVirtualNetwork>;
+
+const vnetsPath = (ctx: AccountContext, vnetId?: string) =>
+  accountPath(ctx, `/teamnet/virtual_networks${vnetId ? `/${seg('virtualNetworkId', vnetId)}` : ''}`);
+
+/** Every live private network route of the account (all tunnels). */
+async function listAccountRoutes(ctx: AccountContext, query: Record<string, string | boolean> = {}) {
+  const items = await cfFetchAll<unknown>(ctx.auth, accountPath(ctx, '/teamnet/routes'), {
     priority: ctx.priority,
-    query: { is_deleted: false },
+    query: { is_deleted: false, ...query },
     perPage: 1000,
     maxPages: 5,
   });
-  return {
-    virtualNetworks: items.map((v) => ({
-      id: str(v.id) ?? '',
-      name: str(v.name) ?? '',
-      comment: str(v.comment),
-      isDefault: v.is_default_network === true,
-      createdAt: str(v.created_at),
-    })),
-  };
+  return items.map(serializeTunnelRoute);
+}
+
+/** The account's virtual networks, the default first, each with the number of routes it holds. */
+export async function listVirtualNetworks(ctx: AccountContext) {
+  const [items, routes] = await Promise.all([
+    cfFetchAll<Record<string, unknown>>(ctx.auth, vnetsPath(ctx), { priority: ctx.priority, query: { is_deleted: false }, perPage: 1000, maxPages: 5 }),
+    listAccountRoutes(ctx),
+  ]);
+  const counts = new Map<string, number>();
+  const fallback = str(items.find((v) => v.is_default_network === true)?.id);
+  for (const route of routes) {
+    // A route created without a network lives in the default one.
+    const vnetId = route.virtualNetworkId ?? fallback;
+    if (vnetId) counts.set(vnetId, (counts.get(vnetId) ?? 0) + 1);
+  }
+  const virtualNetworks = items.map((v) => serializeVirtualNetwork(v, counts.get(str(v.id) ?? '') ?? 0))
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+  return { virtualNetworks };
+}
+
+async function readVirtualNetwork(ctx: AccountContext, vnetId: string) {
+  try {
+    const res = await cfFetch<unknown>(ctx.auth, vnetsPath(ctx, vnetId), { priority: ctx.priority });
+    const vnet = serializeVirtualNetwork(res.result);
+    if (vnet.id) return vnet;
+  } catch (err) {
+    if (!(err instanceof CloudflareApiError && err.status === 404)) throw err;
+  }
+  throw new ApiError(404, 'Virtual network not found');
+}
+
+/** The private network routes of one virtual network (what keeps it from being deleted). */
+export async function virtualNetworkRoutes(ctx: AccountContext, vnetId: string) {
+  const vnet = await readVirtualNetwork(ctx, vnetId);
+  return { virtualNetwork: vnet, routes: await listAccountRoutes(ctx, { virtual_network_id: vnet.id }) };
+}
+
+export async function createVirtualNetwork(ctx: AccountContext, actor: Actor, input: CreateVirtualNetworkInput) {
+  const parsed = CreateVirtualNetworkSchema.parse(input);
+  return auditedWrite(
+    {
+      actor, action: 'tunnel.vnet.create', targetScope: `account:${ctx.cfAccountId}`, secret: ctx.auth.secret,
+      summary: `Created virtual network ${parsed.name}${parsed.isDefault ? ' as the default network' : ''}`,
+    },
+    async () => {
+      const res = await cfFetch<unknown>(ctx.auth, vnetsPath(ctx), {
+        priority: ctx.priority, method: 'POST', body: { name: parsed.name, comment: parsed.comment, is_default_network: parsed.isDefault },
+      });
+      const vnet = serializeVirtualNetwork(res.result);
+      if (!vnet.id) throw new ApiError(502, 'Cloudflare did not return the new virtual network');
+      return vnet;
+    }
+  );
+}
+
+export async function updateVirtualNetwork(ctx: AccountContext, actor: Actor, vnetId: string, input: UpdateVirtualNetworkInput) {
+  const parsed = UpdateVirtualNetworkSchema.parse(input);
+  const current = await readVirtualNetwork(ctx, vnetId);
+  const changes = [
+    parsed.name !== undefined && parsed.name !== current.name && `renamed to ${parsed.name}`,
+    parsed.comment !== undefined && parsed.comment !== (current.comment ?? '') && 'comment changed',
+    parsed.isDefault && !current.isDefault && 'made the default network',
+  ].filter(Boolean).join('; ') || 'no visible change';
+  return auditedWrite(
+    { actor, action: 'tunnel.vnet.update', targetScope: `account:${ctx.cfAccountId}`, summary: `Virtual network ${current.name}: ${changes}`, secret: ctx.auth.secret },
+    async () => {
+      const res = await cfFetch<unknown>(ctx.auth, vnetsPath(ctx, current.id), {
+        priority: ctx.priority, method: 'PATCH',
+        body: {
+          ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+          ...(parsed.comment !== undefined ? { comment: parsed.comment } : {}),
+          ...(parsed.isDefault ? { is_default_network: true } : {}),
+        },
+      });
+      const vnet = serializeVirtualNetwork(res.result, current.routeCount);
+      return vnet.id ? vnet : { ...current, ...parsed, comment: parsed.comment ?? current.comment, isDefault: parsed.isDefault ?? current.isDefault };
+    }
+  );
+}
+
+/**
+ * Deletes a virtual network. Cloudflare refuses while routes still use it (and always for the default network);
+ * the refusal is answered with 409 and the routes in the way, so the user can move or delete them first.
+ */
+export async function deleteVirtualNetwork(ctx: AccountContext, actor: Actor, vnetId: string) {
+  const current = await readVirtualNetwork(ctx, vnetId);
+  try {
+    await auditedWrite(
+      { actor, action: 'tunnel.vnet.delete', targetScope: `account:${ctx.cfAccountId}`, summary: `Deleted virtual network ${current.name} (${current.id})`, secret: ctx.auth.secret },
+      () => cfFetch(ctx.auth, vnetsPath(ctx, current.id), { priority: ctx.priority, method: 'DELETE' })
+    );
+  } catch (err) {
+    if (!(err instanceof CloudflareApiError) || err.status < 400 || err.status >= 500) throw err;
+    const routes = await listAccountRoutes(ctx, { virtual_network_id: current.id }).catch(() => []);
+    if (current.isDefault) {
+      throw new ApiError(409, 'The default virtual network cannot be deleted. Make another network the default first.', { code: 'vnet_default', cfErrors: err.errors });
+    }
+    if (routes.length) {
+      throw new ApiError(409, `${routes.length === 1 ? 'A private network route still uses' : `${routes.length} private network routes still use`} this virtual network. Move or delete them first.`, {
+        code: 'vnet_in_use', routes, cfErrors: err.errors,
+      });
+    }
+    throw err;
+  }
+  return { id: current.id, deleted: true as const };
 }
 
 // =======================================================================================

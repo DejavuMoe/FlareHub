@@ -138,3 +138,4 @@ export * from './custom-hostnames';
 export * from './logpush';
 export * from './images';
 export * from './stream';
+export * from './zero-trust';

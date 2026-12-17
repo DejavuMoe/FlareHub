@@ -115,7 +115,13 @@ function seedNetwork(account: DemoAccount): NetworkState {
     createdAt: isoAgo(ms.days(daysAgo)),
   });
   state.virtualNetworks.push(vnet('default', 'Default virtual network', true, 400));
-  if (account.key === 'northwind') state.virtualNetworks.push(vnet('warehouse', 'Overlapping 192.168.40.0/22 range of the warehouse site', false, 150));
+  if (account.key === 'northwind') {
+    state.virtualNetworks.push(
+      vnet('warehouse', 'Overlapping 192.168.40.0/22 range of the warehouse site', false, 150),
+      // No route uses it: the one network that can be deleted.
+      vnet('staging-lab', 'Lab network for the staging cluster, not wired up yet', false, 40),
+    );
+  }
   const defaultVnet = state.virtualNetworks[0]!.id;
 
   catalog.tunnels.forEach((entry, index) => {
@@ -413,20 +419,75 @@ function registerTunnelRoutes(): void {
     return { ...routeObject(state, target), deleted_at: nowIso() };
   });
 
-  route('GET', '/accounts/:accountId/teamnet/virtual_networks', (req) =>
-    page(
-      networkOf(req.account).virtualNetworks.map((v) => ({
-        id: v.id,
-        name: v.name,
-        comment: v.comment,
-        is_default_network: v.isDefault,
-        created_at: v.createdAt,
-        deleted_at: null,
-      })),
-      req.query,
-      20
-    )
-  );
+  const vnets = '/accounts/:accountId/teamnet/virtual_networks';
+  const vnetObject = (v: VirtualNetwork) => ({
+    id: v.id,
+    name: v.name,
+    comment: v.comment,
+    is_default_network: v.isDefault,
+    created_at: v.createdAt,
+    deleted_at: null,
+  });
+  const vnetOf = (req: FakeRequest): VirtualNetwork =>
+    networkOf(req.account).virtualNetworks.find((v) => v.id === req.params.vnetId) ?? fail(404, 1034, 'Virtual network not found');
+  /** Checks a name / comment the way Cloudflare does; a name must be unique in the account. */
+  const vnetFields = (state: NetworkState, body: any, current?: VirtualNetwork) => {
+    const name = body?.name;
+    if (name !== undefined || !current) {
+      if (typeof name !== 'string' || !name.trim() || name.length > 256) fail(400, 1035, 'name is required (at most 256 characters)');
+      if (state.virtualNetworks.some((v) => v !== current && v.name === name)) fail(409, 1036, 'A virtual network with this name already exists');
+    }
+    if (body?.comment !== undefined && (typeof body.comment !== 'string' || body.comment.length > 256)) fail(400, 1037, 'comment must be at most 256 characters');
+    if (body?.is_default_network !== undefined && typeof body.is_default_network !== 'boolean') fail(400, 1038, 'is_default_network must be a boolean');
+  };
+  const makeDefault = (state: NetworkState, target: VirtualNetwork) => {
+    for (const v of state.virtualNetworks) v.isDefault = v === target;
+  };
+
+  route('GET', vnets, (req) => {
+    const name = req.query.get('name');
+    const isDefault = req.query.get('is_default_network');
+    const list = networkOf(req.account).virtualNetworks
+      .filter((v) => (!name || v.name === name) && (isDefault === null || String(v.isDefault) === isDefault));
+    return page(list.map(vnetObject), req.query, 20);
+  });
+
+  route('POST', vnets, (req) => {
+    const state = networkOf(req.account);
+    vnetFields(state, req.body);
+    const created: VirtualNetwork = {
+      id: newUuid('vnet'), name: req.body.name, comment: typeof req.body.comment === 'string' ? req.body.comment : '', isDefault: false, createdAt: nowIso(),
+    };
+    state.virtualNetworks.push(created);
+    // The account's first network is its default.
+    if (req.body.is_default_network === true || state.virtualNetworks.length === 1) makeDefault(state, created);
+    return vnetObject(created);
+  });
+
+  route('GET', `${vnets}/:vnetId`, (req) => vnetObject(vnetOf(req)));
+
+  route('PATCH', `${vnets}/:vnetId`, (req) => {
+    const state = networkOf(req.account);
+    const target = vnetOf(req);
+    vnetFields(state, req.body, target);
+    if (req.body?.is_default_network === false && target.isDefault) {
+      fail(400, 1039, 'The default virtual network stays the default until another network is made the default');
+    }
+    if (typeof req.body?.name === 'string') target.name = req.body.name;
+    if (typeof req.body?.comment === 'string') target.comment = req.body.comment;
+    if (req.body?.is_default_network === true) makeDefault(state, target);
+    return vnetObject(target);
+  });
+
+  route('DELETE', `${vnets}/:vnetId`, (req) => {
+    const state = networkOf(req.account);
+    const target = vnetOf(req);
+    if (target.isDefault) fail(400, 1040, 'You cannot delete the default virtual network');
+    const used = state.routes.filter((r) => r.virtualNetworkId === target.id).length;
+    if (used) fail(400, 1041, `Virtual network is in use by ${used} route${used === 1 ? '' : 's'}; delete or move them first`);
+    state.virtualNetworks.splice(state.virtualNetworks.indexOf(target), 1);
+    return { ...vnetObject(target), deleted_at: nowIso() };
+  });
 }
 
 // =======================================================================================

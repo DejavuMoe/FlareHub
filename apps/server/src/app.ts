@@ -35,6 +35,7 @@ import { turnstileRoutes } from './routes/turnstile';
 import { accountLoadBalancingRoutes, healthCheckRoutes, zoneLoadBalancingRoutes } from './routes/load-balancing';
 import { customHostnameRoutes } from './routes/custom-hostnames';
 import { accountLogpushRoutes, zoneLogpushRoutes } from './routes/logpush';
+import { zeroTrustRoutes } from './routes/zero-trust';
 import { workerVersionRoutes } from './routes/worker-versions';
 import { aiProductRoutes } from './routes/ai-products';
 import { registrarRoutes } from './routes/registrar';
@@ -255,6 +256,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/turnstile', turnstileRoutes)
     .route('/api/accounts/:accountId/load-balancing', accountLoadBalancingRoutes)
     .route('/api/accounts/:accountId/logpush', accountLogpushRoutes)
+    .route('/api/accounts/:accountId/zero-trust', zeroTrustRoutes)
     .route('/api/accounts/:accountId/registrar', registrarRoutes)
     .route('/api/accounts/:accountId/alerts', alertRoutes)
     .route('/api/accounts/:accountId/billing', billingRoutes)

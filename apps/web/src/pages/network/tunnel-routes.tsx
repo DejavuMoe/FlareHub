@@ -5,6 +5,7 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
 import { ArrowsClockwiseIcon, CopyIcon, FloppyDiskIcon, PencilSimpleIcon, PlusIcon, TreeStructureIcon, TrashIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Panel, PanelError, RowActions } from '../../components/layout';
@@ -38,6 +39,8 @@ export function PrivateNetworksTab({ accountId, tunnel, canWrite }: { accountId:
     hide: (data) => ({ ...data, routes: data.routes.filter((item) => item.id !== route.id) }),
     commit: () => netApi.deleteRoute(accountId, tunnel.id, route.id),
     message: t('net_routeDeleted', { network: route.network }),
+    // The networks count their routes.
+    invalidate: [netKeys.virtualNetworks(accountId)],
   });
 
   const columns = [
@@ -111,6 +114,7 @@ function RouteDialog({ accountId, tunnel, route, vnets, vnetsLoading, onClose }:
     onSuccess: ({ route: saved }) => {
       notify.success(t(route ? 'net_routeUpdated' : 'net_routeAdded', { network: saved.network }));
       void queryClient.invalidateQueries({ queryKey: netKeys.routes(accountId, tunnel.id) });
+      void queryClient.invalidateQueries({ queryKey: netKeys.virtualNetworks(accountId) });
       onClose();
     },
   });
@@ -133,7 +137,10 @@ function RouteDialog({ accountId, tunnel, route, vnets, vnetsLoading, onClose }:
         <Input label={t('net_cidr')} value={network} placeholder="10.0.0.0/24" className="font-mono" spellCheck={false} autoComplete="off" autoFocus
           description={t('net_cidrHint')} error={touched && invalid ? t('net_errCidr') : undefined} onChange={(event) => setNetwork(event.target.value)} />
         <Select label={t('net_virtualNetwork')} value={selected} onChange={setVnet} options={options}
-          placeholder={vnetsLoading ? t('loading') : undefined} description={t('net_virtualNetworkHint')} />
+          placeholder={vnetsLoading ? t('loading') : undefined} description={<>
+            {t('net_virtualNetworkHint')}{' · '}
+            <Link to="/tunnels" search={{ account: accountId, view: 'networks' }} className="text-kumo-link hover:underline">{t('zt_manageVnets')}</Link>
+          </>} />
       </div>
       <Input label={t('net_commentOptional')} value={comment} maxLength={COMMENT_MAX} onChange={(event) => setComment(event.target.value)} />
       <ErrorNotice error={save.error} />
