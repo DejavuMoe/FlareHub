@@ -4,9 +4,9 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
 
 ## Compose 和首位 Owner
 
-1. 按 [README 快速开始](../README.zh-CN.md#快速开始) 下载 `compose.yml`，默认镜像为 `ghcr.io/dejavumoe/flarehub:v0.3.3`。在同一目录执行 `mkdir -p data && chmod 700 data`。若发布者将 GHCR 包设为私有，先以具有读取权限的账号登录 GHCR。
+1. 按 [README 快速开始](../README.zh-CN.md#快速开始) 下载 `compose.yml`，默认镜像为 `ghcr.io/dejavumoe/flarehub:v0.4.0`。在同一目录执行 `mkdir -p data && chmod 700 data`。若发布者将 GHCR 包设为私有，先以具有读取权限的账号登录 GHCR。
 
-   `./data:/app/data` 挂载整个数据目录。使用 Linux 本地文件系统，容器会以 `0600` 创建 `flarehub.db`、`flarehub.db-wal`、`flarehub.db-shm` 和自动生成的 `master.key`。普通 Docker 默认以容器 UID `0` 运行。rootless Docker 默认将容器 UID `0` 映射为运行 Docker 的宿主机用户，此时用该用户创建目录。使用自定义 UID/GID 或 user namespace 时，先确认其在宿主机上的映射，再用 `chown` 将目录和已有文件的所有权交给映射后的 UID/GID。目录保持 `0700`，已有文件可在停机后收紧至 `0600`。
+   `./data:/app/data` 挂载整个数据目录。使用 Linux 本地文件系统，容器会以 `0600` 创建 `flarehub.db`、`flarehub.db-wal`、`flarehub.db-shm` 和自动生成的 `master.key`。容器以 root 启动后会先把数据目录交给容器内的 `bun` 用户（UID 1000，见下文）再运行服务，一般不需要手动调整属主。rootless Docker 或 user namespace 下，宿主机上看到的是映射后的 UID，属正常现象。用 Compose 的 `user:` 指定其他用户时，先确认其在宿主机上的映射，再用 `chown` 将目录和已有文件的所有权交给映射后的 UID/GID。目录保持 `0700`，已有文件可在停机后收紧至 `0600`。
 2. 将 [`.env.example`](../.env.example) 复制为同目录下的 `.env`。下载单文件部署时，也可以按下面的示例创建 `.env`。限制文件权限，例如 `chmod 600 .env`。
 
    ```dotenv
@@ -30,7 +30,7 @@ FlareHub 在一个容器内提供 Web、REST API 和 `/mcp`，默认监听 `3456
 
 发布前把 `compose.yml` 的 `image:` 标签以及 `README.md`、`README.zh-CN.md` 下载地址中的版本改成即将发布的版本。推送 `v*` Git 标签时，发布流程会为同一镜像推送版本标签和 `latest`，均提供 `linux/amd64` 与 `linux/arm64`。
 
-升级时，将旧版 Compose 文件替换为 `compose.yml`，继续使用现有 `.env` 和 `./data`。把 `image:` 标签改为要升级到的版本，再运行 `docker compose pull && docker compose up -d`。
+升级时，将旧版 Compose 文件替换为新版本的 `compose.yml`（新版本可能增加了需要传入容器的环境变量），继续使用现有 `.env` 和 `./data`。跨版本升级前先阅读 [CHANGELOG](../CHANGELOG.md) 中对应版本的「升级须知」。把 `image:` 标签改为要升级到的版本，再运行 `docker compose pull && docker compose up -d`。
 
 数据库结构在启动时自动升级：每个版本只执行尚未应用的迁移，每步迁移在一个事务内完成，失败时数据库停留在上一个完整版本并拒绝启动。升级后的数据库不能再交给旧版本运行，旧版本会在启动时报错退出；需要回退时，恢复升级前的备份。因此升级前请先按 [SQLite WAL 备份和恢复](#sqlite-wal-备份和恢复) 做一次备份。
 

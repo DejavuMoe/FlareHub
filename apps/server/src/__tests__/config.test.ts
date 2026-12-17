@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ConfigError, configWarnings, loadConfig } from '../config';
 
@@ -63,5 +64,32 @@ describe('configuration', () => {
     expect(configWarnings(loadConfig({ FLAREHUB_ORIGIN: 'http://127.0.0.1:3456' }))).toEqual([]);
     expect(configWarnings(loadConfig({ FLAREHUB_ORIGIN: 'https://hub.example.com' }))).toEqual([]);
     expect(configWarnings(loadConfig({ FLAREHUB_ORIGIN: 'http://192.168.1.10:3456' }))[0]).toContain('unencrypted');
+  });
+});
+
+describe('compose.yml', () => {
+  const root = resolve(import.meta.dir, '../../../..');
+  const compose = readFileSync(resolve(root, 'compose.yml'), 'utf8');
+  const example = readFileSync(resolve(root, '.env.example'), 'utf8');
+  // Compose passes only the variables it lists, so a setting documented in .env.example but missing here never
+  // reaches the container. The part after "Runtime overrides" is set in the server environment on purpose.
+  const documented = new Set(
+    [...(example.split('# Runtime overrides')[0] ?? '').matchAll(/^#?\s*(FLAREHUB_[A-Z0-9_]+)=/gm)].map((match) => match[1]),
+  );
+  for (const setting of ['ALLOWED_DOMAINS', 'AUTO_PROVISION', 'DEFAULT_ROLE', 'ROLE_CLAIM', 'ROLE_MAP']) {
+    documented.add(`FLAREHUB_ACCESS_${setting}`);
+  }
+  const passed = [...compose.matchAll(/^\s+(FLAREHUB_[A-Z0-9_]+): \$\{\1:-([^}]*)\}$/gm)];
+
+  test('passes every variable .env.example documents', () => {
+    expect(documented.size).toBeGreaterThan(20);
+    const names = new Set(passed.map((match) => match[1]));
+    expect([...documented].filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  test('its defaults load cleanly and leave single sign-on off', () => {
+    const env = Object.fromEntries(passed.map((match) => [match[1], match[2]]));
+    const config = loadConfig({ ...env, FLAREHUB_DATA_DIR: '/app/data' }, '/srv/flarehub/apps/server');
+    expect(config.sso).toEqual({ oidc: null, access: null, ssoOnly: false });
   });
 });
