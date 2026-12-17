@@ -16,6 +16,7 @@ import { registerMemberRoutes } from './fake-members';
 import { registerQueueRoutes } from './fake-queues';
 import { registerEmailSendingRoutes } from './fake-email-sending';
 import { registerZoneRoutes } from './fake-zone';
+import { registerWorkerVersionRoutes } from './fake-worker-versions';
 
 let registered = false;
 
@@ -41,6 +42,7 @@ export function registerFakeRoutes(): void {
   registerZoneProtectionRoutes();
   registerClientSecurityRoutes();
   registerComputeRoutes();
+  registerWorkerVersionRoutes();
   registerStorageRoutes();
   registerNetworkRoutes();
   registerApiTokenRoutes();
