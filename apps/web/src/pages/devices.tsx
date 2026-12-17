@@ -25,6 +25,7 @@ import { useDebounced } from '../components/storage-ui';
 import { ErrorNotice } from '../components/ui';
 import { Segmented, SettingRow } from '../components/workbench-ui';
 import { ApiError, queryClient } from '../lib/api';
+import { accessApi, accessKeys } from '../lib/api-access';
 import { ztApi, ztKeys, type DevicePage } from '../lib/api-zero-trust';
 import { useUrlSort } from '../lib/table-sort';
 import { notify } from '../lib/toast';
@@ -394,7 +395,7 @@ function DeviceDetail({ accountId, deviceId }: { accountId: string; deviceId: st
 // Enrollment permissions and the default device profile
 // =======================================================================================
 
-function RuleList({ label, rules }: { label: string; rules: EnrollmentRule[] }) {
+function RuleList({ label, rules, nameOf }: { label: string; rules: EnrollmentRule[]; nameOf: (rule: EnrollmentRule) => string | undefined }) {
   const { t } = useTranslation();
   if (!rules.length) return null;
   return <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 text-sm">
@@ -402,7 +403,9 @@ function RuleList({ label, rules }: { label: string; rules: EnrollmentRule[] }) 
     <span className="flex flex-wrap gap-1.5">
       {rules.map((rule, index) => <span key={index} className="inline-flex max-w-full items-center gap-1 rounded-md bg-kumo-tint px-2 py-0.5 text-xs">
         <span className="text-kumo-subtle">{t('zt_rule_' + rule.kind.replace(/-/g, '_'), { defaultValue: rule.kind })}</span>
-        {rule.value && <span className="truncate font-mono" title={rule.value}>{rule.value}</span>}
+        {rule.value && (nameOf(rule)
+          ? <span className="truncate" title={rule.value}>{nameOf(rule)}</span>
+          : <span className="truncate font-mono" title={rule.value}>{rule.value}</span>)}
       </span>)}
     </span>
   </div>;
@@ -412,6 +415,12 @@ function EnrollmentPanel({ accountId }: { accountId: string }) {
   const { t } = useTranslation();
   const enrollment = useQuery({ queryKey: ztKeys.enrollment(accountId), queryFn: ({ signal }) => ztApi.enrollment(accountId, signal) });
   const data = enrollment.data?.enrollment;
+  // Rules name identity providers and Access groups by id; show their names, as the Access page does.
+  const named = Boolean(data?.policies.length);
+  const idps = useQuery({ queryKey: accessKeys.idps(accountId), queryFn: ({ signal }) => accessApi.idps(accountId, signal), enabled: named });
+  const groups = useQuery({ queryKey: accessKeys.groups(accountId), queryFn: ({ signal }) => accessApi.groups(accountId, signal), enabled: named });
+  const nameOf = (rule: EnrollmentRule) => rule.kind === 'login_method' ? idps.data?.identityProviders.find((idp) => idp.id === rule.value)?.name
+    : rule.kind === 'group' ? groups.data?.groups.find((group) => group.id === rule.value)?.name : undefined;
   const open = <Button size="sm" icon={ArrowSquareOutIcon} onClick={() => window.open(dashboardUrl(accountId), '_blank', 'noopener')}>{t('zt_editInDashboard')}</Button>;
   return <Panel title={t('zt_enrollmentTitle')} description={t('zt_enrollmentDescription')} actions={open}>
     {enrollment.isPending ? <SkeletonRows rows={2} columns={3} />
@@ -426,9 +435,9 @@ function EnrollmentPanel({ accountId }: { accountId: string }) {
                   <Badge variant={policy.decision === 'allow' ? 'success' : policy.decision === 'deny' ? 'error' : 'neutral'}>
                     {t('zt_decision_' + policy.decision, { defaultValue: policy.decision })}</Badge>
                 </div>
-                <RuleList label={t('zt_include')} rules={policy.include} />
-                <RuleList label={t('zt_require')} rules={policy.require} />
-                <RuleList label={t('zt_exclude')} rules={policy.exclude} />
+                <RuleList label={t('zt_include')} rules={policy.include} nameOf={nameOf} />
+                <RuleList label={t('zt_require')} rules={policy.require} nameOf={nameOf} />
+                <RuleList label={t('zt_exclude')} rules={policy.exclude} nameOf={nameOf} />
               </li>)}
             </ol>}
     <p className="border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
