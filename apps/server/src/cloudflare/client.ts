@@ -41,7 +41,8 @@ export interface CfAuth {
 }
 
 export interface CfApiMessage {
-  code: number;
+  /** Numeric for most APIs; a few (e.g. the Email Sending suppression list) answer with string codes such as `scope_immutable`. */
+  code: number | string;
   message: string;
 }
 
@@ -147,7 +148,8 @@ function buildUrl(path: string, query?: CfFetchOptions['query']): string {
 function sanitizeErrors(raw: unknown, secrets: string[]): CfApiMessage[] {
   if (!Array.isArray(raw)) return [];
   return raw.slice(0, 5).map((e) => {
-    const code = typeof e?.code === 'number' && Number.isFinite(e.code) ? e.code : 0;
+    const code = typeof e?.code === 'number' && Number.isFinite(e.code) ? e.code
+      : typeof e?.code === 'string' && /^[\w.-]{1,64}$/.test(e.code) ? e.code : 0;
     const message = typeof e?.message === 'string' ? sanitizeUpstreamMessage(e.message, secrets) : 'Unknown error';
     return { code, message };
   });
