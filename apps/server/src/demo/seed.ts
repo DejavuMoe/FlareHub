@@ -132,6 +132,7 @@ const TIMELINE_COLUMNS: Record<string, string[]> = {
   drift_runs: ['created_at'],
   in_app_notifications: ['read_at', 'created_at'],
   rule_templates: ['created_at', 'updated_at'],
+  rule_packs: ['created_at', 'updated_at'],
   mcp_tokens: ['last_used_at', 'created_at'],
   notification_channels: ['created_at'],
   users: ['created_at', 'updated_at'],
@@ -244,6 +245,37 @@ async function dnsRecordId(client: DemoClient, zoneId: string, name: string, typ
 // ---------------------------------------------------------------------------------------
 // Seed content
 // ---------------------------------------------------------------------------------------
+
+/** An imported (community) rule pack, next to the built-in ones. */
+const COMMUNITY_PACK = {
+  schemaVersion: 1,
+  id: 'docs-site-extras',
+  name: 'Docs site extras',
+  description: 'What the Northwind platform team adds to every documentation site: preview hosts stay out of search engines and old doc paths redirect to the current ones.',
+  author: 'Northwind platform team',
+  version: '1.2.0',
+  homepage: 'https://packs.northwind.example/docs-site-extras',
+  items: [
+    {
+      id: 'noindex-previews', kind: 'rule', title: 'Keep preview hosts out of search engines',
+      explain: 'Adds X-Robots-Tag: noindex, nofollow to every response from a preview.* hostname, so search engines never list unreleased pages.',
+      phase: 'http_response_headers_transform',
+      rule: { description: 'Docs: noindex preview hosts', expression: 'starts_with(http.host, "preview.")', action: 'rewrite', action_parameters: { headers: { 'X-Robots-Tag': { operation: 'set', value: 'noindex, nofollow' } } } },
+    },
+    {
+      id: 'latest-redirect', kind: 'rule', title: 'Redirect /docs/latest to the current docs',
+      explain: 'Old links to /docs/latest/... are sent to the same page under /docs/ with a permanent redirect, keeping the query string.',
+      phase: 'http_request_dynamic_redirect',
+      rule: {
+        description: 'Docs: /docs/latest → /docs',
+        expression: 'starts_with(http.request.uri.path, "/docs/latest/")',
+        action: 'redirect',
+        action_parameters: { from_value: { status_code: 301, preserve_query_string: true, target_url: { expression: 'concat("/docs/", substring(http.request.uri.path, 13))' } } },
+      },
+    },
+    { id: 'early-hints', kind: 'setting', title: 'Early Hints', explain: 'Browsers start loading stylesheets and fonts while the page is on its way.', setting: 'early_hints', value: 'on' },
+  ],
+};
 
 const RULE_TEMPLATES = [
   {
@@ -528,6 +560,11 @@ export async function seedDemo(app: DemoApp): Promise<void> {
     const zoneIds = ['northwind.example', 'northwind-shop.example', 'northwind-cdn.example', 'northwind-docs.example', 'aurora-studio.example'].map(zone);
     await owner.must('POST', `/api/blueprints/${blueprintIds.baseline}/dry-run`, { zoneIds });
     await owner.must('POST', `/api/blueprints/${blueprintIds.baseline}/apply?wait=true`, { zoneIds });
+  });
+
+  // A community rule pack the platform team shares between their installations.
+  await at(D(5) + H(20), 'rule pack', async () => {
+    await morgan.must('POST', '/api/rule-packs', { pack: COMMUNITY_PACK });
   });
 
   // ---- Day-to-day work ------------------------------------------------------------------

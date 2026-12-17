@@ -404,6 +404,11 @@ function replaceRules(ruleset: Ruleset, inputs: unknown[]): void {
   });
 }
 
+/** Back to the seeded rulesets of a zone (tests that wrote rules restore the shared fake with it). */
+export function resetZoneRulesets(zoneId: string): void {
+  store.delete(zoneId);
+}
+
 export function registerRulesetRoutes(): void {
   onZoneDeleted((zone) => store.delete(zone.id));
 
