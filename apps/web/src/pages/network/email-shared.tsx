@@ -9,8 +9,8 @@ import {
 import { can } from '../../lib/permissions';
 import { usePrincipal } from '../auth';
 
-export type EmailView = 'overview' | 'rules' | 'addresses';
-export const EMAIL_VIEWS: EmailView[] = ['overview', 'rules', 'addresses'];
+export type EmailView = 'overview' | 'rules' | 'addresses' | 'sending' | 'suppressions';
+export const EMAIL_VIEWS: EmailView[] = ['overview', 'rules', 'addresses', 'sending', 'suppressions'];
 
 export function useEmailRouting(zone: Zone) {
   return useQuery({ queryKey: netKeys.email(zone.cfZoneId), queryFn: ({ signal }) => netApi.emailRouting(zone.cfZoneId, signal) });

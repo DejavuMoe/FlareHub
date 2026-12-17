@@ -1,5 +1,6 @@
 import { ACCOUNTS, CATALOG, SHARED_IPS, allZones, type DemoZone } from './data';
 import { onZoneDeleted } from './fake-core';
+import { emailSendingSeeds } from './data-email-sending';
 import { fail, notFound, ok, page, raw, route } from './router';
 import { clone, daysAgo, hex, minutesAgo, newId, nowIso, randInt } from './util';
 
@@ -302,6 +303,7 @@ function seedsFor(zone: DemoZone): Seed[] {
   }
   seeds.push(...catalogSeeds(zone));
   if (catalog.emailRoutingZones.includes(zone.name)) seeds.push(...emailRoutingSeeds(zone));
+  seeds.push(...emailSendingSeeds(zone));
   return seeds;
 }
 

@@ -13,10 +13,13 @@ import { usePrincipal } from './auth';
 import { ZonePicker } from '../components/platform-ui';
 import { ErrorNotice } from '../components/ui';
 import { queryClient, zonesQuery, type Zone } from '../lib/api';
+import { sendingKeys } from '../lib/api-email-sending';
 import { netKeys } from '../lib/api-network';
 import { EmailAddressesTab } from './network/email-addresses';
 import { EmailOverviewTab } from './network/email-overview';
 import { EmailRulesTab } from './network/email-rules';
+import { EmailSendingTab } from './network/email-sending';
+import { EmailSuppressionsTab } from './network/email-suppressions';
 import { EMAIL_VIEWS, EmailStatusBadge, useEmailRouting, type EmailView } from './network/email-shared';
 
 const route = getRouteApi('/_app/email-routing');
@@ -65,15 +68,22 @@ function EmailRoutingBody({ zone, view, onView }: { zone: Zone; view: EmailView;
       actions={<Button size="sm" variant="ghost" shape="square" icon={ArrowsClockwiseIcon} aria-label={t('refresh')} loading={refreshing} {...hotkey('r')} onClick={() => {
         void queryClient.invalidateQueries({ queryKey: netKeys.email(zone.cfZoneId) });
         void queryClient.invalidateQueries({ queryKey: netKeys.addresses(zone.cfAccountId) });
+        void queryClient.invalidateQueries({ queryKey: sendingKeys.overview(zone.cfZoneId) });
+        void queryClient.invalidateQueries({ queryKey: sendingKeys.suppressionsAll(zone.cfAccountId) });
       }} />} />
     <Tabs variant="underline" value={view} onValueChange={(next) => onView(next as EmailView)} tabs={[
       { value: 'overview', label: t('net_tabOverview') },
       { value: 'rules', label: t('net_tabRoutingRules') },
       { value: 'addresses', label: t('net_tabAddresses') },
+      { value: 'sending', label: t('es_tabSending') },
+      { value: 'suppressions', label: t('es_tabSuppressions') },
     ]} />
     {view === 'overview' && <EmailOverviewTab zone={zone} canWrite={canWrite} onView={onView} />}
     {view === 'rules' && <EmailRulesTab zone={zone} canWrite={canWrite} onView={onView} />}
     {view === 'addresses' && (canReadAddresses ? <EmailAddressesTab zone={zone} canWrite={canWriteAddresses} />
+      : <PermissionScope accountId={zone.cfAccountId}><NoAccess needs="asset:read" note={t('acc_accountScopeNote')} /></PermissionScope>)}
+    {view === 'sending' && <EmailSendingTab zone={zone} canWrite={canWrite} />}
+    {view === 'suppressions' && (canReadAddresses ? <EmailSuppressionsTab zone={zone} canWrite={canWriteAddresses} />
       : <PermissionScope accountId={zone.cfAccountId}><NoAccess needs="asset:read" note={t('acc_accountScopeNote')} /></PermissionScope>)}
   </div>;
 }

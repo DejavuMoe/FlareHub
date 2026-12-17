@@ -83,6 +83,7 @@ export const enForm = {
   fv_rulePath: "Use * or a path starting with /",
   fv_pageAddress: "Enter a page address, such as example.com/pricing",
   fv_outsideZone: "Only pages of this domain and its subdomains can be tested",
+  fv_notInZone: "Use this domain or one of its subdomains",
   fv_regionNotInPlan: "This region is not included in the domain's plan",
   fv_duplicateLine: "Same value as line {{line}}",
   fv_noSuchList: "There is no list with this name",

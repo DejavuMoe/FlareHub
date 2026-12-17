@@ -85,6 +85,7 @@ export const zhCNForm = {
   fv_rulePath: "请使用 * 或以 / 开头的路径",
   fv_pageAddress: "请输入页面地址，例如 example.com/pricing",
   fv_outsideZone: "只能测试此域名及其子域名下的页面",
+  fv_notInZone: "只能使用此域名或它的子域名",
   fv_regionNotInPlan: "此域名的套餐不包含这个地区",
   fv_duplicateLine: "与第 {{line}} 行的值相同",
   fv_noSuchList: "没有此名称的列表",
