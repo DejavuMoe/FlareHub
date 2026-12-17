@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import schema from '../data/cloudflare-api-routes.json';
-import seed from '../data/openapi-seed.json';
+import extras from '../data/openapi-extras.json';
+import indexMeta from '../data/openapi-index.meta.json';
 import { registerFakeRoutes } from '../demo/fake-routes';
 import { registeredRoutes } from '../demo/router';
 
@@ -62,8 +63,14 @@ describe('the fake Cloudflare API against the official schema', () => {
     expect(Object.keys(OUTSIDE_SCHEMA).filter((route) => !routes.includes(route))).toEqual([]);
   });
 
-  test('the operations bundled for the API explorer exist', () => {
-    const missing = (seed as { operations: Array<{ method: string; path: string }> }).operations
+  test('the API explorer index is built from the same schema commit as the route list', () => {
+    expect(indexMeta.schemaCommitSha).toBe(schema.commit);
+    // The index leaves out only retired operations (the batch zone-settings PATCH) and adds the hand-kept extras.
+    expect(indexMeta.operations).toBeGreaterThanOrEqual(schema.operations - 1);
+  });
+
+  test('the hand-kept extras of the index are calls Cloudflare accepts', () => {
+    const missing = (extras.operations as Array<{ method: string; path: string }>)
       .map((operation) => `${operation.method} ${operation.path}`)
       .filter((operation) => !OUTSIDE_SCHEMA[operation] && !inSchema(...(operation.replace(/\{([^}]+)\}/g, ':$1').split(' ') as [string, string])));
     expect(missing).toEqual([]);
