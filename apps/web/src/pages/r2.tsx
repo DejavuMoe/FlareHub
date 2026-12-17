@@ -1,6 +1,7 @@
 /**
  * R2 console: bucket list (per jurisdiction, name search, cursor pagination) and bucket detail with object browser,
- * public access, CORS, lifecycle, bucket lock, event notifications and settings.
+ * public access, CORS, lifecycle, bucket lock, event notifications, Sippy migration, usage and settings. Account usage
+ * against the free tier sits above the bucket list.
  */
 import { FORMATS } from '@flarehub/shared';
 import { Badge } from '@cloudflare/kumo/components/badge';
@@ -26,11 +27,13 @@ import { notify } from '../lib/toast';
 import { R2ObjectsTab } from './storage/r2-objects';
 import { R2CorsTab, R2LifecycleTab, R2LockTab } from './storage/r2-policies';
 import { R2AccessTab, R2NotificationsTab, R2SettingsTab } from './storage/r2-settings';
+import { R2SippyTab } from './storage/r2-sippy';
+import { R2BucketUsageTab, R2UsagePanel } from './storage/r2-usage';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable, LoadMore } from '../components/data-table';
 
 const route = getRouteApi('/_app/r2');
-const VIEWS = ['objects', 'access', 'cors', 'lifecycle', 'lock', 'notifications', 'settings'] as const;
+const VIEWS = ['objects', 'access', 'cors', 'lifecycle', 'lock', 'notifications', 'migration', 'usage', 'settings'] as const;
 type R2View = (typeof VIEWS)[number];
 const BUCKET_PAGE_SIZE = 100;
 
@@ -156,7 +159,7 @@ function BucketList({ accountId, jurisdiction, onJurisdiction, onOpen, onCreate 
     </Toolbar>
     {buckets.isPending ? <SkeletonRows rows={6} columns={4} />
       : buckets.isError ? <PanelError error={buckets.error} retry={() => void buckets.refetch()} />
-        : <DataTable label={t('sto_r2Buckets')} minWidth="44rem" columns={[
+        : <DataTable label={t('sto_r2Buckets')} minWidth="50rem" columns={[
           { header: t('name') }, { header: t('sto_r2Location'), width: '15rem' }, { header: t('sto_r2StorageClass'), width: '10rem' },
           { header: t('sto_created'), width: '11.5rem' }, { header: <span className="sr-only">{t('actions')}</span>, width: '3.5rem' },
         ]} empty={list.length ? undefined : <EmptyState primary={!nameContains} icon={nameContains ? MagnifyingGlassIcon : ArchiveIcon}
@@ -238,6 +241,8 @@ function BucketDetail({ accountId, bucket, view, prefix, onView, onPrefix, onBac
           { value: 'lifecycle', label: t('sto_r2Lifecycle') },
           { value: 'lock', label: t('sto_r2Lock') },
           { value: 'notifications', label: t('sto_r2Notifications') },
+          { value: 'migration', label: t('r2x_tabMigration') },
+          { value: 'usage', label: t('r2x_tabUsage') },
           { value: 'settings', label: t('sto_settings') },
         ]} />
       </div>
@@ -249,6 +254,8 @@ function BucketDetail({ accountId, bucket, view, prefix, onView, onPrefix, onBac
     {view === 'lifecycle' && <R2LifecycleTab accountId={accountId} bucket={bucket} />}
     {view === 'lock' && <R2LockTab accountId={accountId} bucket={bucket} />}
     {view === 'notifications' && <R2NotificationsTab accountId={accountId} bucket={bucket} />}
+    {view === 'migration' && <R2SippyTab accountId={accountId} bucket={bucket} />}
+    {view === 'usage' && <R2BucketUsageTab accountId={accountId} bucket={bucket} />}
     {view === 'settings' && <R2SettingsTab accountId={accountId} bucket={bucket} info={info} onDelete={() => setDeleting(true)} />}
     {deleting && <DeleteBucketDialog accountId={accountId} bucket={bucket} onClose={() => setDeleting(false)} onDeleted={onBack} />}
   </>;
@@ -277,7 +284,10 @@ function R2Console({ accountId, creating, onCreating }: { accountId: string; cre
     {validBucket
       ? <BucketDetail key={search.item} accountId={accountId} bucket={validBucket} view={view} prefix={search.q ?? ''}
         onView={setView} onPrefix={setPrefix} onBack={back} />
-      : <BucketList accountId={accountId} jurisdiction={jurisdiction} onJurisdiction={setJurisdiction} onOpen={open} onCreate={() => onCreating(true)} />}
+      : <>
+        <R2UsagePanel accountId={accountId} onOpenBucket={(name) => open({ name, jurisdiction: 'default' })} />
+        <BucketList accountId={accountId} jurisdiction={jurisdiction} onJurisdiction={setJurisdiction} onOpen={open} onCreate={() => onCreating(true)} />
+      </>}
     {creating && <CreateBucketDialog accountId={accountId} initialJurisdiction={jurisdiction} onClose={() => onCreating(false)}
       onCreated={(ref) => { onCreating(false); open(ref); }} />}
   </>;

@@ -355,6 +355,48 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(on?.registration?.autoRenew === true && on.pending === false, 'Registrar auto-renew is turned on', JSON.stringify(on).slice(0, 160));
     await ctx.send('PATCH', `${registrar}/domains/northwind-labs.example`, { autoRenew: false });
   }
+  // R2 usage, Sippy and multipart uploads: every account reads its month-to-date usage with the free tier; Northwind
+  // reads Sippy on its assets bucket, enables it on its logs bucket from GCS and disables it again, and uploads a file
+  // in parts (one part, which may be small as the last one) that it then deletes, and aborts a second upload twice.
+  // Kite Labs (Global API Key) cannot upload in parts.
+  for (const account of ctx.accounts) {
+    const ops = `/api/accounts/${account.cfAccountId}/r2-ops`;
+    const usage = await ctx.get(`${ops}/usage`);
+    ctx.check(usage?.freeTier?.classAOperations === 1_000_000 && Array.isArray(usage.buckets), `${account.name}: R2 usage with the free tier`, JSON.stringify(usage).slice(0, 160));
+    const support = await ctx.get(`${ops}/multipart`);
+    if (account.name === 'Kite Labs') ctx.check(support?.available === false && support.reason === 'global_key', 'a Global API Key cannot upload R2 files in parts', JSON.stringify(support));
+    if (account.name !== 'Northwind Trading') continue;
+    ctx.check(usage.operations?.classB > 0 && usage.storage?.standard?.published?.payloadBytes > 0, 'Northwind has R2 operations and storage this month', JSON.stringify(usage.operations).slice(0, 160));
+    const sippy = await ctx.get(`${ops}/buckets/northwind-assets/sippy`);
+    ctx.check(sippy?.sippy?.enabled === true && sippy.sippy.source?.provider === 'aws', 'Sippy migrates northwind-assets from S3', JSON.stringify(sippy).slice(0, 160));
+    await ctx.send('PUT', `${ops}/buckets/northwind-logs/sippy`, { source: { provider: 'aws', bucket: 'x', region: 'nowhere' }, destination: { mode: 'flarehub' } }, { expect: 400 });
+    const enabled = await ctx.send('PUT', `${ops}/buckets/northwind-logs/sippy`, {
+      source: { provider: 'gcs', bucket: 'verify-old-logs', clientEmail: 'verify@northwind.iam.gserviceaccount.com', privateKey: '-----BEGIN PRIVATE KEY-----\\nverify\\n-----END PRIVATE KEY-----' },
+      destination: { mode: 'flarehub' },
+    });
+    ctx.check(enabled?.sippy?.enabled === true && !JSON.stringify(enabled).includes('PRIVATE'), 'Sippy is enabled from GCS without echoing the key', JSON.stringify(enabled).slice(0, 160));
+    await ctx.send('DELETE', `${ops}/buckets/northwind-logs/sippy`);
+    const incomplete = await ctx.get(`${ops}/buckets/northwind-backups/uploads`);
+    ctx.check(incomplete?.uploads?.length >= 1, 'northwind-backups has an interrupted multipart upload', JSON.stringify(incomplete).slice(0, 160));
+    const key = 'verify/multipart.bin';
+    const upload = (await ctx.send('POST', `${ops}/buckets/northwind-logs/uploads`, { key, size: 64 }, { expect: 201 }))?.upload;
+    if (upload?.uploadId) {
+      const id = encodeURIComponent(upload.uploadId);
+      const part = (await ctx.send('PUT', `${ops}/buckets/northwind-logs/uploads/${id}/parts/1?key=${encodeURIComponent(key)}`, undefined, {
+        rawBody: new Uint8Array(64).fill(7), headers: { 'Content-Type': 'application/octet-stream' },
+      }))?.part;
+      const done = await ctx.send('POST', `${ops}/buckets/northwind-logs/uploads/${id}/complete`, { key, parts: [{ partNumber: 1, etag: part?.etag ?? '' }] });
+      ctx.check(done?.completed?.parts === 1, 'a file is uploaded to R2 in parts', JSON.stringify(done).slice(0, 160));
+      await ctx.send('DELETE', `/api/accounts/${account.cfAccountId}/r2/northwind-logs/objects/${encodeURIComponent(key)}`);
+    }
+    const second = (await ctx.send('POST', `${ops}/buckets/northwind-logs/uploads`, { key, size: 64 }, { expect: 201 }))?.upload;
+    if (second?.uploadId) {
+      const abort = `${ops}/buckets/northwind-logs/uploads/${encodeURIComponent(second.uploadId)}?key=${encodeURIComponent(key)}`;
+      await ctx.send('DELETE', abort);
+      const again = await ctx.send('DELETE', abort);
+      ctx.check(again?.alreadyGone === true, 'aborting a multipart upload twice is safe', JSON.stringify(again));
+    }
+  }
   // Cloudflare alerts: every account reads its policies, destinations and history without webhook secrets; on
   // Northwind a webhook and a policy are created, the policy switched off and on, tested, silenced, and both deleted.
   for (const account of ctx.accounts) {

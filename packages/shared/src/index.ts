@@ -124,3 +124,4 @@ export * from './worker-versions';
 export * from './hyperdrive';
 export * from './vectorize';
 export * from './secrets-store';
+export * from './r2';

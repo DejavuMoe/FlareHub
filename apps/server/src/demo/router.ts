@@ -244,6 +244,13 @@ function delay(): Promise<void> {
 
 const hooks: Array<() => void> = [];
 
+let s3Handler: FetchLike | null = null;
+
+/** Answers calls to R2's S3 endpoints (`*.r2.cloudflarestorage.com`), which have their own auth and XML bodies. */
+export function setS3Handler(handler: FetchLike): void {
+  s3Handler = handler;
+}
+
 /** Registers a callback that runs before every upstream call (e.g. limiter housekeeping). */
 export function onUpstreamCall(hook: () => void): void {
   hooks.push(hook);
@@ -320,6 +327,7 @@ export const dispatch: FetchLike = async (input, init) => {
   for (const hook of hooks) hook();
 
   const url = new URL(input);
+  if (s3Handler && url.hostname.endsWith('.r2.cloudflarestorage.com')) return s3Handler(input, init);
   const method = (init?.method ?? 'GET').toUpperCase();
   const path = url.pathname.replace(/^\/client\/v4/, '') || '/';
   const headers = new Headers(init?.headers);
