@@ -33,6 +33,8 @@ import { accountWafRoutes } from './routes/account-waf';
 import { webAnalyticsRoutes } from './routes/web-analytics';
 import { turnstileRoutes } from './routes/turnstile';
 import { accountLoadBalancingRoutes, healthCheckRoutes, zoneLoadBalancingRoutes } from './routes/load-balancing';
+import { customHostnameRoutes } from './routes/custom-hostnames';
+import { accountLogpushRoutes, zoneLogpushRoutes } from './routes/logpush';
 import { workerVersionRoutes } from './routes/worker-versions';
 import { aiProductRoutes } from './routes/ai-products';
 import { registrarRoutes } from './routes/registrar';
@@ -196,6 +198,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/custom-certificates', customCertificateRoutes)
     .route('/api/zones/:zoneId/origin-pulls', originPullRoutes)
     .route('/api/zones/:zoneId/client-certificates', clientCertificateRoutes)
+    .route('/api/zones/:zoneId/custom-hostnames', customHostnameRoutes)
     .route('/api/zones/:zoneId/dns-settings', dnsSettingsRoutes)
     .route('/api/zones/:zoneId/cache', cacheRoutes)
     .route('/api/zones/:zoneId/speed', observatoryRoutes)
@@ -219,6 +222,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/client-security', clientSecurityRoutes)
     .route('/api/zones/:zoneId/api-shield', apiShieldRoutes)
     .route('/api/zones/:zoneId/analytics', analyticsRoutes)
+    .route('/api/zones/:zoneId/logpush', zoneLogpushRoutes)
     .route('/api/zones/:zoneId/tweaks', zoneTweakRoutes)
     .route('/api/zones/:zoneId/settings', zoneSettingRoutes)
     .route('/api/zones/:zoneId/snapshots', zoneSnapshotRoutes)
@@ -248,6 +252,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/web-analytics', webAnalyticsRoutes)
     .route('/api/accounts/:accountId/turnstile', turnstileRoutes)
     .route('/api/accounts/:accountId/load-balancing', accountLoadBalancingRoutes)
+    .route('/api/accounts/:accountId/logpush', accountLogpushRoutes)
     .route('/api/accounts/:accountId/registrar', registrarRoutes)
     .route('/api/accounts/:accountId/alerts', alertRoutes)
     .route('/api/accounts/:accountId/billing', billingRoutes)

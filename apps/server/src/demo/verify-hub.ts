@@ -342,6 +342,19 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
     ctx.check(rotated?.secret && rotated.secret !== created.secret && shown?.secret === rotated.secret, 'a rotated Turnstile secret replaces the old one', '');
     await ctx.send('DELETE', `${ts}/widgets/${sitekey}`, undefined, { expect: 204 });
   }
+  // Logpush (account): every account lists its jobs with redacted destinations; Kite Labs, without an Enterprise
+  // zone, is refused the audit log but may push Workers trace events (created and deleted again).
+  for (const account of ctx.accounts) {
+    const lp = `/api/accounts/${account.cfAccountId}/logpush`;
+    const listed = await ctx.get(lp);
+    ctx.check(Array.isArray(listed?.jobs) && !/secret-access-key=(?!REDACTED)/.test(JSON.stringify(listed)), `${account.name}: account Logpush jobs, redacted`, JSON.stringify(listed).slice(0, 160));
+    if (account.name !== 'Kite Labs') continue;
+    const destination = `r2://kite-verify/traces/{DATE}?account-id=${account.cfAccountId}&access-key-id=verifykey&secret-access-key=verifysecretvalue`;
+    await ctx.send('POST', `${lp}/jobs`, { dataset: 'audit_logs', destination, fields: ['ActionType', 'When'] }, { expect: 502 });
+    const job = (await ctx.send('POST', `${lp}/jobs`, { dataset: 'workers_trace_events', destination, fields: ['ScriptName', 'Outcome'], enabled: false }, { expect: 201 }))?.job;
+    ctx.check(job?.id && !JSON.stringify(job).includes('verifysecretvalue'), 'an account Logpush job is created, its destination redacted', JSON.stringify(job).slice(0, 160));
+    if (job?.id) await ctx.send('DELETE', `${lp}/jobs/${job.id}`, undefined, { expect: 204 });
+  }
   // Registrar: every account lists its registered domains; Northwind's has one expiring within a week without
   // auto-renew, paired with its zone. Auto-renew is turned on and back off there; a malformed change is refused.
   for (const account of ctx.accounts) {

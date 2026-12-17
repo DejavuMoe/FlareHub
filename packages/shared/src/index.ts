@@ -134,3 +134,5 @@ export * from './health-checks';
 export * from './waiting-room';
 export * from './spectrum';
 export * from './zaraz';
+export * from './custom-hostnames';
+export * from './logpush';
