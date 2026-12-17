@@ -17,6 +17,10 @@ import type { ZoneContext } from './zone-context';
  * - leaked_credential_checks GET/POST /zones/{zone_id}/leaked-credential-checks
  * - page_shield       GET/PUT   /zones/{zone_id}/page_shield   (client-side security settings)
  * - ruleset           GET/PUT   /zones/{zone_id}/rulesets/phases/{phase}/entrypoint
+ * - cache_reserve     GET/PATCH /zones/{zone_id}/cache/cache_reserve
+ * - regional_tiered_cache GET/PATCH /zones/{zone_id}/cache/regional_tiered_cache
+ * - argo_smart_routing GET/PATCH /zones/{zone_id}/argo/smart_routing
+ * - cache_variants    GET/PATCH/DELETE /zones/{zone_id}/cache/variants   (null = no variants)
  */
 export type SimpleResourceType =
   | 'zone_setting'
@@ -27,7 +31,11 @@ export type SimpleResourceType =
   | 'tiered_cache_smart'
   | 'leaked_credential_checks'
   | 'page_shield'
-  | 'ruleset';
+  | 'ruleset'
+  | 'cache_reserve'
+  | 'regional_tiered_cache'
+  | 'argo_smart_routing'
+  | 'cache_variants';
 
 /** `dns_records` snapshots are handled by the DNS service (multi-record state map). */
 export type ResourceType = SimpleResourceType | 'dns_records';
@@ -48,6 +56,10 @@ export const SIMPLE_RESOURCE_TYPES: readonly SimpleResourceType[] = [
   'leaked_credential_checks',
   'page_shield',
   'ruleset',
+  'cache_reserve',
+  'regional_tiered_cache',
+  'argo_smart_routing',
+  'cache_variants',
 ];
 
 export function refId(ref: ResourceRef): string {
@@ -79,6 +91,10 @@ export function capabilityForResource(type: ResourceType, key?: string | null): 
       return 'ssl:write';
     case 'tiered_cache':
     case 'tiered_cache_smart':
+    case 'cache_reserve':
+    case 'regional_tiered_cache':
+    case 'argo_smart_routing':
+    case 'cache_variants':
       return 'cache:purge';
     case 'zone_setting':
       if (key && SSL_SETTINGS.has(key)) return 'ssl:write';
@@ -155,6 +171,22 @@ export function writableBotManagement(state: unknown): Record<string, unknown> {
 const RULE_READONLY_FIELDS = new Set(['id', 'version', 'last_updated', 'categories']);
 
 /** Ruleset rule reduced to the fields accepted by PUT .../entrypoint. */
+/** Cache variants: extension → content types, with empty lists dropped; `null` when there are none. */
+export function variantsState(state: unknown): Record<string, string[]> | null {
+  if (!state || typeof state !== 'object') return null;
+  const out: Record<string, string[]> = {};
+  for (const [ext, types] of Object.entries(state as Record<string, unknown>)) {
+    if (Array.isArray(types) && types.length) out[ext] = types.map(String);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+const ON_OFF_PATHS = {
+  cache_reserve: '/cache/cache_reserve',
+  regional_tiered_cache: '/cache/regional_tiered_cache',
+  argo_smart_routing: '/argo/smart_routing',
+} as const;
+
 export function writableRule(rule: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!rule || typeof rule !== 'object') return out;
@@ -226,6 +258,22 @@ export async function readResource(ctx: ZoneContext, ref: ResourceRef): Promise<
     case 'page_shield': {
       const res = await cfFetch<PageShieldState>(ctx.auth, zonePath(ctx, '/page_shield'), opts);
       return pageShieldState(res.result);
+    }
+    case 'cache_reserve':
+    case 'regional_tiered_cache':
+    case 'argo_smart_routing': {
+      const res = await cfFetch<{ value: string }>(ctx.auth, zonePath(ctx, ON_OFF_PATHS[ref.type]), opts);
+      return res.result?.value ?? 'off';
+    }
+    case 'cache_variants': {
+      try {
+        const res = await cfFetch<{ value?: unknown }>(ctx.auth, zonePath(ctx, '/cache/variants'), opts);
+        return variantsState(res.result?.value);
+      } catch (err) {
+        // A zone that never had variants answers 404.
+        if (err instanceof CloudflareApiError && err.status === 404) return null;
+        throw err;
+      }
     }
     case 'ruleset': {
       try {
@@ -308,6 +356,29 @@ export async function writeResource(ctx: ZoneContext, ref: ResourceRef, state: u
       const next = pageShieldState(state);
       const res = await cfFetch<PageShieldState>(ctx.auth, zonePath(ctx, '/page_shield'), { ...base, method: 'PUT', body: next });
       return pageShieldState(res.result ?? next);
+    }
+    case 'cache_reserve':
+    case 'regional_tiered_cache':
+    case 'argo_smart_routing': {
+      const res = await cfFetch<{ value: string }>(ctx.auth, zonePath(ctx, ON_OFF_PATHS[ref.type]), {
+        ...base,
+        method: 'PATCH',
+        body: { value: state },
+      });
+      return res.result?.value ?? state;
+    }
+    case 'cache_variants': {
+      const next = variantsState(state);
+      if (!next) {
+        await cfFetch(ctx.auth, zonePath(ctx, '/cache/variants'), { ...base, method: 'DELETE' });
+        return null;
+      }
+      const res = await cfFetch<{ value?: unknown }>(ctx.auth, zonePath(ctx, '/cache/variants'), {
+        ...base,
+        method: 'PATCH',
+        body: { value: next },
+      });
+      return variantsState(res.result?.value ?? next);
     }
     case 'ruleset': {
       const s = (state ?? { rules: [] }) as RulesetState;

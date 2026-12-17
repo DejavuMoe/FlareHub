@@ -148,7 +148,7 @@ export function CommandCenter({ open, onClose, user, contextZone, contextAccount
       id: `intent:zone:${intent.zone.cfZoneId}:${intent.verb}`, icon: icon(intent.verb === 'purge' ? LightningIcon : WORKBENCH_TAB_ICONS[tab]),
       title: intent.verb === 'purge' ? t('ux_intentPurge', { zone: intent.zone.name }) : `${intent.zone.name} › ${t('tab_' + tab)}`,
       description: t('cmdZoneTab'), href: zoneHref(intent.zone.cfZoneId, tab),
-      run: () => openZone(intent.zone.cfZoneId, { tab, view: intent.verb === 'purge' ? 'purge' : undefined }),
+      run: () => openZone(intent.zone.cfZoneId, { tab, view: intent.verb === 'purge' ? 'cache' : undefined }),
     };
   };
   const intents = parseIntents(current, zoneList, contextZone).map(intentItem);
