@@ -154,7 +154,8 @@ export type IssueKey = 'required' | 'ipv4' | 'ipv6' | 'mismatch' | 'json' | 'not
   | 'samePassword' | 'wrongPassword' | 'taken' | 'duplicate' | 'noSuchList' | 'notRedirectList' | 'tooBig' | 'quota' | 'webUrl'
   | 'pageAddress' | 'outsideZone' | 'regionNotInPlan' | 'hostname' | 'rulePath' | 'widgetDomain' | 'noDestination' | 'endAfterStart'
   | 'oneValue' | 'notOffered' | 'tokenPermissions' | 'tokenExpiry' | 'tokenScope' | 'notInZone' | 'splitTotal'
-  | 'lbPath' | 'lbExpectedCodes' | 'lbInterval' | 'lbMinimumOrigins';
+  | 'lbPath' | 'lbExpectedCodes' | 'lbInterval' | 'lbMinimumOrigins' | 'roomPath' | 'cookieSuffixNeeded' | 'prequeueBeforeStart'
+  | 'needsPrequeue' | 'bothOrNeither' | 'portRange' | 'rangeSize' | 'wrongTransport';
 
 export function keyed(key: IssueKey) {
   return { params: { key } };

@@ -53,7 +53,7 @@ export const HostOrIp = z.string().trim().toLowerCase().min(1, { message: 'Enter
 /** Pool, origin and health check names: letters, digits, "-" and "_". */
 const LbName = z.string().trim().min(1, { message: 'Enter a name', ...keyed('required') }).max(100).regex(...pattern('lbName'));
 
-const Id = z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Expected a Cloudflare ID');
+const Id = z.string().trim().min(1).regex(/^[A-Za-z0-9_-]{1,64}$/, 'Expected a Cloudflare ID');
 const Description = z.string().trim().max(1024).default('');
 
 /** An HTTP header a health check sends; several values of one name are several rows. */

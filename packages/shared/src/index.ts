@@ -131,3 +131,6 @@ export * from './ai-products';
 export * from './worker-bindings';
 export * from './load-balancing';
 export * from './health-checks';
+export * from './waiting-room';
+export * from './spectrum';
+export * from './zaraz';

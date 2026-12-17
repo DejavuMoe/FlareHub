@@ -1,5 +1,6 @@
 import { selfSignedCertificate } from './self-signed';
 import type { VerifyContext, VerifyZone } from './verify-lib';
+import { verifyTrafficApps } from './verify-traffic-apps';
 
 const FLAKY = 'flaky.example';
 /** Reads that answer 502 on the flaky fixture zone (its zone settings fail upstream with a 500). */
@@ -1101,4 +1102,6 @@ export async function verifyZones(ctx: VerifyContext): Promise<void> {
   }
   const zonesNow = (await ctx.get('/api/assets/zones'))?.zones ?? [];
   ctx.check(zonesNow.length === ctx.zones.length, 'the zone list is back to the fixture', `${zonesNow.length} of ${ctx.zones.length}`);
+
+  await verifyTrafficApps(ctx);
 }

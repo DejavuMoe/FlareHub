@@ -25,6 +25,9 @@ import { registerR2ExtrasRoutes } from './fake-r2-extras';
 import { registerZoneRoutes } from './fake-zone';
 import { registerWorkerVersionRoutes } from './fake-worker-versions';
 import { registerDurableObjectRoutes } from './fake-durable-objects';
+import { registerSpectrumRoutes } from './fake-spectrum';
+import { registerWaitingRoomRoutes } from './fake-waiting-room';
+import { registerZarazRoutes } from './fake-zaraz';
 
 let registered = false;
 
@@ -62,4 +65,7 @@ export function registerFakeRoutes(): void {
   registerStorageTransferRoutes();
   registerNetworkRoutes();
   registerApiTokenRoutes();
+  registerWaitingRoomRoutes();
+  registerSpectrumRoutes();
+  registerZarazRoutes();
 }

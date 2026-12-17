@@ -4,15 +4,21 @@ import { useTranslation } from 'react-i18next';
 import { Segmented } from '../../components/workbench-ui';
 import { HealthChecksView } from './traffic/health-checks-view';
 import { LoadBalancingView } from './traffic/load-balancing-view';
+import { SpectrumView } from './traffic/spectrum-view';
+import { WaitingRoomView } from './traffic/waiting-room-view';
+import { ZarazView } from './traffic/zaraz-view';
 
 const route = getRouteApi('/_app/zones/$zoneId');
 
-const TRAFFIC_VIEWS = ['load-balancing', 'health-checks'] as const;
+const TRAFFIC_VIEWS = ['load-balancing', 'health-checks', 'waiting-room', 'spectrum', 'zaraz'] as const;
 type TrafficView = (typeof TRAFFIC_VIEWS)[number];
 
 const VIEW_PANELS: Record<TrafficView, (props: { zoneId: string }) => ReactNode> = {
   'load-balancing': LoadBalancingView,
   'health-checks': HealthChecksView,
+  'waiting-room': WaitingRoomView,
+  spectrum: SpectrumView,
+  zaraz: ZarazView,
 };
 
 /** Zone "Traffic" tab. `view` = section; each section is its own component under ./traffic/. */

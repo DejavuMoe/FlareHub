@@ -32,7 +32,7 @@ const TAB_WRITES: Record<WorkbenchTab, readonly Capability[]> = {
   settings: ['tweaks:write', 'ssl:write'],
   rulesets: ['rulesets:write'],
   security: ['rulesets:write', 'tweaks:write'],
-  traffic: ['dns:write'],
+  traffic: ['dns:write', 'zone:manage'],
   tweaks: ['tweaks:write', 'cache:purge'],
   analytics: ['tweaks:write'],
   // Rollback needs what changes the snapshot's resource; rows the user cannot roll back offer no rollback.

@@ -47,6 +47,7 @@ import { hyperdriveRoutes } from './routes/hyperdrive';
 import { vectorizeRoutes } from './routes/vectorize';
 import { secretsStoreRoutes } from './routes/secrets-store';
 import { zoneExtrasRoutes } from './routes/zone-extras';
+import { spectrumRoutes, waitingRoomRoutes, zarazRoutes } from './routes/traffic-apps';
 import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } from './routes/tweaks';
 import { liveEventRoutes } from './routes/live-events';
 import { openapiRoutes } from './routes/openapi';
@@ -228,6 +229,9 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/email-sending', zoneEmailSendingRoutes)
     .route('/api/zones/:zoneId/load-balancing', zoneLoadBalancingRoutes)
     .route('/api/zones/:zoneId/health-checks', healthCheckRoutes)
+    .route('/api/zones/:zoneId/waiting-rooms', waitingRoomRoutes)
+    .route('/api/zones/:zoneId/spectrum', spectrumRoutes)
+    .route('/api/zones/:zoneId/zaraz', zarazRoutes)
     // V2 Developer Platform & Network (account scoped)
     .route('/api/accounts/:accountId', computeAccountRoutes)
     .route('/api/accounts/:accountId', workerBindingRoutes)
