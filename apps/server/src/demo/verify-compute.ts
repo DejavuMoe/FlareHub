@@ -146,6 +146,41 @@ export async function verifyCompute(ctx: VerifyContext): Promise<void> {
   await ctx.send('DELETE', `${worker}/vars/LIMITS`);
   await ctx.send('DELETE', `${worker}/secrets/API_TOKEN`);
 
+  // ---- Bindings editor: pickers list real resources; a Queue binding makes the Worker a producer of the queue and
+  // ships as its own version; a secret binding is renamed without its value; unknown queues are refused.
+  const resources = await ctx.get(`${base}/workers-binding-resources`);
+  ctx.check(['kv', 'd1', 'r2', 'queues', 'hyperdrive', 'vectorize', 'secrets', 'workers', 'durableObjects'].every((key) => resources?.[key]?.available && resources[key].items.length > 0),
+    'binding pickers list every kind of Northwind resource', JSON.stringify(resources).slice(0, 160));
+  await ctx.send('PUT', `${worker}/bindings`, { type: 'queue', name: 'ORDERS', queueName: 'order-events' });
+  const producerOf = (await ctx.get(`${base}/queues`))?.queues?.find((q: any) => q.name === 'order-events')?.producers ?? [];
+  ctx.check(producerOf.some((p: any) => p.name === 'verify-worker'), 'a Queue binding makes the Worker a producer of the queue', JSON.stringify(producerOf));
+  const bindingVersion = (await ctx.get(`${worker}/versions?page=1&perPage=10`))?.versions?.[0];
+  ctx.check(bindingVersion?.message === 'Added Queue binding ORDERS → order-events', 'a binding change ships as a new version', JSON.stringify(bindingVersion));
+  await ctx.send('PUT', `${worker}/bindings`, { type: 'secret_text', name: 'SIGNING_KEY', text: 'demo-binding-secret' });
+  const renamedSecret = await ctx.send('PUT', `${worker}/bindings`, { type: 'secret_text', name: 'WEBHOOK_KEY', previousName: 'SIGNING_KEY' });
+  ctx.check(renamedSecret?.bindings?.some((b: any) => b.name === 'WEBHOOK_KEY' && b.redacted) && !JSON.stringify(renamedSecret).includes('demo-binding-secret'),
+    'a secret binding is renamed without its value', JSON.stringify(renamedSecret?.bindings).slice(0, 160));
+  await ctx.send('PUT', `${worker}/bindings`, { type: 'queue', name: 'GHOST', queueName: 'no-such-queue' }, { expect: 502 });
+  await ctx.send('DELETE', `${worker}/bindings/WEBHOOK_KEY`);
+  await ctx.send('DELETE', `${worker}/bindings/ORDERS`);
+
+  // ---- Durable Objects: namespaces with their storage backend, objects paged by cursor ------------------------
+  const namespaces: any[] = (await ctx.get(`${base}/durable-objects/namespaces`))?.namespaces ?? [];
+  ctx.check(namespaces.length === 3 && namespaces.some((ns) => ns.useSqlite === false), 'Northwind lists its Durable Object namespaces', JSON.stringify(namespaces).slice(0, 160));
+  const carts = namespaces.find((ns) => ns.className === 'CartSession');
+  if (carts) {
+    const first = await ctx.get(`${base}/durable-objects/namespaces/${carts.id}/objects?limit=1000`);
+    const second = first?.cursor ? await ctx.get(`${base}/durable-objects/namespaces/${carts.id}/objects?limit=1000&cursor=${encodeURIComponent(first.cursor)}`) : null;
+    ctx.check(first?.objects?.length === 1000 && second?.objects?.length === 1000 && second.objects[0].id !== first.objects[0].id,
+      'Durable Objects page through a namespace by cursor', JSON.stringify(second ?? first).slice(0, 160));
+  }
+
+  // ---- Account workers.dev subdomain: a taken name is refused, a change reads back and is put back ------------
+  await ctx.send('PUT', `${base}/workers-subdomain`, { subdomain: 'aurora-studio' }, { expect: 502 });
+  await ctx.send('PUT', `${base}/workers-subdomain`, { subdomain: 'northwind-verify' });
+  ctx.check((await ctx.get(`${base}/workers-subdomain`))?.subdomain === 'northwind-verify', 'the workers.dev subdomain changes');
+  await ctx.send('PUT', `${base}/workers-subdomain`, { subdomain: 'northwind-trading' });
+
   await ctx.send('PUT', `${worker}/content`, {
     format: 'modules',
     mainModule: 'index.js',

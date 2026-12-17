@@ -4,8 +4,9 @@ import { Button } from '@cloudflare/kumo/components/button';
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Table } from '@cloudflare/kumo/components/table';
+import { Tabs } from '@cloudflare/kumo/components/tabs';
 import {
-  ArrowsClockwiseIcon, CodeIcon, GearSixIcon, GlobeIcon, LightningIcon, PlusIcon, RocketLaunchIcon, TrashIcon,
+  ArrowsClockwiseIcon, CodeIcon, GearSixIcon, LightningIcon, PlusIcon, RocketLaunchIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
@@ -19,6 +20,8 @@ import { computeApi, computeKeys, type ComputeWorker } from '../lib/api-compute'
 import { queryClient } from '../lib/api';
 import { notify } from '../lib/toast';
 import { DeleteWorkerDialog, WorkerDetail, type WorkerView } from './compute/worker-detail';
+import { DurableObjectsView } from './compute/durable-objects';
+import { WorkersSubdomainButton } from './compute/workers-subdomain';
 import { DataTable } from '../components/data-table';
 import { sortRows, useUrlSort } from '../lib/table-sort';
 
@@ -159,9 +162,7 @@ function WorkersList({ accountId, query, onQuery, onOpen, creating, onCreate, on
   return <>
     <Panel>
       <Toolbar end={<>
-        {subdomain.data?.subdomain && <span className="hidden items-center gap-1.5 text-xs text-kumo-subtle md:inline-flex" title={t('cmp_accountSubdomainHelp')}>
-          <GlobeIcon size={14} aria-hidden /><span className="fh-mono">{subdomain.data.subdomain}.workers.dev</span>
-        </span>}
+        <WorkersSubdomainButton accountId={accountId} subdomain={subdomain.data?.subdomain ?? null} loaded={subdomain.isSuccess} />
         <Button size="sm" icon={ArrowsClockwiseIcon} loading={workers.isFetching} onClick={() => void workers.refetch()}>{t('refresh')}</Button>
       </>}>
         <SearchField value={query} onChange={onQuery} placeholder={t('cmp_searchWorkers')} />
@@ -195,17 +196,27 @@ export function WorkersPage() {
   const go = (next: { account?: string; item?: string; view?: string; q?: string; sort?: string }, replace = false) =>
     void navigate({ to: '/workers', search: next, replace });
   const view: WorkerView = VIEWS.includes(search.view as WorkerView) ? (search.view as WorkerView) : 'overview';
+  const listView = search.view === 'durable-objects' ? 'durable-objects' : 'workers';
 
   return <AccountPage title={t('nav_workers')} description={t('workersPageDescription')} account={search.account} needs={['platform:write']}
-    actions={(_, canWrite) => canWrite && !search.item
+    actions={(_, canWrite) => canWrite && !search.item && listView === 'workers'
       ? <Button variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>{t('cmp_createWorker')}</Button> : null}>
     {(accountId) => search.item
       ? <WorkerDetail key={accountId + ':' + search.item} accountId={accountId} name={search.item} view={view}
         onView={(next) => go({ account: search.account, item: search.item, view: next }, true)}
         onDeleted={() => go({ account: search.account })} />
-      : <WorkersList key={accountId} accountId={accountId} query={search.q ?? ''}
-        onQuery={(q) => go({ account: search.account, q: q || undefined, sort: search.sort }, true)}
-        onOpen={(item, next) => go({ account: search.account, item, view: next && next !== 'overview' ? next : undefined })}
-        creating={creating} onCreate={() => setCreating(true)} onCloseCreate={() => setCreating(false)} />}
+      : <div className="grid gap-4">
+        {/* Account-wide Workers views: the scripts, and the Durable Object namespaces their classes run in. */}
+        <Tabs variant="underline" value={listView} onValueChange={(next) => go({ account: search.account, view: next === 'durable-objects' ? next : undefined }, true)} tabs={[
+          { value: 'workers', label: t('nav_workers') },
+          { value: 'durable-objects', label: t('do_tab') },
+        ]} />
+        {listView === 'durable-objects'
+          ? <DurableObjectsView key={accountId} accountId={accountId} />
+          : <WorkersList key={accountId} accountId={accountId} query={search.q ?? ''}
+            onQuery={(q) => go({ account: search.account, q: q || undefined, sort: search.sort }, true)}
+            onOpen={(item, next) => go({ account: search.account, item, view: next && next !== 'overview' ? next : undefined })}
+            creating={creating} onCreate={() => setCreating(true)} onCloseCreate={() => setCreating(false)} />}
+      </div>}
   </AccountPage>;
 }

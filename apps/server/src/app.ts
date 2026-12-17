@@ -50,6 +50,7 @@ import { blueprintRoutes, bulkJobRoutes, zoneTweakRoutes, zoneSettingRoutes } fr
 import { liveEventRoutes } from './routes/live-events';
 import { openapiRoutes } from './routes/openapi';
 import { computeAccountRoutes, zoneWorkerRoutes } from './routes/compute';
+import { workerBindingRoutes } from './routes/worker-bindings';
 import { storageAccountRoutes } from './routes/storage';
 import { r2OpsRoutes } from './routes/r2-ops';
 import { storageTransferRoutes } from './routes/storage-transfer';
@@ -226,6 +227,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/zones/:zoneId/email-sending', zoneEmailSendingRoutes)
     // V2 Developer Platform & Network (account scoped)
     .route('/api/accounts/:accountId', computeAccountRoutes)
+    .route('/api/accounts/:accountId', workerBindingRoutes)
     .route('/api/accounts/:accountId/worker-versions/:scriptName', workerVersionRoutes)
     .route('/api/accounts/:accountId', storageAccountRoutes)
     .route('/api/accounts/:accountId', storageTransferRoutes)
