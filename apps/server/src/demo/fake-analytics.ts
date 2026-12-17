@@ -1,4 +1,5 @@
 import type { DemoPlan, DemoZone } from './data';
+import { answerR2Analytics } from './fake-r2-extras';
 import { answerSecurityEvents } from './fake-security-events';
 import { answerWorkersAnalytics } from './fake-worker-versions';
 import { route } from './router';
@@ -298,6 +299,8 @@ export function registerAnalyticsRoutes(): void {
       new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' } });
     const workers = answerWorkersAnalytics(req.account, query, variables);
     if (workers) return graphql(workers);
+    const r2 = answerR2Analytics(req.account, query, variables);
+    if (r2) return graphql(r2);
     if (!zone) return graphql({ data: { viewer: { zones: [] } }, errors: null });
     const securityEvents = answerSecurityEvents(zone, query, variables);
     if (securityEvents) return graphql(securityEvents);

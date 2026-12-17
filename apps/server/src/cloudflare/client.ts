@@ -23,6 +23,11 @@ export function setCloudflareFetch(impl?: FetchLike): void {
   fetchImpl = impl ?? ((input, init) => fetch(input, init));
 }
 
+/** The current transport, for the R2 S3 client (`./r2-s3`), so tests and the demo intercept it too. */
+export function cloudflareTransport(): FetchLike {
+  return fetchImpl;
+}
+
 /** Decrypted credential material needed to call Cloudflare. */
 export interface CfAuth {
   /** Stored credential id; rate-limit identity fallback. Absent for ad-hoc verification. */

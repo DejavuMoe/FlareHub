@@ -50,6 +50,7 @@ import { liveEventRoutes } from './routes/live-events';
 import { openapiRoutes } from './routes/openapi';
 import { computeAccountRoutes, zoneWorkerRoutes } from './routes/compute';
 import { storageAccountRoutes } from './routes/storage';
+import { r2OpsRoutes } from './routes/r2-ops';
 import { zoneLifecycleRoutes } from './routes/zone-lifecycle';
 import { securityTxtRoutes, zoneHoldRoutes } from './routes/zone-protection';
 import { leakedCredentialRoutes } from './routes/leaked-credentials';
@@ -243,6 +244,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/hyperdrive', hyperdriveRoutes)
     .route('/api/accounts/:accountId/vectorize', vectorizeRoutes)
     .route('/api/accounts/:accountId/secrets-store', secretsStoreRoutes)
+    .route('/api/accounts/:accountId/r2-ops', r2OpsRoutes)
     // Cross-account tools, M4 blueprints, M5 OpenAPI engine, M7 snapshots
     .route('/api/dns', dnsRoutes)
     .route('/api/blueprints', blueprintRoutes)
