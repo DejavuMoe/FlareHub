@@ -1,12 +1,11 @@
 import type { DemoAccount } from './data';
-import { fail, notFound, ok, page, route, type FakeRequest } from './router';
+import { fail, notFound, ok, route, type FakeRequest } from './router';
 import { clone, daysAgo, hex, hoursAgo, minutesAgo, uuid } from './util';
 
 // ---------------------------------------------------------------------------------------
-// Zero Trust: the organization (`/access/organizations`), WARP devices and their registrations
-// (`/devices/physical-devices`, `/devices/registrations`, cursor paged), the default device settings profile
-// (`/devices/policy`) and the Access applications with their policies, of which the `warp` one says who may enroll
-// a device. Northwind has 25 devices (one revoked, one not seen for 60 days, a shared kiosk with two registrations)
+// Zero Trust devices: WARP devices and their registrations (`/devices/physical-devices`, `/devices/registrations`,
+// cursor paged) and the default device settings profile (`/devices/policy`). The organization and the `warp` Access
+// app whose policies say who may enroll a device live in `fake-access.ts`. Northwind has 25 devices (one revoked, one not seen for 60 days, a shared kiosk with two registrations)
 // and an enrollment policy; Aurora has two devices and never set up enrollment; Kite Labs has no Zero Trust
 // organization, so every call here is refused for it. Error codes are the fake's own.
 // ---------------------------------------------------------------------------------------
@@ -53,23 +52,12 @@ interface Device {
   updated_at: string;
 }
 
-interface AccessApp {
-  id: string;
-  name: string;
-  type: string;
-  domain: string;
-  session_duration: string;
-  created_at: string;
-  updated_at: string;
-  policies: Array<Record<string, unknown>>;
-}
 
 interface ZeroTrustState {
   org: { name: string; auth_domain: string; created_at: string } | null;
   devices: Device[];
   registrations: Registration[];
   profile: Record<string, unknown>;
-  apps: AccessApp[];
 }
 
 const DEFAULT_EXCLUDES = [
@@ -175,7 +163,7 @@ function defaultProfile(account: DemoAccount): Record<string, unknown> {
 }
 
 function seed(account: DemoAccount): ZeroTrustState {
-  const state: ZeroTrustState = { org: null, devices: [], registrations: [], profile: defaultProfile(account), apps: [] };
+  const state: ZeroTrustState = { org: null, devices: [], registrations: [], profile: defaultProfile(account) };
   if (account.key === 'kite') return state;
   const domain = account.key === 'northwind' ? 'northwind.example' : 'aurora-studio.example';
   state.org = { name: account.name, auth_domain: `${account.key === 'northwind' ? 'northwind' : 'aurora-studio'}.cloudflareaccess.com`, created_at: daysAgo(420) };
@@ -193,31 +181,6 @@ function seed(account: DemoAccount): ZeroTrustState {
       state.registrations.push(registration(account, dev, person(account, 'jamie', domain), index + 30, 26));
     }
   });
-  const timestamps = { created_at: daysAgo(400), updated_at: daysAgo(35) };
-  if (account.key === 'northwind') {
-    const warpApp = uuid('zt-app:northwind:warp');
-    state.apps.push(
-      {
-        id: uuid('zt-app:northwind:wiki'), name: 'Internal wiki', type: 'self_hosted', domain: 'wiki.northwind.example', session_duration: '24h', ...timestamps,
-        policies: [{ id: uuid('zt-policy:wiki'), name: 'Staff', decision: 'allow', precedence: 1, include: [{ email_domain: { domain } }], require: [], exclude: [], ...timestamps }],
-      },
-      {
-        id: warpApp, name: 'Warp Login App', type: 'warp', domain: `${state.org.auth_domain}/warp`, session_duration: '720h', ...timestamps,
-        policies: [
-          {
-            id: uuid('zt-policy:warp:staff'), name: 'Northwind staff', decision: 'allow', precedence: 1,
-            include: [{ email_domain: { domain } }], require: [{ login_method: { id: uuid('zt-idp:okta') } }],
-            exclude: [{ email: { email: `taylor@${domain}` } }], ...timestamps,
-          },
-          {
-            id: uuid('zt-policy:warp:contractors'), name: 'Contractors on managed laptops', decision: 'allow', precedence: 2,
-            include: [{ email: { email: 'dana@partner.example' } }, { email: { email: 'lee@partner.example' } }],
-            require: [{ device_posture: { integration_uid: uuid('zt-posture:disk-encryption') } }], exclude: [], ...timestamps,
-          },
-        ],
-      },
-    );
-  }
   return state;
 }
 
@@ -305,14 +268,6 @@ const SORTS: Record<string, (item: Record<string, any>) => string> = {
 };
 
 export function registerZeroTrustRoutes(): void {
-  route('GET', '/accounts/:accountId/access/organizations', (req) => {
-    const { org } = orgState(req);
-    return {
-      ...clone(org), updated_at: org!.created_at, allow_authenticate_via_warp: false, auto_redirect_to_identity: false,
-      is_ui_read_only: false, session_duration: '24h', user_seat_expiration_inactive_time: '730h', warp_auth_session_duration: '24h',
-    };
-  });
-
   // ---- Devices --------------------------------------------------------------------------
   const devices = '/accounts/:accountId/devices/physical-devices';
   route('GET', devices, (req) => {
@@ -390,15 +345,5 @@ export function registerZeroTrustRoutes(): void {
     }
     Object.assign(state.profile, body);
     return clone(state.profile);
-  });
-
-  // ---- Access applications (the `warp` one holds the enrollment policies) ----------------
-  route('GET', '/accounts/:accountId/access/apps', (req) => {
-    const state = orgState(req);
-    return page(state.apps.map(({ policies: _policies, ...app }) => clone(app)), req.query, 25);
-  });
-  route('GET', '/accounts/:accountId/access/apps/:appId/policies', (req) => {
-    const app = orgState(req).apps.find((item) => item.id === req.params.appId) ?? notFound('Access application');
-    return page(clone(app.policies), req.query, 50);
   });
 }

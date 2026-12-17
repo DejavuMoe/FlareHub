@@ -36,6 +36,7 @@ import { accountLoadBalancingRoutes, healthCheckRoutes, zoneLoadBalancingRoutes 
 import { customHostnameRoutes } from './routes/custom-hostnames';
 import { accountLogpushRoutes, zoneLogpushRoutes } from './routes/logpush';
 import { zeroTrustRoutes } from './routes/zero-trust';
+import { accessRoutes } from './routes/access';
 import { workerVersionRoutes } from './routes/worker-versions';
 import { aiProductRoutes } from './routes/ai-products';
 import { registrarRoutes } from './routes/registrar';
@@ -257,6 +258,7 @@ export function createApp(opts: { webDistDir?: string } = {}) {
     .route('/api/accounts/:accountId/load-balancing', accountLoadBalancingRoutes)
     .route('/api/accounts/:accountId/logpush', accountLogpushRoutes)
     .route('/api/accounts/:accountId/zero-trust', zeroTrustRoutes)
+    .route('/api/accounts/:accountId/access', accessRoutes)
     .route('/api/accounts/:accountId/registrar', registrarRoutes)
     .route('/api/accounts/:accountId/alerts', alertRoutes)
     .route('/api/accounts/:accountId/billing', billingRoutes)
