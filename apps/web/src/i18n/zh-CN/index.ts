@@ -9,6 +9,7 @@ import { zhCNPageRules } from './page-rules';
 import { zhCNAccountWaf } from './account-waf';
 import { zhCNCachePerformance } from './cache-performance';
 import { zhCNObservatory } from './observatory';
+import { zhCNWebAnalytics } from './web-analytics';
 import { zhCNDns } from './dns';
 import { zhCNFirewall } from './firewall';
 import { zhCNLists } from './lists';
@@ -28,5 +29,5 @@ import { zhCNV4 } from './v4';
 
 export default {
   ...zhCNCommon, ...zhCNV1, ...zhCNV2, ...zhCNV3, ...zhCNV4,
-  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNUx,
+  ...zhCNBlueprints, ...zhCNCerts, ...zhCNDns, ...zhCNFirewall, ...zhCNLists, ...zhCNRedirects, ...zhCNCompute, ...zhCNCustomErrors, ...zhCNRuleSettings, ...zhCNPageRules, ...zhCNAccountWaf, ...zhCNCachePerformance, ...zhCNObservatory, ...zhCNWebAnalytics, ...zhCNNetwork, ...zhCNRules, ...zhCNSecurity, ...zhCNShield, ...zhCNSnippets, ...zhCNForm, ...zhCNStorage, ...zhCNUx,
 };
