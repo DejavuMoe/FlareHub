@@ -12,6 +12,7 @@ import {
   ArrowSquareOutIcon, BellRingingIcon, FloppyDiskIcon, GlobeIcon, PencilSimpleIcon, PlusIcon, ToggleLeftIcon, TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DetailList, EmptyState, Panel, PanelError, RowActions, SkeletonBlock, SkeletonRows } from '../../components/layout';
@@ -319,7 +320,8 @@ export function R2NotificationsTab({ accountId, bucket }: { accountId: string; b
   return <Panel title={t('sto_r2Notifications')} description={t('sto_r2NotificationsHint')}
     actions={canWrite && <Button size="sm" variant="primary" icon={PlusIcon} disabled={!queueList.length} loading={queues.isPending}
       onClick={() => setAdding(true)}>{t('sto_r2AddNotification')}</Button>}>
-    {canWrite && queues.isSuccess && !queueList.length && <div className="px-4 pt-3"><Banner variant="alert" size="sm" description={t('sto_r2NoQueues')} /></div>}
+    {canWrite && queues.isSuccess && !queueList.length && <div className="px-4 pt-3"><Banner variant="alert" size="sm" description={t('sto_r2NoQueues')}
+      action={<Link to="/queues" search={{ account: accountId }} className="font-medium text-kumo-link hover:underline">{t('sto_r2OpenQueues')}</Link>} /></div>}
     {notifications.isPending ? <SkeletonRows rows={3} columns={4} />
       : notifications.isError ? <PanelError error={notifications.error} retry={() => void notifications.refetch()} />
         : <DataTable label={t('sto_r2Notifications')} minWidth="48rem" columns={[

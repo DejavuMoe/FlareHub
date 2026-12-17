@@ -621,14 +621,3 @@ export function seedR2Buckets(account: DemoAccount): R2BucketSeed[] {
     };
   });
 }
-
-/** Queues of an account (targets of R2 event notifications). */
-export function seedQueues(account: DemoAccount): Array<{ queue_id: string; queue_name: string; created_on: string; modified_on: string }> {
-  const names = account.key === 'northwind' ? ['r2-log-events', 'order-events'] : account.key === 'aurora' ? ['media-ingest'] : [];
-  return names.map((name, i) => ({
-    queue_id: hex(`queue:${account.key}:${name}`),
-    queue_name: name,
-    created_on: isoAgo(ms.days(120 - i * 30)),
-    modified_on: isoAgo(ms.days(20 - i * 5)),
-  }));
-}

@@ -42,6 +42,7 @@ export const enForm = {
   fv_fmt_pagesProjectName: "Use lowercase letters, digits and “-”, starting with a letter or digit",
   fv_fmt_d1Name: "Use letters, digits, “-” and “_”, starting with a letter or digit",
   fv_fmt_r2Bucket: "Use lowercase letters, digits and “-”, not starting or ending with “-”",
+  fv_fmt_queueName: "Use lowercase letters, digits and “-”, not starting or ending with “-”, at most 63 characters",
   fv_fmt_varName: "Use letters, digits, “_” and “$”, not starting with a digit",
   fv_fmt_isoDate: "Use the YYYY-MM-DD format",
   fv_fmt_printableAscii: "Use printable ASCII characters only",

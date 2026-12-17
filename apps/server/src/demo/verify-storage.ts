@@ -6,7 +6,8 @@ const base64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 /**
  * Storage area: Workers KV (namespaces, keys, values), D1 (databases, tables, schema, rows,
  * console, time travel) and R2 (buckets, objects, domains, CORS, lifecycle, lock rules, event
- * notifications). Writes run on throwaway resources that are deleted again.
+ * notifications) and Queues (queues, consumers, messages, purges). Writes run on throwaway resources that are
+ * deleted again.
  */
 export async function verifyStorage(ctx: VerifyContext): Promise<void> {
   const expected: Record<string, [kv: number, d1: number, r2: number]> = {
@@ -243,5 +244,59 @@ export async function verifyStorage(ctx: VerifyContext): Promise<void> {
       ctx.check(kept?.deleted === 0 && kept?.failed === 1, 'a legally held backup cannot be deleted', JSON.stringify(kept).slice(0, 240));
     }
     ctx.check(held, 'the indefinite lock rule covers at least one object');
+  }
+
+  // ---- Queues: every account lists its queues with backlog; Northwind walks a throwaway queue's whole life ----------
+  const expectedQueues: Record<string, number> = { 'Northwind Trading': 3, 'Aurora Studio': 1, 'Kite Labs': 0 };
+  for (const account of ctx.accounts) {
+    const queues: any[] = (await ctx.get(`/api/accounts/${account.cfAccountId}/queues`))?.queues ?? [];
+    if (account.name in expectedQueues) ctx.check(queues.length === expectedQueues[account.name], `${account.name}: queue count`, `got ${queues.length}`);
+    for (const queue of queues) {
+      ctx.check(queue.metrics && typeof queue.metrics.backlogCount === 'number', `${queue.name}: backlog is reported`, JSON.stringify(queue.metrics));
+      await ctx.get(`/api/accounts/${account.cfAccountId}/queues/${queue.id}`);
+      await ctx.get(`/api/accounts/${account.cfAccountId}/queues/${queue.id}/purge`);
+    }
+    if (account.name === 'Kite Labs') {
+      await ctx.send('POST', `/api/accounts/${account.cfAccountId}/queues`, { name: 'verify-kite', messageRetentionPeriod: 345_600 }, { expect: 502 });
+    }
+  }
+  const queuesBase = `${base}/queues`;
+  const orders = (((await ctx.get(queuesBase))?.queues ?? []) as any[]).find((queue) => queue.name === 'order-events');
+  if (orders) {
+    const peeked = await ctx.send('POST', `${queuesBase}/${orders.id}/messages/peek`, { batchSize: 3 });
+    const after = await ctx.get(`${queuesBase}/${orders.id}`);
+    ctx.check(peeked?.messages?.length === 3 && after?.queue?.metrics?.backlogCount === orders.metrics?.backlogCount, 'a queue preview leases nothing', JSON.stringify(after?.queue?.metrics));
+  }
+  ctx.check(orders?.consumers?.[0]?.scriptName === 'order-webhooks', 'order-events is consumed by order-webhooks', JSON.stringify(orders?.consumers));
+  await ctx.send('POST', queuesBase, { name: 'Not A Queue' }, { expect: 400 });
+  const made = await ctx.send('POST', queuesBase, { name: 'verify-queue', deliveryDelay: 0 }, { expect: 201 });
+  const queueId = made?.queue?.id;
+  ctx.check(queueId, 'a queue is created', JSON.stringify(made).slice(0, 160));
+  if (queueId) {
+    const one = `${queuesBase}/${queueId}`;
+    const paused = await ctx.send('PATCH', one, { deliveryPaused: true });
+    ctx.check(paused?.queue?.settings?.deliveryPaused === true, 'queue delivery is paused', JSON.stringify(paused?.queue?.settings));
+    await ctx.send('PATCH', one, { deliveryPaused: false });
+    const consumer = await ctx.send('POST', `${one}/consumers`, { type: 'http_pull', visibilityTimeoutMs: 30_000 }, { expect: 201 });
+    await ctx.send('POST', `${one}/messages`, { contentType: 'text', body: 'verify text' }, { expect: 201 });
+    await ctx.send('POST', `${one}/messages`, { contentType: 'json', body: '{"verify":true}' }, { expect: 201 });
+    await ctx.send('POST', `${one}/messages`, { contentType: 'json', body: '{"verify":' }, { expect: 400 });
+    const pulled = await ctx.send('POST', `${one}/messages/pull`, { batchSize: 1, visibilityTimeoutMs: 5_000 });
+    const lease = pulled?.messages?.[0]?.leaseId;
+    ctx.check(lease, 'a pulled message carries a lease', JSON.stringify(pulled).slice(0, 160));
+    if (lease) {
+      const acked = await ctx.send('POST', `${one}/messages/ack`, { acks: [lease] });
+      ctx.check(acked?.acked === 1, 'a pulled message is acknowledged', JSON.stringify(acked));
+    }
+    const left = await ctx.send('POST', `${one}/messages/peek`, {});
+    ctx.check(left?.messages?.length === 1, 'one message is left after the acknowledgement', JSON.stringify(left).slice(0, 160));
+    if (left?.messages?.[0]?.ref) await ctx.send('POST', `${one}/messages/remove`, { refs: [left.messages[0].ref] });
+    await ctx.send('POST', `${one}/messages`, { contentType: 'text', body: 'purge me' }, { expect: 201 });
+    await ctx.send('POST', `${one}/purge`, {}, { expect: 400 });
+    const purged = await ctx.send('POST', `${one}/purge`, { deleteMessagesPermanently: true });
+    ctx.check(purged?.status?.completed === true, 'a purge completes', JSON.stringify(purged));
+    ctx.check((await ctx.get(one))?.queue?.metrics?.backlogCount === 0, 'a purged queue is empty');
+    if (consumer?.consumer?.id) await ctx.send('DELETE', `${one}/consumers/${consumer.consumer.id}`, undefined, { expect: 204 });
+    await ctx.send('DELETE', one, undefined, { expect: 204 });
   }
 }
