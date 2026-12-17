@@ -140,3 +140,4 @@ export * from './images';
 export * from './stream';
 export * from './zero-trust';
 export * from './access';
+export * from './gateway';
