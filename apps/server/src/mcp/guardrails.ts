@@ -18,14 +18,14 @@ import { publish } from '../services/live-events';
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type Operation = ScopeTarget & {
   credentialId: string;
-  kind: 'dns' | 'cache' | 'tweak' | 'raw' | 'zone_read';
+  kind: 'dns' | 'cache' | 'tweak' | 'raw' | 'zone_read' | 'account_read';
   method: Method;
   path: string;
   body?: unknown;
   query?: CfFetchOptions['query'];
   reason?: string;
   previewPath?: string;
-  /** Audit name of a read tool; `zone_read` covers several of them. */
+  /** Audit name of a read tool; `zone_read` and `account_read` cover several of them. */
   tool?: string;
 };
 type Approval = typeof approvalRequests.$inferSelect;
@@ -74,7 +74,7 @@ export function classifyRisk(operation: Operation): RiskLevel {
 }
 
 function requiredCapabilities(operation: Operation): Capability[] {
-  if (operation.kind === 'zone_read') return ['asset:read'];
+  if (operation.kind === 'zone_read' || operation.kind === 'account_read') return ['asset:read'];
   if (operation.kind === 'dns') return ['dns:write'];
   if (operation.kind === 'cache') return ['cache:purge'];
   if (operation.kind === 'tweak') return ['tweaks:write'];
@@ -144,7 +144,7 @@ function targetScope(target: { cfZoneId?: string | null; cfAccountId: string }) 
 
 function actionType(operation: Operation): string {
   if (operation.kind === 'raw') return `cf_api_execute ${operation.method}`;
-  return { dns: 'upsert_dns_record', cache: 'purge_zone_cache', tweak: 'apply_power_tweak', zone_read: operation.tool ?? 'get_zone_plan_limits' }[operation.kind];
+  return { dns: 'upsert_dns_record', cache: 'purge_zone_cache', tweak: 'apply_power_tweak', zone_read: operation.tool ?? 'get_zone_plan_limits', account_read: operation.tool ?? 'account_read' }[operation.kind];
 }
 
 /**
