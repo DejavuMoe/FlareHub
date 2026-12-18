@@ -8,7 +8,7 @@ import {
 import { CloudflareApiError, cfFetch, cfSend, cfSendOk, readEnvelope } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { accountPath, auditedWrite, type AccountContext } from './dev-platform';
-import { unavailable } from './dev-products';
+import { unavailable, type SubscriptionRefusal } from './dev-products';
 import type { Actor } from './zone-context';
 
 /**
@@ -86,6 +86,14 @@ const notFound = (err: unknown, what: string): never => {
   throw err;
 };
 
+/**
+ * An account without an Images subscription. Verified: Cloudflare answers HTTP 403, code 5403, "The given account is
+ * not valid or is not authorized to access this service" (on `/images/v1/stats` and on uploads; reported in
+ * github.com/cloudflare/mcp issue 364 and in live API sweeps). A token lacking the Images permission gets the
+ * authentication codes (10000, 9109) instead. The wording is a fallback in case the code changes; not verified.
+ */
+export const IMAGES_NOT_SUBSCRIBED: SubscriptionRefusal = { codes: [5403], pattern: /\bnot enabled\b|\bsubscription\b/i };
+
 /** Stored images against the allowance, or why the account cannot use Images. */
 export async function imagesOverview(ctx: AccountContext): Promise<ImagesOverview> {
   try {
@@ -93,7 +101,7 @@ export async function imagesOverview(ctx: AccountContext): Promise<ImagesOvervie
     const count = obj(obj(res.result)?.count) ?? {};
     return { available: true, stats: { current: num(count.current) ?? 0, allowed: num(count.allowed) ?? 0 } };
   } catch (err) {
-    return unavailable(ctx, err);
+    return unavailable(ctx, err, IMAGES_NOT_SUBSCRIBED);
   }
 }
 

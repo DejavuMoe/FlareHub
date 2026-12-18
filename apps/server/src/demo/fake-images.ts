@@ -6,7 +6,8 @@ import { clone, hex, isoAgo, ms, newId, nowIso, rand, uuid } from './util';
 // Cloudflare Images (`/accounts/{account_id}/images/v1`, `/v2`). Kite Labs has no Images subscription: every call
 // is refused with 403. Uploads keep the bytes they were sent, so `/blob` answers with the very file; seeded images
 // and images "fetched" from a URL are small generated SVGs (the fake never reaches the internet). Signing key values
-// are listed, as Cloudflare lists them. Error codes are the fake's own.
+// are listed, as Cloudflare lists them. Error codes are the fake's own, except the missing subscription (5403, as
+// Cloudflare answers it).
 // ---------------------------------------------------------------------------------------
 
 interface StoredImage {
@@ -103,9 +104,9 @@ function stateOf(account: DemoAccount): ImagesState {
   return state;
 }
 
-/** Images is a subscription: Kite Labs has none. */
+/** Images is a subscription: Kite Labs has none. Status, code and message as Cloudflare answers an account without it. */
 function entitled(req: FakeRequest): ImagesState {
-  if (req.account.key === 'kite') fail(403, 5403, 'The given account is not valid or is not authorized to access this service: Cloudflare Images is not enabled');
+  if (req.account.key === 'kite') fail(403, 5403, 'The given account is not valid or is not authorized to access this service');
   return stateOf(req.account);
 }
 
