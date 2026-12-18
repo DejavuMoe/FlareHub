@@ -219,6 +219,9 @@ export const auditLogs = sqliteTable(
  * D1 SQL exports and imports (migration 13). Running rows are picked up again after a restart; `currentBookmark` is
  * what polling resumes with. `signedUrlEnc` is the finished export's download link (encrypted, server-only).
  */
+/** Binds a finished export's encrypted download link (`signed_url_enc`) to its job. */
+export const d1SignedUrlAad = (id: string) => `d1_transfers:${id}:signed_url`;
+
 export const d1Transfers = sqliteTable(
   'd1_transfers',
   {

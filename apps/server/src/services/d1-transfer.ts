@@ -29,7 +29,7 @@ import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-sto
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { decryptSecret, encryptSecret } from '../crypto/vault';
 import { db, sqlite } from '../db';
-import { d1Transfers } from '../db/schema';
+import { d1SignedUrlAad, d1Transfers } from '../db/schema';
 import { ApiError } from '../lib/errors';
 import { log, requestContext } from '../lib/log';
 import { accountPath, seg, type AccountContext } from './dev-platform';
@@ -88,7 +88,6 @@ function alive(job: Job): void {
   if (job.signal.aborted) throw new Suspended('suspended');
 }
 
-const signedUrlAad = (id: string) => `d1_transfers:${id}:signed_url`;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 function parseJson<T>(raw: string | null, fallback: T): T {
@@ -371,7 +370,7 @@ async function runExport(job: Job, ctx: AccountContext): Promise<void> {
     noteBookmark(job, result.at_bookmark);
     if (result.status === 'complete') {
       const done = result.result ?? {};
-      job.signedUrlEnc = encryptSecret(assertSignedUrl(done.signed_url), signedUrlAad(job.view.id));
+      job.signedUrlEnc = encryptSecret(assertSignedUrl(done.signed_url), d1SignedUrlAad(job.view.id));
       job.view.filename = typeof done.filename === 'string' && done.filename ? done.filename : `${job.view.databaseName}.sql`;
       return;
     }
@@ -568,7 +567,7 @@ export async function openD1Export(ctx: AccountContext, databaseId: string, id: 
   if (job.view.kind !== 'export' || !job.signedUrlEnc) throw new ApiError(409, 'This export has no file to download yet');
   let url: string;
   try {
-    url = decryptSecret(job.signedUrlEnc, signedUrlAad(job.view.id));
+    url = decryptSecret(job.signedUrlEnc, d1SignedUrlAad(job.view.id));
   } catch {
     throw new ApiError(409, 'The export link can no longer be read; export again');
   }

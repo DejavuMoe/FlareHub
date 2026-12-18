@@ -5,7 +5,7 @@ import { config } from '../config';
 import { decryptSecret, encryptSecret, getMasterKey } from '../crypto/vault';
 import { db, initDatabase, sqlite } from '../db';
 import { approvalRequests, notificationChannels } from '../db/mcp-tables';
-import { cfCredentials, users } from '../db/schema';
+import { cfCredentials, d1SignedUrlAad, d1Transfers, users } from '../db/schema';
 
 /**
  * Rotate all AES-256-GCM columns in one SQLite transaction with the server stopped.
@@ -53,6 +53,15 @@ function main() {
       db.update(approvalRequests)
         .set({ requestPayloadJson: JSON.stringify({ ...payload, encrypted: encryptSecret(plaintext, aad, newKey) }) })
         .where(eq(approvalRequests.id, approval.id))
+        .run();
+    }
+
+    for (const job of db.select({ id: d1Transfers.id, signedUrlEnc: d1Transfers.signedUrlEnc }).from(d1Transfers).all()) {
+      if (!job.signedUrlEnc) continue;
+      const plaintext = decryptSecret(job.signedUrlEnc, d1SignedUrlAad(job.id), oldKey);
+      db.update(d1Transfers)
+        .set({ signedUrlEnc: encryptSecret(plaintext, d1SignedUrlAad(job.id), newKey) })
+        .where(eq(d1Transfers.id, job.id))
         .run();
     }
   }).immediate();

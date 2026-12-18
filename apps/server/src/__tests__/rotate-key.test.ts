@@ -43,6 +43,10 @@ test('the rotation CLI re-encrypts every encrypted column and preserves plain ap
       VALUES (?, 'account', 'test', 'L2', 'test', ?, '{}', 0, 0)`);
     insertApproval.run('approval', JSON.stringify({ encrypted: encryptSecret(operation, 'approval:approval', oldKey) }));
     insertApproval.run('legacy', plainPayload);
+    const exportUrl = 'https://d1-exports.example.com/signed?sig=abc';
+    sqlite.run(`INSERT INTO d1_transfers (id, kind, cf_account_id, database_id, database_name, status, phase, audit_summary,
+      signed_url_enc, started_at, finished_at) VALUES ('job', 'export', 'account', 'db', 'orders', 'succeeded', 'done', 'test', ?, 0, 0)`,
+      [encryptSecret(exportUrl, 'd1_transfers:job:signed_url', oldKey)]);
 
     rotate();
     const newKey = readKey();
@@ -60,6 +64,8 @@ test('the rotation CLI re-encrypts every encrypted column and preserves plain ap
     expect(decryptSecret(encrypted, 'approval:approval', newKey)).toBe(operation);
     expect(() => decryptSecret(encrypted, 'approval:approval', oldKey)).toThrow();
     expect(approval.get('legacy')?.request_payload_json).toBe(plainPayload);
+    const job = sqlite.query<{ signed_url_enc: string }, []>('SELECT signed_url_enc FROM d1_transfers').get()!;
+    expect(decryptSecret(job.signed_url_enc, 'd1_transfers:job:signed_url', newKey)).toBe(exportUrl);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
