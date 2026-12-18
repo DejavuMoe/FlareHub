@@ -254,3 +254,28 @@ export const d1Transfers = sqliteTable(
     index('idx_d1_transfers_status').on(t.status, t.finishedAt),
   ]
 );
+
+/**
+ * The dedicated R2 token of an account reached through a Global API Key, created on request so files can go up in
+ * parts (a Global API Key has no S3 credentials). One per credential and account. `encryptedValue` is the token's
+ * value, encrypted with an AAD bound to the row, its account and the token id (see `r2UploadTokenAad`); S3 signs
+ * with the token id and the SHA-256 of that value. `rejectedAt` / `rejection`: Cloudflare stopped accepting it.
+ */
+export const r2UploadTokenAad = (id: string, cfAccountId: string, tokenId: string) => `r2_upload_tokens:${id}:${cfAccountId}:${tokenId}`;
+
+export const r2UploadTokens = sqliteTable(
+  'r2_upload_tokens',
+  {
+    id: text('id').primaryKey(),
+    credentialId: text('credential_id').notNull().references(() => cfCredentials.id, { onDelete: 'cascade' }),
+    cfAccountId: text('cf_account_id').notNull(),
+    tokenId: text('token_id').notNull(),
+    tokenName: text('token_name').notNull(),
+    encryptedValue: text('encrypted_value').notNull(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+    rejectedAt: integer('rejected_at'),
+    rejection: text('rejection'),
+  },
+  (t) => [uniqueIndex('idx_r2_upload_tokens_account').on(t.credentialId, t.cfAccountId)]
+);

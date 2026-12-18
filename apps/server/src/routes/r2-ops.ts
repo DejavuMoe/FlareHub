@@ -9,6 +9,7 @@ import {
   abortMultipartUpload, completeMultipartUpload, createMultipartUpload, listIncompleteUploads, multipartSupport, uploadPart, type BucketTarget,
 } from '../services/r2-multipart';
 import { disableSippy, enableSippy, getSippy } from '../services/r2-sippy';
+import { createUploadToken, removeUploadToken } from '../services/r2-upload-token';
 import { getR2Usage } from '../services/r2-usage';
 import { R2_JURISDICTIONS } from '../services/storage';
 import { actorFrom } from '../services/zone-context';
@@ -18,7 +19,9 @@ import { STORAGE_WRITE_CAPABILITY } from './storage';
 // R2 usage, Sippy and multipart uploads — `/api/accounts/:accountId/r2-ops`
 //
 //   GET    /usage                                              month-to-date storage and operations, per bucket
-//   GET    /multipart                                          { available, reason } can this account upload in parts
+//   GET    /multipart                                          { available, reason, via, uploadToken } can it upload in parts
+//   POST   /upload-token                                       Global API Key only: create the dedicated R2 upload token
+//   DELETE /upload-token                                       remove it (and delete it at Cloudflare)
 //   GET    /buckets/:bucket/sippy                              Sippy status, never with credentials
 //   PUT    /buckets/:bucket/sippy                              enable (source + destination credentials, write-only)
 //   DELETE /buckets/:bucket/sippy                              disable
@@ -31,9 +34,13 @@ import { STORAGE_WRITE_CAPABILITY } from './storage';
 // Every bucket route takes `?jurisdiction=`. Reads need asset:read. Writes need `platform:write`, the capability
 // every other R2 write (objects, bucket settings) already uses: uploading in parts writes objects, and Sippy decides
 // where a bucket's objects come from. Sippy source credentials go to Cloudflare once and are never returned.
+//
+// The upload token routes need `credential:manage`: creating or deleting an API token with the account's Global API
+// Key is credential administration (see ./api-tokens). Uploading with the token keeps needing `platform:write` only.
 // ---------------------------------------------------------------------------------------
 
 const WRITE = STORAGE_WRITE_CAPABILITY;
+const MANAGE = 'credential:manage' as const;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const Jurisdiction = z.enum(R2_JURISDICTIONS).optional();
 const UploadId = z.string().min(1).max(1024).regex(/^[\x21-\x7e]+$/, 'Invalid upload id');
@@ -59,6 +66,14 @@ export const r2OpsRoutes = new Hono<AppEnv>()
   .get('/usage', async (c) => c.json(await getR2Usage(await accountFromRequest(c))))
 
   .get('/multipart', async (c) => c.json(multipartSupport(await accountFromRequest(c))))
+  .post('/upload-token', async (c) => {
+    const ctx = await accountFromRequest(c, MANAGE);
+    return c.json({ uploadToken: await createUploadToken(ctx, actorFrom(c)) }, 201, NO_STORE);
+  })
+  .delete('/upload-token', async (c) => {
+    const ctx = await accountFromRequest(c, MANAGE);
+    return c.json(await removeUploadToken(ctx, actorFrom(c)));
+  })
 
   // ---------------------------------------------------------------- Sippy
   .get('/buckets/:bucket/sippy', async (c) => {

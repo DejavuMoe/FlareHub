@@ -103,6 +103,8 @@ const userId = (account: DemoAccount) => hex(`user:${account.key}`);
 const accountKey = (account: DemoAccount) => `${SCOPE_KEYS.account}.${account.id}`;
 const zoneKey = (zoneId: string) => `${SCOPE_KEYS.zone}.${zoneId}`;
 const ALL_ZONES = `${SCOPE_KEYS.zone}.*`;
+/** Every R2 bucket of the account the resource sits under: `{ <account>: { <ALL_BUCKETS>: '*' } }`. */
+const ALL_BUCKETS = `${SCOPE_KEYS.r2}.*`;
 
 function policy(seed: string, names: string[], resources: Resources, effect: Policy['effect'] = 'allow'): Policy {
   return {
@@ -270,15 +272,19 @@ function find(account: DemoAccount, owner: Owner, id: string): Token {
 const isTime = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const CIDR = /^(?:\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}|[0-9a-f:]+\/\d{1,3})$/i;
 
-/** Which resources a policy names: the account, zones, the user, or something this account's caller may not name. */
-function resourceKinds(account: DemoAccount, owner: Owner, resources: Resources): Set<'account' | 'zone' | 'user'> {
-  const kinds = new Set<'account' | 'zone' | 'user'>();
+/** Which resources a policy names: the account, zones, R2 buckets, the user, or something this caller may not name. */
+function resourceKinds(account: DemoAccount, owner: Owner, resources: Resources): Set<Group['scope']> {
+  const kinds = new Set<Group['scope']>();
   const zoneOfAccount = (key: string) => key === ALL_ZONES || account.zones.some((zone) => zoneKey(zone.id) === key);
   for (const [key, value] of Object.entries(resources)) {
     if (key === accountKey(account) || (owner === 'user' && key === `${SCOPE_KEYS.account}.*`)) {
+      const inner = value && typeof value === 'object' ? Object.keys(value) : [];
       if (value === '*') kinds.add('account');
-      else if (value && typeof value === 'object' && Object.keys(value).length && Object.keys(value).every(zoneOfAccount)) kinds.add('zone');
+      else if (inner.length && inner.every(zoneOfAccount)) kinds.add('zone');
+      else if (inner.length && inner.every((item) => item === ALL_BUCKETS)) kinds.add('r2');
       else fail(400, 1004, `Invalid resources for ${key}`);
+    } else if (key.startsWith(`${SCOPE_KEYS.r2}.${account.id}_`)) {
+      kinds.add('r2');
     } else if (key.startsWith(`${SCOPE_KEYS.zone}.`) && (owner === 'user' ? key === ALL_ZONES || zoneOfAccount(key) : key !== ALL_ZONES && zoneOfAccount(key))) {
       kinds.add('zone');
     } else if (owner === 'user' && key === `${SCOPE_KEYS.user}.${userId(account)}`) {
@@ -307,7 +313,7 @@ function validated(account: DemoAccount, owner: Owner, body: unknown, current?: 
       const group = typeof id === 'string' ? catalogue.get(id) : undefined;
       if (!group) fail(400, 1003, `Unknown permission group ${String(id)}`);
       if (!group.selectable) fail(403, 1003, `Permission group ${group.name} cannot be granted by this user`);
-      if (group.scope !== 'r2' && !kinds.has(group.scope)) fail(400, 1005, `Permission group ${group.name} does not apply to the resources of policies[${index}]`);
+      if (!kinds.has(group.scope)) fail(400, 1005, `Permission group ${group.name} does not apply to the resources of policies[${index}]`);
       return { id: group.id, name: group.name, meta: { label: group.name.toLowerCase().replace(/\W+/g, '_'), scopes: SCOPE_KEYS[group.scope] } };
     });
     const kept = current?.policies.find((existing) => existing.id === item.id);
@@ -401,4 +407,36 @@ function register(owner: Owner, base: string): void {
 export function registerApiTokenRoutes(): void {
   register('account', '/accounts/:accountId/tokens');
   register('user', '/user/tokens');
+}
+
+const R2_OBJECT_WRITE = new Set(['Workers R2 Storage Write', 'Workers R2 Storage Bucket Item Write']);
+
+/** Whether a policy's resources reach one bucket of the account: the whole account, all its buckets, or that bucket. */
+function reachesBucket(account: DemoAccount, resources: Resources, bucket: string, jurisdiction: string): boolean {
+  return Object.entries(resources).some(([key, value]) => {
+    if (key === accountKey(account) || key === `${SCOPE_KEYS.account}.*`) return value === '*' || (typeof value === 'object' && ALL_BUCKETS in value);
+    return key === `${SCOPE_KEYS.r2}.${account.id}_${jurisdiction}_${bucket}`;
+  });
+}
+
+/**
+ * A token issued here, as R2's S3 endpoint sees it: the Access Key ID is the token id and the secret the SHA-256 of
+ * its value. Null when there is no such token or it is not usable (disabled, expired); `writes` tells whether its
+ * policies let it write objects in a bucket.
+ */
+export function r2TokenByAccessKey(accessKeyId: string): { account: DemoAccount; value: string; writes: (bucket: string, jurisdiction: string) => boolean } | null {
+  for (const account of ACCOUNTS) {
+    for (const owner of ['account', 'user'] as const) {
+      const found = tokensOf(account, owner).find((item) => item.id === accessKeyId && item.value);
+      if (!found?.value) continue;
+      if (!usable(found)) return null;
+      found.last_used_on = nowIso();
+      return {
+        account, value: found.value,
+        writes: (bucket, jurisdiction) => found.policies.some((item) => item.effect === 'allow'
+          && item.permission_groups.some((group) => R2_OBJECT_WRITE.has(group.name)) && reachesBucket(account, item.resources, bucket, jurisdiction)),
+      };
+    }
+  }
+  return null;
 }

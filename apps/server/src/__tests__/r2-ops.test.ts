@@ -4,8 +4,9 @@ import { demoHarness } from './harness';
 
 // R2 usage, Sippy and multipart uploads against the demo's fake Cloudflare. Northwind (account token) has three
 // buckets, Sippy on northwind-assets (from AWS) and an interrupted upload in northwind-backups; Kite Labs is connected
-// with a Global API Key, which cannot sign S3 requests. The fake's state is shared across test files: what this file
-// changes (Sippy on northwind-logs, objects it uploads, the part-size limit) is put back in afterAll.
+// with a Global API Key, which has no S3 credentials: it uploads in parts with a dedicated R2 token created on request.
+// The fake's state is shared across test files: what this file changes (Sippy on northwind-logs, objects it uploads,
+// the part-size limit, Kite's bucket and tokens) is put back in afterAll.
 const h = await demoHarness('r2-ops');
 const { accountByKey } = await import('../demo/data');
 const { fakeS3Limits, fakeMultipartUploads } = await import('../demo/fake-r2-extras');
@@ -21,6 +22,8 @@ const owner = await h.owner('northwind', 'aurora', 'kite');
 const operator = await h.user('admin', { account: nw.id });
 const viewer = await h.user('viewer', { account: nw.id });
 const defaultMinPart = fakeS3Limits.minPartBytes;
+const KITE_BUCKET = 'kite-harness-uploads';
+const KITE_NEW_TOKEN = { name: 'FlareHub R2 uploads — Kite Labs', permission: 'Workers R2 Storage Bucket Item Write' };
 const uploadedKeys: string[] = [];
 
 afterAll(async () => {
@@ -29,6 +32,10 @@ afterAll(async () => {
   for (const key of uploadedKeys) r2Of(nw).get('northwind-logs')?.objects.delete(key);
   for (const upload of fakeMultipartUploads(nw).filter((u) => u.key.startsWith('harness/'))) {
     await owner.del(`${B}/${upload.bucket}/uploads/${encodeURIComponent(upload.uploadId)}?key=${encodeURIComponent(upload.key)}`);
+  }
+  r2Of(kite).delete(KITE_BUCKET);
+  for (const token of (await owner.get(`/api/accounts/${kite.id}/api-tokens/user`)).body.tokens ?? []) {
+    if (token.name.startsWith('FlareHub R2 uploads')) await owner.del(`/api/accounts/${kite.id}/api-tokens/user/${token.id}`);
   }
   h.cleanup();
 });
@@ -182,13 +189,12 @@ describe('Sippy', () => {
 });
 
 describe('multipart uploads', () => {
-  test('only API tokens can sign S3 requests', async () => {
-    expect((await viewer.get(`${base(nw.id)}/multipart`)).body).toEqual({ available: true, reason: null });
-    expect((await owner.get(`${base(kite.id)}/multipart`)).body).toEqual({ available: false, reason: 'global_key' });
-    const kiteBucket = (await owner.get(`/api/accounts/${kite.id}/r2`)).body.buckets?.[0]?.name ?? 'any-bucket';
-    const refused = await owner.post(`${base(kite.id)}/buckets/${kiteBucket}/uploads`, { key: 'big.bin', size: 50 * 1024 * 1024 });
+  test('API tokens sign S3 requests; a Global API Key needs its upload token first', async () => {
+    expect((await viewer.get(`${base(nw.id)}/multipart`)).body).toEqual({ available: true, reason: null, via: 'credential', uploadToken: null, newUploadToken: null });
+    expect((await owner.get(`${base(kite.id)}/multipart`)).body).toEqual({ available: false, reason: 'global_key_needs_token', via: null, uploadToken: null, newUploadToken: KITE_NEW_TOKEN });
+    const refused = await owner.post(`${base(kite.id)}/buckets/any-bucket/uploads`, { key: 'big.bin', size: 50 * 1024 * 1024 });
     expect(refused.status).toBe(422);
-    expect(refused.body.reason).toBe('global_key');
+    expect(refused.body.reason).toBe('global_key_needs_token');
   });
 
   test('lists the uploads that were never finished', async () => {
@@ -277,5 +283,184 @@ describe('multipart uploads', () => {
     const again = await operator.del(`${B}/northwind-logs/uploads/${encodeURIComponent(uploadId)}?key=${encodeURIComponent(key)}`);
     expect(again.body).toEqual({ key, aborted: true, alreadyGone: true });
     expect(h.audits('r2.multipart.abort').filter((row) => row.status === 'ok')).toHaveLength(2);
+  });
+});
+
+describe('the dedicated R2 upload token of a Global-API-Key account', () => {
+  const K = base(kite.id);
+  const KB = `${K}/buckets/${KITE_BUCKET}`;
+  const kitePart = (uploadId: string, n: number, key: string) =>
+    `${KB}/uploads/${encodeURIComponent(uploadId)}/parts/${n}?key=${encodeURIComponent(key)}`;
+  const tokensAtCloudflare = async () => (await owner.get(`/api/accounts/${kite.id}/api-tokens/user`)).body.tokens as Array<{ id: string; name: string; policies: any[] }>;
+  const stored = () => h.database.sqlite
+    .query<{ id: string; cf_account_id: string; token_id: string; encrypted_value: string; rejected_at: number | null }, []>(
+      'SELECT id, cf_account_id, token_id, encrypted_value, rejected_at FROM r2_upload_tokens',
+    ).all();
+  let kiteAdmin: InstanceType<typeof h.Client>;
+
+  /** Starts, sends and completes a two-part upload as `client`; returns the completion's reply. */
+  async function uploadInParts(client: InstanceType<typeof h.Client>, key: string) {
+    fakeS3Limits.minPartBytes = 16;
+    const created = await client.post(`${KB}/uploads`, { key, size: 40 });
+    if (created.status !== 201) return created;
+    const { uploadId } = created.body.upload;
+    const parts = [];
+    for (const [i, chunk] of [bytes(24, 7), bytes(16, 8)].entries()) parts.push((await raw(client, 'PUT', kitePart(uploadId, i + 1, key), chunk)).body.part);
+    return client.post(`${KB}/uploads/${encodeURIComponent(uploadId)}/complete`, { key, parts: parts.map((p) => ({ partNumber: p.partNumber, etag: p.etag })) });
+  }
+
+  test('creating or removing it is credential administration', async () => {
+    // An account-scoped admin may upload (platform:write) but not manage credentials, which is global-only.
+    kiteAdmin = await h.user('admin', { account: kite.id });
+    const before = h.writes('/user/tokens').length;
+    expect((await kiteAdmin.post(`${K}/upload-token`)).status).toBe(403);
+    expect((await kiteAdmin.del(`${K}/upload-token`)).status).toBe(403);
+    expect((await viewer.post(`${base(nw.id)}/upload-token`)).status).toBe(403);
+    expect(h.writes('/user/tokens')).toHaveLength(before);
+    // An account reached with an API token signs with that token and needs none.
+    const notNeeded = await owner.post(`${base(nw.id)}/upload-token`);
+    expect(notNeeded.status).toBe(409);
+    expect(notNeeded.body.code).toBe('not_global_key');
+    expect((await owner.del(`${K}/upload-token`)).status).toBe(404);
+  });
+
+  test('is created with one R2 permission on this account, audited, its value encrypted at rest', async () => {
+    const res = await owner.post(`${K}/upload-token`);
+    expect(res.status).toBe(201);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.body.uploadToken).toEqual({
+      name: 'FlareHub R2 uploads — Kite Labs', permission: 'Workers R2 Storage Bucket Item Write',
+      createdAt: expect.any(Number), createdBy: expect.any(String), rejectedAt: null, rejection: null,
+    });
+    const call = h.writes('/user/tokens').at(-1)!;
+    expect(call).toMatchObject({ method: 'POST', path: '/user/tokens' });
+    expect(call.body).toEqual({
+      name: 'FlareHub R2 uploads — Kite Labs',
+      policies: [{
+        effect: 'allow',
+        permission_groups: [{ id: '2efd5506f9c8494dacb1fa10a3e7d5b6' }],
+        resources: { [`com.cloudflare.api.account.${kite.id}`]: { 'com.cloudflare.edge.r2.bucket.*': '*' } },
+      }],
+    });
+    expect(h.audits('r2.upload_token.create').at(-1)).toMatchObject({
+      status: 'ok', targetScope: `account:${kite.id}`,
+      summary: expect.stringContaining('Workers R2 Storage Bucket Item Write on every R2 bucket of Kite Labs'),
+    });
+
+    const [row] = stored();
+    expect(row).toMatchObject({ cf_account_id: kite.id, rejected_at: null });
+    expect(row!.encrypted_value).toStartWith('enc:v1:');
+    const { decryptSecret } = await import('../crypto/vault');
+    const { r2UploadTokenAad } = await import('../db/schema');
+    const value = decryptSecret(row!.encrypted_value, r2UploadTokenAad(row!.id, kite.id, row!.token_id));
+    expect(value).toStartWith('cfut_');
+    // The ciphertext is bound to its row: moved to another row or account it does not decrypt.
+    expect(() => decryptSecret(row!.encrypted_value, r2UploadTokenAad('other-row', kite.id, row!.token_id))).toThrow();
+    expect(() => decryptSecret(row!.encrypted_value, r2UploadTokenAad(row!.id, nw.id, row!.token_id))).toThrow();
+    // Neither the value nor the token id (the S3 access key id) reaches the browser.
+    const support = await viewer.get(`${K}/multipart`);
+    expect(support.status).toBe(404); // a Northwind viewer cannot see Kite at all
+    const kiteSupport = (await kiteAdmin.get(`${K}/multipart`)).body;
+    expect(kiteSupport).toMatchObject({ available: true, reason: null, via: 'upload_token', uploadToken: { name: 'FlareHub R2 uploads — Kite Labs' } });
+    for (const body of [res.body, kiteSupport]) {
+      expect(JSON.stringify(body)).not.toContain(value);
+      expect(JSON.stringify(body)).not.toContain(row!.token_id);
+    }
+    // At Cloudflare it is a user token like any other.
+    expect((await tokensAtCloudflare()).find((token) => token.id === row!.token_id)?.name).toBe('FlareHub R2 uploads — Kite Labs');
+
+    const twice = await owner.post(`${K}/upload-token`);
+    expect(twice.status).toBe(409);
+    expect(twice.body.code).toBe('upload_token_exists');
+  });
+
+  test('signs multipart uploads, and only those', async () => {
+    expect((await owner.post(`/api/accounts/${kite.id}/r2`, { name: KITE_BUCKET })).status).toBe(201);
+    const key = 'harness/kite-big.bin';
+    const done = await uploadInParts(kiteAdmin, key);
+    expect(done.status).toBe(200);
+    expect(done.body.completed).toMatchObject({ key, parts: 2 });
+    const object = r2Of(kite).get(KITE_BUCKET)!.objects.get(key)!;
+    expect(object.size).toBe(40);
+    expect(h.audits('r2.multipart.complete').at(-1)).toMatchObject({ status: 'ok', targetScope: `account:${kite.id}` });
+    expect((await kiteAdmin.get(`${KB}/uploads`)).body.uploads).toEqual([]);
+    // Uploading needs platform:write as before; a viewer of Kite cannot.
+    const kiteViewer = await h.user('viewer', { account: kite.id });
+    expect((await kiteViewer.post(`${KB}/uploads`, { key, size: 40 })).status).toBe(403);
+    // Sippy keeps refusing FlareHub's own credentials on a Global API Key: the token serves uploads only.
+    const sippy = await owner.put(`${KB}/sippy`, {
+      source: { provider: 'aws', bucket: 'legacy', region: 'us-east-1', accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' },
+      destination: { mode: 'flarehub' },
+    });
+    expect(sippy.status).toBe(422);
+    expect(sippy.body.reason).toBe('global_key');
+  });
+
+  test('an S3 refusal while the token still works is a permission problem, not a dead token', async () => {
+    h.override('POST', new RegExp(`^/${KITE_BUCKET}/`), () => new Response(
+      '<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>',
+      { status: 403, headers: { 'Content-Type': 'application/xml' } },
+    ), { once: true });
+    const res = await kiteAdmin.post(`${KB}/uploads`, { key: 'harness/denied.bin', size: 40 });
+    expect(res.status).toBe(502);
+    expect(res.body.error).toContain("FlareHub's R2 upload token 'FlareHub R2 uploads — Kite Labs' needs Workers R2 Storage Bucket Item Write");
+    expect(h.calls.at(-1)).toMatchObject({ method: 'GET', path: '/user/tokens/verify' });
+    expect(stored()[0]!.rejected_at).toBeNull();
+  });
+
+  test('a token rolled at Cloudflare is caught, explained, and replaced on request', async () => {
+    const [before] = stored();
+    expect((await owner.post(`/api/accounts/${kite.id}/api-tokens/user/${before!.token_id}/roll`)).status).toBe(200);
+    const refused = await uploadInParts(kiteAdmin, 'harness/after-roll.bin');
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'r2_upload_token_rejected', reason: 'upload_token_rejected', s3Code: 'SignatureDoesNotMatch' });
+    expect(refused.body.error).toContain('Someone who manages credentials can create a new one');
+    const support = (await kiteAdmin.get(`${K}/multipart`)).body;
+    expect(support).toMatchObject({ available: false, reason: 'upload_token_rejected', via: null, uploadToken: { rejectedAt: expect.any(Number), rejection: 'refused' } });
+    // From now on uploads stop before R2 is asked.
+    const calls = h.calls.length;
+    expect((await kiteAdmin.post(`${KB}/uploads`, { key: 'harness/x.bin', size: 40 })).status).toBe(409);
+    expect(h.calls.length).toBe(calls);
+
+    const replaced = await owner.post(`${K}/upload-token`);
+    expect(replaced.status).toBe(201);
+    expect(replaced.body.uploadToken.rejectedAt).toBeNull();
+    expect(h.writes(`/user/tokens/${before!.token_id}`).at(-1)?.method).toBe('DELETE');
+    expect(h.audits('r2.upload_token.replace').at(-1)).toMatchObject({ status: 'ok', summary: expect.stringContaining('Replaced the rejected R2 upload token') });
+    const rows = stored();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.token_id).not.toBe(before!.token_id);
+    expect((await tokensAtCloudflare()).some((token) => token.id === before!.token_id)).toBe(false);
+    expect((await uploadInParts(kiteAdmin, 'harness/after-replace.bin')).status).toBe(200);
+  });
+
+  test('a token deleted at Cloudflare is caught the same way', async () => {
+    const [row] = stored();
+    expect((await owner.del(`/api/accounts/${kite.id}/api-tokens/user/${row!.token_id}`)).status).toBe(204);
+    const refused = await kiteAdmin.post(`${KB}/uploads`, { key: 'harness/after-delete.bin', size: 40 });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'r2_upload_token_rejected', s3Code: 'InvalidAccessKeyId' });
+    expect(refused.body.error).toContain('deleted, disabled or rolled at Cloudflare');
+  });
+
+  test('removing it deletes it at Cloudflare and makes parts unavailable again', async () => {
+    expect((await owner.post(`${K}/upload-token`)).status).toBe(201);
+    const [row] = stored();
+    const removed = await owner.del(`${K}/upload-token`);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({ removed: true, alreadyGone: false });
+    expect(h.writes(`/user/tokens/${row!.token_id}`).at(-1)?.method).toBe('DELETE');
+    expect((await tokensAtCloudflare()).some((token) => token.id === row!.token_id)).toBe(false);
+    expect(stored()).toEqual([]);
+    expect(h.audits('r2.upload_token.delete').at(-1)).toMatchObject({ status: 'ok', summary: expect.stringContaining('deleted it at Cloudflare') });
+    expect((await kiteAdmin.get(`${K}/multipart`)).body).toEqual({ available: false, reason: 'global_key_needs_token', via: null, uploadToken: null, newUploadToken: KITE_NEW_TOKEN });
+    expect((await owner.del(`${K}/upload-token`)).status).toBe(404);
+
+    // One already deleted at Cloudflare is simply forgotten.
+    expect((await owner.post(`${K}/upload-token`)).status).toBe(201);
+    const [again] = stored();
+    await owner.del(`/api/accounts/${kite.id}/api-tokens/user/${again!.token_id}`);
+    expect((await owner.del(`${K}/upload-token`)).body).toEqual({ removed: true, alreadyGone: true });
+    expect(stored()).toEqual([]);
   });
 });
