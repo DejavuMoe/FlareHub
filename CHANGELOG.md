@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.4.1]
+
+v0.4 的遗留收尾（路线图 Phase 10）：收紧成员管理与令牌安全，D1 导入导出任务在重启后可以继续，Global API Key 账户也能分片上传 R2 大文件，单点登录支持角色同步与联动登出，另有几处对照 Cloudflare 真实行为的修正。
+
+### 升级须知
+
+- **先备份再升级。** 启动时数据库自动迁移 3 步（第 13–15 步：D1 导入导出任务、R2 专用上传令牌、单点登录相关字段）。升级后的数据库不能再交给 v0.4.0 运行，回退只能恢复备份。
+- **替换 `compose.yml`。** 新增环境变量 `FLAREHUB_OIDC_SYNC_ROLES`、`FLAREHUB_ACCESS_SYNC_ROLES`、`FLAREHUB_OIDC_LOGOUT`，沿用旧文件时它们写在 `.env` 里也不会生效。
+- **OIDC 联动登出默认开启。** 身份提供方发布了 `end_session_endpoint` 时，退出 FlareHub 会一并结束提供方的会话。请在提供方把 `<FLAREHUB_ORIGIN>/login` 登记为登出后重定向地址；不需要时设 `FLAREHUB_OIDC_LOGOUT=false`。升级前已登录的 OIDC 会话没有保存 ID Token，退出时只退出 FlareHub。
+- 行为变化：
+  - 邀请、修改、移除 Cloudflare 账户成员需要 `credential:manage`，即只有全局 Owner / Admin 可以操作；账户范围的管理员只能查看。
+  - 修改密码会吊销本人全部个人访问令牌和 MCP 令牌，使用它们的脚本和 AI 客户端需要换新令牌。
+  - 规则包只按选中的规则计算套餐规则数上限，超出时不能应用。
+- 角色同步默认关闭，开启方式见部署指南「角色同步」。
+
+### 账户与安全（#140、#141、#145）
+
+- 成员管理权限收紧为 `credential:manage`，界面同步隐藏写操作。
+- 修改密码时吊销本人全部个人访问令牌和 MCP 令牌；对话框提前提示会被吊销的令牌，审计日志记录吊销数量。
+- 单点登录角色同步：开启 `FLAREHUB_OIDC_SYNC_ROLES` / `FLAREHUB_ACCESS_SYNC_ROLES` 后，每次登录按 `ROLE_MAP` 重新设定由单点登录管理的全局角色，Owner 和手工授予的角色不受影响；`DEFAULT_ROLE=none` 时，不在任何映射组的人会被拒绝登录。变化写入审计 `auth.sso.role`，「用户与角色」页标注「由单点登录同步」。
+- OIDC 联动登出（RP-Initiated Logout）：ID Token 加密后随会话保存，主密钥轮换会一并重新加密。
+
+### 开发者平台（#142、#143）
+
+- D1 导入导出任务保存在数据库中，服务重启后自动继续；Cloudflare 返回的签名地址加密保存。
+- 通过 Global API Key 接入的账户可以在 R2 页面签发一个专用上传令牌，用于分片上传大文件；令牌可随时删除，失效时页面会提示。
+
+### 修正（#144）
+
+- Cloudflare 请求的查询参数支持数组，按重复键发送（`?id=a&id=b`）。
+- Gateway 分析卡片改为链接到 Zero Trust 控制台中真实存在的「日志 > Gateway」和「分析」页面。
+- 规则包试运行与应用只按选中的规则计算各阶段的套餐规则数上限，超出时列出并禁止应用。
+- Images / Stream 按 Cloudflare 真实返回的错误识别「未订阅」，并显示专门的空状态。
+
 ## [0.4.0]
 
 对照 Cloudflare 官方控制台与 API 做了一次全面补齐（路线图 Phase 4–9）：站点、安全、规则、开发者平台、流量、媒体、账户治理和 Zero Trust 都有了专用界面，同时重做了数据层、Cloudflare 调用层与安全基线，并新增命令行客户端和单点登录。

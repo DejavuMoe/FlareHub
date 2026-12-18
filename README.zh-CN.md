@@ -113,7 +113,7 @@ flowchart LR
 
 ```sh
 mkdir -p flarehub && cd flarehub
-curl -fL -o compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.4.0/compose.yml
+curl -fL -o compose.yml https://raw.githubusercontent.com/DejavuMoe/FlareHub/v0.4.1/compose.yml
 mkdir -p data && chmod 700 data
 docker compose pull && docker compose up -d
 ```
