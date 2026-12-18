@@ -28,7 +28,7 @@ import {
 import { r2OpsKeys, uploadLargeFile, type TransferProgress } from '../../lib/api-r2-ops';
 import { notify } from '../../lib/toast';
 import { deleteWithUndo } from '../../lib/undo';
-import { IncompleteUploadsDialog, TransferStatus, useIncompleteUploads, useLeaveGuard, useMultipartSupport } from './r2-multipart';
+import { IncompleteUploadsDialog, TransferStatus, UploadTokenPanel, useIncompleteUploads, useLeaveGuard, useMultipartSupport } from './r2-multipart';
 import { Table } from '@cloudflare/kumo/components/table';
 import { DataTable, LoadMore } from '../../components/data-table';
 
@@ -239,7 +239,7 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
   const fmt = (n: number) => formatBytes(n, i18n.resolvedLanguage);
   const badge = (state: UploadStatus | undefined, file: File) => {
     if (tooBig(file)) {
-      return <Badge variant="error">{t(!inParts(file) || !planR2Multipart(file.size) ? 'sto_r2TooLarge' : multipart.data?.reason === 'global_key' ? 'r2x_needsToken' : 'sto_r2TooLarge')}</Badge>;
+      return <Badge variant="error">{t(!inParts(file) || !planR2Multipart(file.size) ? 'sto_r2TooLarge' : multipart.data?.newUploadToken ? 'r2x_needsToken' : 'sto_r2TooLarge')}</Badge>;
     }
     if (state === 'uploading') return <Badge variant="info">{t('sto_r2Uploading')}</Badge>;
     if (state === 'cancelled') return <Badge variant="neutral">{t('r2x_cancelled')}</Badge>;
@@ -251,11 +251,12 @@ function UploadDialog({ accountId, bucket, prefix, initialFiles, onClose, onUplo
 
   const hint = partsAvailable
     ? t('r2x_uploadHintParts', { limit: fmt(R2_UPLOAD_LIMIT_BYTES), part: fmt(R2_MULTIPART_DEFAULT_PART_BYTES), max: fmt(R2_MULTIPART_MAX_OBJECT_BYTES) })
-    : multipart.data?.reason === 'global_key' ? t('r2x_uploadHintGlobalKey', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) })
+    : multipart.data?.newUploadToken ? t('r2x_uploadHintGlobalKey', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) })
       : t('sto_r2UploadHint', { limit: fmt(R2_UPLOAD_LIMIT_BYTES) });
   return <Modal size="xl" title={t('sto_r2UploadTitle')} description={hint}
     busy={upload.isPending} onClose={onClose}>
     <form className="grid gap-5" onSubmit={submit}>
+      {multipart.data && <UploadTokenPanel accountId={accountId} support={multipart.data} limit={fmt(R2_UPLOAD_LIMIT_BYTES)} />}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target; the file picker inside is the keyboard route */}
       <div onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}
         className={'grid place-items-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center text-sm transition-colors '

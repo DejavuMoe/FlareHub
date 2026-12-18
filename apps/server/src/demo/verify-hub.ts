@@ -415,13 +415,21 @@ export async function verifyHub(ctx: VerifyContext): Promise<void> {
   // R2 usage, Sippy and multipart uploads: every account reads its month-to-date usage with the free tier; Northwind
   // reads Sippy on its assets bucket, enables it on its logs bucket from GCS and disables it again, and uploads a file
   // in parts (one part, which may be small as the last one) that it then deletes, and aborts a second upload twice.
-  // Kite Labs (Global API Key) cannot upload in parts.
+  // Kite Labs (Global API Key) needs a dedicated R2 upload token first: it creates one, which makes parts available,
+  // and removes it again.
   for (const account of ctx.accounts) {
     const ops = `/api/accounts/${account.cfAccountId}/r2-ops`;
     const usage = await ctx.get(`${ops}/usage`);
     ctx.check(usage?.freeTier?.classAOperations === 1_000_000 && Array.isArray(usage.buckets), `${account.name}: R2 usage with the free tier`, JSON.stringify(usage).slice(0, 160));
     const support = await ctx.get(`${ops}/multipart`);
-    if (account.name === 'Kite Labs') ctx.check(support?.available === false && support.reason === 'global_key', 'a Global API Key cannot upload R2 files in parts', JSON.stringify(support));
+    if (account.name === 'Kite Labs') {
+      ctx.check(support?.available === false && support.reason === 'global_key_needs_token', 'a Global API Key needs an R2 upload token to upload in parts', JSON.stringify(support));
+      const created = await ctx.send('POST', `${ops}/upload-token`, {}, { expect: 201 });
+      ctx.check(created?.uploadToken?.permission === 'Workers R2 Storage Bucket Item Write' && !JSON.stringify(created).includes('value'), 'Kite Labs creates its R2 upload token, value kept server-side', JSON.stringify(created).slice(0, 160));
+      const after = await ctx.get(`${ops}/multipart`);
+      ctx.check(after?.available === true && after.via === 'upload_token', 'the upload token makes parts available', JSON.stringify(after));
+      await ctx.send('DELETE', `${ops}/upload-token`);
+    }
     if (account.name !== 'Northwind Trading') continue;
     ctx.check(usage.operations?.classB > 0 && usage.storage?.standard?.published?.payloadBytes > 0, 'Northwind has R2 operations and storage this month', JSON.stringify(usage.operations).slice(0, 160));
     const sippy = await ctx.get(`${ops}/buckets/northwind-assets/sippy`);

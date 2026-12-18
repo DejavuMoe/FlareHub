@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { signS3, xmlBlocks, xmlEscape, xmlTag } from '../cloudflare/r2-s3';
 import { ACCOUNTS, type DemoAccount } from './data';
+import { r2TokenByAccessKey } from './fake-api-tokens';
 import { r2Of, type R2Bucket, type R2Object } from './fake-storage';
 import { fail, route, setS3Handler, type FakeRequest, type FetchLike } from './router';
 import { hex, isoAgo, ms, newId, nowIso } from './util';
@@ -13,7 +14,8 @@ import { hex, isoAgo, ms, newId, nowIso } from './util';
 //   named `private-…` is refused as unreadable, like Cloudflare refuses a source it cannot list;
 // - the GraphQL datasets `r2OperationsAdaptiveGroups` / `r2StorageAdaptiveGroups` (see `answerR2Analytics`);
 // - R2's S3 endpoint for multipart uploads: SigV4 is verified with the credential derived from the account's API
-//   token (token id / SHA-256 of the token), and parts follow R2's rules: 1-10,000, every part but the last at least
+//   token or from a token issued through the fake token API with R2 object write on the bucket (token id / SHA-256
+//   of the token; how a Global-API-Key account uploads), and parts follow R2's rules: 1-10,000, every part but the last at least
 //   5 MiB (`fakeS3Limits`, lowered by tests), ETags checked on completion, S3 XML errors.
 //
 // Seeded buckets report more than the sample objects the browser lists (`BASELINE`), so the usage page has numbers
@@ -271,13 +273,19 @@ async function readAll(body: BodyInit | null | undefined): Promise<Uint8Array> {
   return new Uint8Array(await new Response(body).arrayBuffer());
 }
 
-/** The account whose token the request was signed with, when the signature verifies. */
-function authenticate(method: string, url: URL, headers: Headers): DemoAccount | Response {
+/**
+ * The account whose token the request was signed with, when the signature verifies: the demo credential's own API
+ * token, or a token issued through the fake token API (`writes` then says which buckets its policies reach).
+ */
+function authenticate(method: string, url: URL, headers: Headers): { account: DemoAccount; writes: (bucket: string, jurisdiction: string) => boolean } | Response {
   const auth = /^AWS4-HMAC-SHA256 Credential=([^/]+)\/(\d{8})\/auto\/s3\/aws4_request, SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})$/.exec(headers.get('authorization') ?? '');
   if (!auth) return s3Error(401, 'Unauthorized', 'Missing or malformed authorization');
   const [, accessKeyId, , signedHeaders, signature] = auth;
-  const account = ACCOUNTS.find((candidate) => candidate.credential.authType !== 'global_key' && candidate.credential.tokenId === accessKeyId);
+  const own = ACCOUNTS.find((candidate) => candidate.credential.authType !== 'global_key' && candidate.credential.tokenId === accessKeyId);
+  const issued = own ? null : r2TokenByAccessKey(accessKeyId!);
+  const account = own ?? issued?.account;
   if (!account) return s3Error(403, 'InvalidAccessKeyId', 'The access key ID you provided does not exist in our records.');
+  const tokenValue = own ? own.credential.secret : issued!.value;
   const amzDate = headers.get('x-amz-date') ?? '';
   const when = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(amzDate);
   if (!when) return s3Error(403, 'AccessDenied', 'Missing x-amz-date');
@@ -285,7 +293,7 @@ function authenticate(method: string, url: URL, headers: Headers): DemoAccount |
   const names = signedHeaders!.split(';').filter((name) => !['host', 'x-amz-date', 'x-amz-content-sha256'].includes(name));
   const query = [...url.searchParams.entries()];
   const expected = signS3(
-    { accessKeyId: accessKeyId!, secretAccessKey: createHash('sha256').update(account.credential.secret).digest('hex') },
+    { accessKeyId: accessKeyId!, secretAccessKey: createHash('sha256').update(tokenValue).digest('hex') },
     {
       method, host: url.hostname, path: url.pathname, query, now,
       headers: Object.fromEntries(names.map((name) => [name, headers.get(name) ?? ''])),
@@ -296,7 +304,7 @@ function authenticate(method: string, url: URL, headers: Headers): DemoAccount |
     return s3Error(403, 'SignatureDoesNotMatch', 'The request signature we calculated does not match the signature you provided.');
   }
   if (!url.hostname.startsWith(`${account.id}.`)) return s3Error(403, 'AccessDenied', 'Access Denied');
-  return account;
+  return { account, writes: issued ? issued.writes : () => true };
 }
 
 function lockedObject(bucket: R2Bucket, key: string): boolean {
@@ -316,13 +324,15 @@ const fakeS3: FetchLike = async (input, init) => {
   const url = new URL(input);
   const method = (init?.method ?? 'GET').toUpperCase();
   const headers = new Headers(init?.headers);
-  const account = authenticate(method, url, headers);
-  if (account instanceof Response) return account;
+  const caller = authenticate(method, url, headers);
+  if (caller instanceof Response) return caller;
+  const { account } = caller;
 
   const jurisdiction = /^[0-9a-f]{32}\.([a-z-]+)\.r2\.cloudflarestorage\.com$/.exec(url.hostname)?.[1] ?? 'default';
   const [bucketSegment, ...keySegments] = url.pathname.slice(1).split('/');
   const bucket = r2Of(account).get(decodeURIComponent(bucketSegment ?? ''));
   if (!bucket || bucket.jurisdiction !== jurisdiction) return s3Error(404, 'NoSuchBucket', 'The specified bucket does not exist.');
+  if (!caller.writes(bucket.name, jurisdiction)) return s3Error(403, 'AccessDenied', 'Access Denied');
   const key = keySegments.map(decodeURIComponent).join('/');
   const q = url.searchParams;
   const uploads = uploadsOf(account);

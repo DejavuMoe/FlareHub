@@ -245,6 +245,30 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  // Version 14 is reserved for a change in flight.
+  {
+    version: 15,
+    name: 'dedicated R2 upload tokens for accounts connected with a Global API Key',
+    up(sqlite) {
+      // One row per credential and account. encrypted_value is the token's value, encrypted like other secrets
+      // with an AAD bound to the row; it never leaves the server.
+      sqlite.exec(`
+        CREATE TABLE r2_upload_tokens (
+          id TEXT PRIMARY KEY,
+          credential_id TEXT NOT NULL REFERENCES cf_credentials(id) ON DELETE CASCADE,
+          cf_account_id TEXT NOT NULL,
+          token_id TEXT NOT NULL,
+          token_name TEXT NOT NULL,
+          encrypted_value TEXT NOT NULL,
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at INTEGER NOT NULL,
+          rejected_at INTEGER,
+          rejection TEXT
+        );
+        CREATE UNIQUE INDEX idx_r2_upload_tokens_account ON r2_upload_tokens(credential_id, cf_account_id);
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {

@@ -207,10 +207,50 @@ export type CompleteR2MultipartInput = z.input<typeof CompleteR2MultipartSchema>
 
 export const AbortR2MultipartSchema = z.object({ key: R2MultipartKey }).strict();
 
-/** Whether this account's credential can sign S3 requests (a Global API Key cannot). */
+/**
+ * The Cloudflare permission group FlareHub grants the dedicated R2 upload token of an account connected with a
+ * Global API Key ("Object Read & Write" in the dashboard), on every R2 bucket of that one account.
+ */
+export const R2_UPLOAD_TOKEN_PERMISSION = 'Workers R2 Storage Bucket Item Write';
+/** Name of the dedicated token at Cloudflare (`<prefix> <account name>`, at most 120 characters). */
+export const R2_UPLOAD_TOKEN_NAME_PREFIX = 'FlareHub R2 uploads —';
+
+/**
+ * Why Cloudflare no longer accepts a dedicated R2 upload token: `refused` (its value no longer authenticates: deleted,
+ * disabled or rolled at Cloudflare), `disabled` / `expired` (as Cloudflare reports it), `mismatch` (the value now
+ * verifies as another token).
+ */
+export const R2_UPLOAD_TOKEN_REJECTIONS = ['refused', 'disabled', 'expired', 'mismatch'] as const;
+export type R2UploadTokenRejection = (typeof R2_UPLOAD_TOKEN_REJECTIONS)[number];
+
+/**
+ * The dedicated R2 upload token of an account connected with a Global API Key, without its id or value: S3 signs
+ * with it, and only for multipart uploads. `rejectedAt` is set once R2 refused it and Cloudflare confirmed the token
+ * no longer works; it is then unused until it is replaced.
+ */
+export interface R2UploadToken {
+  name: string;
+  permission: string;
+  createdAt: number;
+  createdBy: string | null;
+  rejectedAt: number | null;
+  rejection: R2UploadTokenRejection | null;
+}
+
+/**
+ * Whether files can go up in parts on this account, which needs S3 credentials.
+ * - `credential`: derived from the account's API token (id / SHA-256 of the value);
+ * - `upload_token`: the account is connected with a Global API Key, which has none, and signs with a dedicated R2
+ *   token created on request (`reason` is `global_key_needs_token` until it exists, `upload_token_rejected` once
+ *   Cloudflare stopped accepting it).
+ */
 export interface R2MultipartSupport {
   available: boolean;
-  reason: 'global_key' | null;
+  reason: 'global_key_needs_token' | 'upload_token_rejected' | null;
+  via: 'credential' | 'upload_token' | null;
+  uploadToken: R2UploadToken | null;
+  /** On a Global-API-Key account, the token a create would make (a user token of the key's user, no expiry). */
+  newUploadToken: { name: string; permission: string } | null;
 }
 
 export interface R2MultipartUpload {

@@ -24,6 +24,7 @@ import {
 import { purgeCredentialAssets, purgeOrphanedAssets, syncCredentialAssets, type SyncResult } from '../cloudflare/sync';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
 import { clientIp, jsonBody, queryParams, type AppEnv } from '../lib/http';
+import { deleteUploadTokensOfCredential } from '../services/r2-upload-token';
 
 /** Error text safe to persist / return: upstream secrets masked, length capped. */
 function safeError(err: unknown, secret?: string): string {
@@ -356,6 +357,16 @@ export const credentialRoutes = new Hono<AppEnv>()
     const row = await getCredentialRow(c.req.param('id'));
     if (!row) return c.json({ error: 'Credential not found' }, 404);
 
+    // The dedicated R2 upload tokens a Global API Key created go with it, at Cloudflare too (best effort).
+    let tokensLeft: string[] = [];
+    if (row.authType === 'global_key') {
+      try {
+        tokensLeft = await deleteUploadTokensOfCredential(credentialToAuth(row));
+      } catch {
+        tokensLeft = ['(unknown)'];
+      }
+    }
+
     sqlite.transaction(() => {
       purgeCredentialAssets(row.id);
       db.delete(cfCredentials).where(eq(cfCredentials.id, row.id)).run();
@@ -367,7 +378,7 @@ export const credentialRoutes = new Hono<AppEnv>()
       actorUserId: principal.userId,
       action: 'credential.delete',
       targetScope: 'global',
-      summary: `Credential '${row.name}' (${row.authType}) deleted with its cached assets`,
+      summary: `Credential '${row.name}' (${row.authType}) deleted with its cached assets${tokensLeft.length ? `; R2 upload token(s) left at Cloudflare: ${tokensLeft.join(', ')}` : ''}`,
       status: 'ok',
       ip: clientIp(c),
     });

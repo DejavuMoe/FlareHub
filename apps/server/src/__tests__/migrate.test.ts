@@ -19,8 +19,9 @@ const indexes = (db: Database, table: string) =>
   db.query<{ name: string }, []>(`SELECT name FROM pragma_index_list('${table}')`).all().map((row) => row.name);
 
 describe('database migrations', () => {
-  test('versions are consecutive from 1', () => {
-    expect(MIGRATIONS.map((migration) => migration.version)).toEqual(MIGRATIONS.map((_, index) => index + 1));
+  test('versions are consecutive from 1 (14 is reserved for a change in flight)', () => {
+    const expected = MIGRATIONS.map((_, index) => (index + 1 >= 14 ? index + 2 : index + 1));
+    expect(MIGRATIONS.map((migration) => migration.version)).toEqual(expected);
   });
 
   test('a new database reaches the latest version and a second run changes nothing', () => {
@@ -29,6 +30,7 @@ describe('database migrations', () => {
     expect(schemaVersion(db)).toBe(latest);
     expect(indexes(db, 'audit_logs')).toContain('idx_audit_actor_created');
     expect(indexes(db, 'd1_transfers')).toEqual(expect.arrayContaining(['idx_d1_transfers_database', 'idx_d1_transfers_status']));
+    expect(indexes(db, 'r2_upload_tokens')).toContain('idx_r2_upload_tokens_account');
     runMigrations(db);
     expect(schemaVersion(db)).toBe(latest);
   });

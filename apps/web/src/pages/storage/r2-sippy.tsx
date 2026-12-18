@@ -39,7 +39,8 @@ function parseServiceAccount(text: string): { clientEmail: string; privateKey: s
 function EnableDialog({ accountId, bucket, onClose }: { accountId: string; bucket: BucketRef; onClose: () => void }) {
   const { t } = useTranslation();
   const support = useQuery({ queryKey: r2OpsKeys.multipart(accountId), queryFn: ({ signal }) => r2OpsApi.multipartSupport(accountId, signal), staleTime: Infinity });
-  const tokenUsable = support.data?.available !== false;
+  // Only the account's own API token: a Global API Key's dedicated R2 upload token serves multipart uploads alone.
+  const tokenUsable = !support.data || support.data.via === 'credential';
   const [provider, setProvider] = useState<R2SippySourceProvider>('aws');
   const [sourceBucket, setSourceBucket] = useState('');
   const [region, setRegion] = useState('us-east-1');
