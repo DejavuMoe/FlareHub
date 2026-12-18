@@ -99,6 +99,8 @@ export interface VerifiedIdentity {
   /** The provider vouches that the address belongs to the person. */
   emailVerified: boolean;
   claims: JWTPayload;
+  /** The raw OIDC ID token, set only when it is needed to sign out of the provider later. */
+  idToken?: string;
 }
 
 export function providerLabel(provider: SsoProvider): string {
@@ -311,7 +313,7 @@ export async function signInWithIdentity(c: Context, identity: VerifiedIdentity,
     .set({ lastLoginAt: Date.now(), ...(email ? { email } : {}) })
     .where(sameIdentity)
     .run();
-  await createSession(c, user.id);
+  await createSession(c, user.id, { oidcIdToken: identity.idToken });
   await recordAudit({
     actorUserId: user.id,
     action: 'auth.login',

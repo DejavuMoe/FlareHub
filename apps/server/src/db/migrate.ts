@@ -270,11 +270,14 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     version: 15,
-    name: 'role bindings kept in step by single sign-on',
+    name: 'role bindings kept in step by single sign-on, and the OIDC ID token of a session',
     up(sqlite) {
       // managed_by names the provider (oidc | access) whose sign-ins rewrite the binding; NULL is granted by hand.
+      // oidc_id_token_enc is the encrypted ID token of an OIDC sign-in, the id_token_hint for signing out of the
+      // provider; it goes with the session row.
       sqlite.exec(`
         ALTER TABLE user_role_bindings ADD COLUMN managed_by TEXT;
+        ALTER TABLE sessions ADD COLUMN oidc_id_token_enc TEXT;
       `);
     },
   },

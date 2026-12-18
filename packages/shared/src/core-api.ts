@@ -52,7 +52,6 @@ export interface AuthStatusView {
   ssoError?: SsoErrorCode;
 }
 
-/** `/api/auth/logout`; `accessLogout` is where to end the Cloudflare Access session too. */
 /** `POST /api/auth/password`: the password changed, and how many of the user's tokens it revoked. */
 export interface ChangePasswordResult {
   ok: true;
@@ -60,9 +59,14 @@ export interface ChangePasswordResult {
   revokedMcpTokens: number;
 }
 
+/**
+ * `/api/auth/logout`. `accessLogout` is where to end the Cloudflare Access session too; `oidcLogout` is the OIDC
+ * provider's end-session URL (RP-initiated logout), present when the session was opened through OIDC.
+ */
 export interface LogoutResult {
   ok: true;
   accessLogout?: string;
+  oidcLogout?: string;
 }
 
 /** `/api/auth/totp/setup`: the secret to add to an authenticator app, shown before it is confirmed. */

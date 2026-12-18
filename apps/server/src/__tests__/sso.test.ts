@@ -109,6 +109,7 @@ beforeEach(() => {
   idp.down = false;
   idp.discoveryIssuer = null;
   idp.emailOnlyInUserinfo = false;
+  idp.endSession = true;
   configure(OIDC_ENV);
 });
 
@@ -432,6 +433,79 @@ async function bindingsOf(userId: string): Promise<BindingRow[]> {
     .map(({ roleId, scopeType, scopeId, managedBy }) => ({ roleId, scopeType, scopeId, ...(managedBy ? { managedBy } : {}) }))
     .sort((a, b) => `${a.scopeType}${a.roleId}`.localeCompare(`${b.scopeType}${b.roleId}`));
 }
+
+describe('signing out of the OIDC provider', () => {
+  function storedIdTokens() {
+    return h.database.sqlite.query<{ id: string; enc: string | null }, []>('SELECT id, oidc_id_token_enc AS enc FROM sessions').all();
+  }
+
+  test('logout returns the end-session URL with id_token_hint, the return address and client_id', async () => {
+    const client = h.anonymous();
+    await oidcSignIn(client, { sub: 'frank-1', email: 'frank@corp.test' });
+    const issued = idp.lastIdToken!;
+    // Stored encrypted with the session, never in the clear.
+    const stored = storedIdTokens().filter((row) => row.enc);
+    expect(stored.length).toBeGreaterThan(0);
+    // (Not a search for "eyJ": random base64 ciphertext contains it now and then.)
+    expect(stored.every((row) => row.enc!.startsWith('enc:') && !row.enc!.includes(issued.split('.')[1]!))).toBe(true);
+    const before = stored.length;
+
+    const out = await client.post('/api/auth/logout', {});
+    expect(out.status).toBe(200);
+    expect(out.body.accessLogout).toBeUndefined();
+    const url = new URL(out.body.oidcLogout);
+    expect(url.origin + url.pathname).toBe(`${ISSUER}/logout`);
+    expect(url.searchParams.get('id_token_hint')).toBe(issued);
+    expect(url.searchParams.get('post_logout_redirect_uri')).toBe(`${h.config.origin}/login`);
+    expect(url.searchParams.get('client_id')).toBe(CLIENT_ID);
+    // The token went with the session.
+    expect(storedIdTokens().filter((row) => row.enc).length).toBe(before - 1);
+    expect((await status(client)).authenticated).toBe(false);
+    expect(allAuditText()).not.toContain('eyJ');
+
+    // The provider accepts the hint and sends the browser back to the sign-in page.
+    const ended = await idp.answerEndSession(new Request(out.body.oidcLogout));
+    expect(ended.status).toBe(302);
+    expect(ended.headers.get('location')).toBe(`${h.config.origin}/login`);
+    expect(idp.signedOut).toContain('frank-1');
+  });
+
+  test('nothing for password sessions, when turned off, or when the provider has no end-session endpoint', async () => {
+    const password = h.anonymous();
+    expect((await password.post('/api/auth/login', { email: 'frank@corp.test', password: PASSWORD })).status).toBe(200);
+    expect((await password.post('/api/auth/logout', {})).body).toEqual({ ok: true });
+
+    const kept = () => storedIdTokens().filter((row) => row.enc).length;
+    configure({ ...OIDC_ENV, FLAREHUB_OIDC_LOGOUT: 'false' });
+    const off = h.anonymous();
+    const beforeOff = kept();
+    await oidcSignIn(off, { sub: 'frank-1', email: 'frank@corp.test' });
+    expect(kept()).toBe(beforeOff);
+    expect((await off.post('/api/auth/logout', {})).body).toEqual({ ok: true });
+
+    // A session that kept its token, while the setting was turned off afterwards: still no provider logout.
+    configure(OIDC_ENV);
+    const later = h.anonymous();
+    await oidcSignIn(later, { sub: 'frank-1', email: 'frank@corp.test' });
+    configure({ ...OIDC_ENV, FLAREHUB_OIDC_LOGOUT: 'false' });
+    expect((await later.post('/api/auth/logout', {})).body).toEqual({ ok: true });
+
+    configure(OIDC_ENV);
+    idp.endSession = false;
+    installTransport(); // forgets the cached discovery document
+    const plain = h.anonymous();
+    const beforePlain = kept();
+    await oidcSignIn(plain, { sub: 'frank-1', email: 'frank@corp.test' });
+    expect(kept()).toBe(beforePlain);
+    expect((await plain.post('/api/auth/logout', {})).body).toEqual({ ok: true });
+    idp.endSession = true;
+    installTransport();
+
+    const problems: string[] = [];
+    expect(loadSsoConfig({ ...OIDC_ENV, FLAREHUB_OIDC_LOGOUT: 'maybe' }, problems).oidc?.logout).toBe(true);
+    expect(problems.join()).toContain('FLAREHUB_OIDC_LOGOUT: must be true or false');
+  });
+});
 
 describe('role sync', () => {
   test('configuration: SYNC_ROLES needs a role map, and an unset default role then means none', () => {

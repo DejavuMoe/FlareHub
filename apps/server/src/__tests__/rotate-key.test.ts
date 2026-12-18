@@ -50,6 +50,8 @@ test('the rotation CLI re-encrypts every encrypted column and preserves plain ap
     const uploadTokenAad = 'r2_upload_tokens:upload-token:account:token-id';
     sqlite.run(`INSERT INTO r2_upload_tokens (id, credential_id, cf_account_id, token_id, token_name, encrypted_value, created_at)
       VALUES ('upload-token', 'cred', 'account', 'token-id', 'FlareHub R2 uploads', ?, 0)`, [encryptSecret('r2-token-value', uploadTokenAad, oldKey)]);
+    sqlite.run(`INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, oidc_id_token_enc)
+      VALUES ('session', 'user', 'hash', 0, 0, ?)`, [encryptSecret('id-token', 'sessions:session:oidc_id_token', oldKey)]);
 
     rotate();
     const newKey = readKey();
@@ -72,6 +74,8 @@ test('the rotation CLI re-encrypts every encrypted column and preserves plain ap
     const uploadToken = sqlite.query<{ encrypted_value: string }, []>('SELECT encrypted_value FROM r2_upload_tokens').get()!;
     expect(decryptSecret(uploadToken.encrypted_value, uploadTokenAad, newKey)).toBe('r2-token-value');
     expect(() => decryptSecret(uploadToken.encrypted_value, uploadTokenAad, oldKey)).toThrow();
+    const session = sqlite.query<{ oidc_id_token_enc: string }, []>('SELECT oidc_id_token_enc FROM sessions').get()!;
+    expect(decryptSecret(session.oidc_id_token_enc, 'sessions:session:oidc_id_token', newKey)).toBe('id-token');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
