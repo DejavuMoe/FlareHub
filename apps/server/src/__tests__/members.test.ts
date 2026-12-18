@@ -13,7 +13,8 @@ const base = (accountId: string) => `/api/accounts/${accountId}/members`;
 const zoneId = (name: string) => northwind.zones.find((zone) => zone.name === name)!.id;
 
 const owner = await h.owner('northwind', 'aurora', 'kite');
-const admin = await h.user('admin', { account: northwind.id });
+const admin = await h.user('admin');
+const accountAdmin = await h.user('admin', { account: northwind.id });
 const operator = await h.user('operator', { account: northwind.id });
 const viewer = await h.user('viewer', { account: northwind.id });
 const invited: string[] = [];
@@ -99,13 +100,20 @@ describe('account members', () => {
     expect(h.writes('/iam/resource_groups')).toHaveLength(0);
   });
 
-  test('writes need zone:manage on the account', async () => {
+  test('writes need credential:manage, which an account-scoped admin does not hold', async () => {
     const roles = (await owner.get(`${base(northwind.id)}/options`)).body.roles;
     const body = { email: 'nobody@example.com', kind: 'roles', roles: [roles[0].id] };
+    const before = h.writes('/members').length;
     expect((await viewer.post(base(northwind.id), body)).status).toBe(403);
     expect((await operator.post(base(northwind.id), body)).status).toBe(403);
+    // An account admin may read the members, but inviting one would hand out access beyond FlareHub's own scoping.
+    expect((await accountAdmin.get(base(northwind.id))).status).toBe(200);
+    expect((await accountAdmin.post(base(northwind.id), body)).status).toBe(403);
     const someone = (await owner.get(base(northwind.id))).body.members[0];
     expect((await operator.del(`${base(northwind.id)}/${someone.id}`)).status).toBe(403);
+    expect((await accountAdmin.del(`${base(northwind.id)}/${someone.id}`)).status).toBe(403);
+    expect((await accountAdmin.put(`${base(northwind.id)}/${someone.id}`, { kind: 'roles', roles: [roles[0].id] })).status).toBe(403);
+    expect(h.writes('/members')).toHaveLength(before);
   });
 
   test('invites a colleague with roles', async () => {
