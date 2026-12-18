@@ -5,6 +5,8 @@ export const zhCNDevProducts = {
   nav_secretsStore: "Secrets Store",
   dp_unavailable: "该账户无法使用 {{product}}",
   dp_unavailableHint: "Cloudflare 拒绝在此显示 {{product}}：可能是账户或套餐未开通该产品，也可能是所存凭据没有对应权限。Cloudflare 给出的原因：",
+  dp_notSubscribed: "该账户未订阅 {{product}}",
+  dp_notSubscribedHint: "{{product}} 是付费附加产品。请先在 Cloudflare 控制台为该账户订阅，再刷新本页。Cloudflare 的答复：",
 
   // Hyperdrive
   hd_pageDescription: "为 Worker 连接 PostgreSQL 与 MySQL 数据库提供连接池和查询缓存，省去每次回源的长途往返。",

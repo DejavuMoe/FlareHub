@@ -25,7 +25,9 @@ export class FakeError extends Error {
     readonly code: number,
     message: string,
     /** Skip the artificial latency for this answer. */
-    readonly instant = false
+    readonly instant = false,
+    /** The envelope's `messages`, for the few refusals that put their reason there. */
+    readonly messages: Array<{ code: number; message: string }> = []
   ) {
     super(message);
     this.name = 'FakeError';
@@ -168,8 +170,8 @@ export function ok(
 }
 
 /** Cloudflare error envelope as a `Response` (handlers may also `throw new FakeError(...)`). */
-export function errorResponse(status: number, code: number, message: string): Response {
-  return jsonResponse({ success: false, errors: [{ code, message }], messages: [], result: null }, status);
+export function errorResponse(status: number, code: number, message: string, messages: Array<{ code: number; message: string }> = []): Response {
+  return jsonResponse({ success: false, errors: [{ code, message }], messages, result: null }, status);
 }
 
 /** Throws a Cloudflare-style error; never returns. */
@@ -408,7 +410,7 @@ export const dispatch: FetchLike = async (input, init) => {
       // setting by setting, and dozens of delayed errors would hide the error state for seconds.
       if (!err.instant) await delay();
       if (handled && method !== 'GET') for (const hook of writeHooks) hook(handled, err.status);
-      return errorResponse(err.status, err.code, err.message);
+      return errorResponse(err.status, err.code, err.message, err.messages);
     }
     const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
     stats.crashes.push(`${method} ${path}: ${message}`);

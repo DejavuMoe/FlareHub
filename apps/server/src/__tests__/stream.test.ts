@@ -36,9 +36,16 @@ describe('Cloudflare Stream', () => {
     const res = await viewer.get(nw);
     expect(res.body).toMatchObject({ available: true, usage: { videoCount: 6, minutesLimit: 10_000 } });
     const refused = await owner.get(base(kite.id));
-    expect(refused.body.available).toBe(false);
-    expect(refused.body.message).toContain('not enabled');
+    expect(refused.body).toEqual({
+      available: false, notSubscribed: true,
+      message: '10002: Authorization Failure: The authentication credentials are not authorized to perform the request. Verify the credentials and try again.; 10002: Cloudflare Stream not enabled',
+    });
     expect((await owner.get(`${base(kite.id)}/live-inputs`)).status).toBe(502);
+    // The same code without the "not enabled" note is a credential problem, not a missing subscription.
+    const restore = h.override('GET', /\/stream\/storage-usage$/, () => h.cfError(403, 10002, 'Authorization Failure'));
+    const denied = await owner.get(base(northwind.id));
+    restore();
+    expect(denied.body).toEqual({ available: false, message: '10002: Authorization Failure' });
     expect((await viewer.get(base(aurora.id))).status).toBeGreaterThanOrEqual(403);
   });
 

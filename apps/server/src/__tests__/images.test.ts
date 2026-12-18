@@ -43,8 +43,14 @@ describe('Cloudflare Images', () => {
     expect(res.body).toEqual({ available: true, stats: { current: 30, allowed: 100_000 } });
     const refused = await owner.get(base(kite.id));
     expect(refused.status).toBe(200);
-    expect(refused.body.available).toBe(false);
-    expect(refused.body.message).toContain('not enabled');
+    expect(refused.body).toEqual({
+      available: false, notSubscribed: true, message: '5403: The given account is not valid or is not authorized to access this service',
+    });
+    // Any other refusal (a token without the Images permission) is still "unavailable", without the subscription hint.
+    const restore = h.override('GET', /\/images\/v1\/stats$/, () => h.cfError(403, 10000, 'Authentication error'));
+    const denied = await owner.get(base(kite.id));
+    restore();
+    expect(denied.body).toEqual({ available: false, message: '10000: Authentication error' });
     expect((await viewer.get(base(aurora.id))).status).toBeGreaterThanOrEqual(403);
   });
 
@@ -200,6 +206,6 @@ describe('Cloudflare Images', () => {
   test('every call of an account without Images is refused by Cloudflare', async () => {
     const res = await owner.get(`${base(kite.id)}/images`);
     expect(res.status).toBe(502);
-    expect(res.body.error).toContain('not enabled');
+    expect(res.body.error).toContain('5403: The given account is not valid or is not authorized to access this service');
   });
 });

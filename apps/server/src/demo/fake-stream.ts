@@ -1,6 +1,6 @@
 import { accountById, type DemoAccount } from './data';
 import { demoArt } from './fake-images';
-import { fail, notFound, ok, raw, route, type FakeRequest } from './router';
+import { FakeError, fail, notFound, ok, raw, route, type FakeRequest } from './router';
 import { clone, hex, isoAgo, ms, newId, nowIso, rand } from './util';
 
 // ---------------------------------------------------------------------------------------
@@ -9,7 +9,7 @@ import { clone, hex, isoAgo, ms, newId, nowIso, rand } from './util';
 // growing pctComplete → ready), so a page polling the list sees an upload finish. Thumbnails are inline SVGs; the
 // player and playback URLs name the account's customer subdomain, as Cloudflare's do. A direct upload URL points at
 // the demo server itself (`/api/__demo/stream-upload/…`, answered by `answerDemoStreamUpload`), so the browser's
-// upload is real but never leaves the machine. Error codes are the fake's own.
+// upload is real but never leaves the machine. Error codes are the fake's own, except the missing subscription.
 // ---------------------------------------------------------------------------------------
 
 interface Video {
@@ -144,9 +144,16 @@ function stateOf(account: DemoAccount): StreamState {
   return state;
 }
 
-/** Stream is a subscription: Kite Labs has none. */
+/**
+ * Stream is a subscription: Kite Labs has none. Answered as community reports show Cloudflare answering it (10002 in
+ * `errors`, "Cloudflare Stream not enabled" in `messages`); Cloudflare's docs do not list it. 10011 is Stream's
+ * "storage capacity exceeded", not this.
+ */
 function entitled(req: FakeRequest): StreamState {
-  if (req.account.key === 'kite') fail(403, 10011, 'Stream is not enabled for this account. Purchase a Stream subscription to use this API.');
+  if (req.account.key === 'kite') {
+    throw new FakeError(403, 10002, 'Authorization Failure: The authentication credentials are not authorized to perform the request. Verify the credentials and try again.',
+      false, [{ code: 10002, message: 'Cloudflare Stream not enabled' }]);
+  }
   return stateOf(req.account);
 }
 

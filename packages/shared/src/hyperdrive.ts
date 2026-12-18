@@ -114,6 +114,8 @@ export interface ProductUnavailable {
   available: false;
   /** Cloudflare's reason, sanitized. */
   message: string;
+  /** Cloudflare's answer says the account has no subscription to the product (Images, Stream). */
+  notSubscribed?: boolean;
 }
 
 export type HyperdriveOverview = { available: true; configs: HyperdriveConfig[] } | ProductUnavailable;
