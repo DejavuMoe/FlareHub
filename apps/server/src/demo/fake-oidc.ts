@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK, type JWTPayload } from 'jose';
+import { createLocalJWKSet, exportJWK, generateKeyPair, jwtVerify, SignJWT, type CryptoKey, type JWK, type JWTPayload } from 'jose';
 import type { SsoFetch } from '../auth/sso';
 
 /**
  * A small OpenID Connect provider that lives in memory: discovery, JWKS, an authorize endpoint, the token endpoint
- * (authorization code + PKCE S256, client_secret_basic or _post) and userinfo. Its signing keys are generated when it
+ * (authorization code + PKCE S256, client_secret_basic or _post), userinfo and an end-session endpoint (RP-initiated
+ * logout). Its signing keys are generated when it
  * is created and never written anywhere.
  *
  * The tests drive it directly (`authorize()` returns the redirect a browser would follow) and tamper with what it
@@ -97,6 +98,10 @@ export async function createFakeOidcProvider(options: FakeOidcOptions) {
     lastIdToken: null as string | null,
     /** Overrides the discovery document's issuer (a provider that claims to be someone else). */
     discoveryIssuer: null as string | null,
+    /** Publish `end_session_endpoint` in discovery (RP-initiated logout). */
+    endSession: true,
+    /** Subjects whose provider session was ended through the end-session endpoint (the demo page). */
+    signedOut: [] as string[],
 
     get currentKey(): SigningKey {
       return keys[0]!;
@@ -115,6 +120,7 @@ export async function createFakeOidcProvider(options: FakeOidcOptions) {
         token_endpoint: `${issuer}/token`,
         userinfo_endpoint: `${issuer}/userinfo`,
         jwks_uri: `${issuer}/jwks`,
+        ...(provider.endSession ? { end_session_endpoint: `${issuer}/logout` } : {}),
         response_types_supported: ['code'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['RS256'],
@@ -222,6 +228,35 @@ export async function createFakeOidcProvider(options: FakeOidcOptions) {
       const accessToken = randomBytes(16).toString('base64url');
       accessTokens.set(accessToken, code.identity);
       return json({ access_token: accessToken, token_type: 'Bearer', expires_in: 300, id_token: await provider.idToken(code.identity, code.nonce) });
+    },
+
+    /**
+     * The end-session endpoint a browser is sent to when signing out of FlareHub: checks the hint names a token this
+     * provider issued to the client, then returns to the registered address like a real provider. Without a usable
+     * return address it shows a plain "signed out" page.
+     */
+    async answerEndSession(request: Request): Promise<Response> {
+      const params = new URL(request.url).searchParams;
+      const hint = params.get('id_token_hint');
+      let subject: string | null = null;
+      if (hint) {
+        try {
+          const { payload } = await jwtVerify(hint, createLocalJWKSet({ keys: keys.map((key) => key.jwk) }), {
+            issuer,
+            audience: options.clientId,
+            // A hint may have expired by the time the user signs out; it still names the session to end.
+            currentDate: new Date(0),
+          });
+          subject = typeof payload.sub === 'string' ? payload.sub : null;
+        } catch {
+          return new Response('Invalid id_token_hint', { status: 400 });
+        }
+      }
+      if (params.get('client_id') && params.get('client_id') !== options.clientId) return new Response('Unknown client_id', { status: 400 });
+      if (subject) provider.signedOut.push(subject);
+      const back = params.get('post_logout_redirect_uri');
+      if (back) return new Response(null, { status: 302, headers: { Location: back, 'Cache-Control': 'no-store' } });
+      return new Response('Signed out of the demo identity provider.', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     },
 
     /**

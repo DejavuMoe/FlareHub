@@ -22,7 +22,8 @@ import { db, sqlite } from '../db';
 import { userPasskeys, userRoleBindings, users } from '../db/schema';
 import { recordAudit } from '../audit/logger';
 import { loadPrincipal, serializePrincipal } from '../auth/rbac';
-import { createSession, lookupSession, requireAuth, requireSession, revokeCurrentSession, revokeUserSessions } from '../auth/session';
+import { createSession, currentSessionIdToken, lookupSession, requireAuth, requireSession, revokeCurrentSession, revokeUserSessions } from '../auth/session';
+import { oidcLogoutUrl } from '../auth/oidc';
 import { findAccessToken, revokeAllAccessTokens } from '../auth/access-tokens';
 import { revokeAllMcpTokens } from '../mcp/tokens';
 import {
@@ -251,6 +252,8 @@ export const authRoutes = new Hono<AppEnv>()
 
   .post('/logout', async (c) => {
     const session = await lookupSession(c);
+    // Read before the session row (and the ID token stored with it) is deleted.
+    const idToken = session.ok ? currentSessionIdToken(c) : null;
     await revokeCurrentSession(c);
     if (session.ok) {
       await recordAudit({
@@ -262,9 +265,11 @@ export const authRoutes = new Hono<AppEnv>()
         ip: clientIp(c),
       });
     }
+    // Signed in through OIDC: the provider's session ends too, or "Sign in with …" would let anyone at this browser back in.
+    const oidcLogout = idToken && config.sso.oidc ? await oidcLogoutUrl(config.sso.oidc, idToken) : null;
     // Behind Access the next page load would sign the user in again: their Access session has to end too.
-    if (config.sso.access && c.req.header(ACCESS_ASSERTION_HEADER)) return c.json({ ok: true, accessLogout: ACCESS_LOGOUT_PATH } satisfies LogoutResult);
-    return c.json({ ok: true } satisfies LogoutResult);
+    const accessLogout = config.sso.access && c.req.header(ACCESS_ASSERTION_HEADER) ? ACCESS_LOGOUT_PATH : null;
+    return c.json({ ok: true, ...(accessLogout ? { accessLogout } : {}), ...(oidcLogout ? { oidcLogout } : {}) } satisfies LogoutResult);
   })
 
   .get('/me', requireAuth, (c) => {

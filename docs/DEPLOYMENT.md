@@ -135,7 +135,7 @@ FlareHub 可以把登录交给外部身份提供方，支持两种方式，默�
 
 ### OIDC
 
-在身份提供方创建一个 Web 应用（OIDC 客户端），回调地址（Redirect URI）填 `<FLAREHUB_ORIGIN>/api/auth/oidc/callback`，例如 `https://flarehub.example.com/api/auth/oidc/callback`。然后在 `.env` 中配置：
+在身份提供方创建一个 Web 应用（OIDC 客户端），回调地址（Redirect URI）填 `<FLAREHUB_ORIGIN>/api/auth/oidc/callback`，例如 `https://flarehub.example.com/api/auth/oidc/callback`；登出后重定向地址（Post Logout Redirect URI）填 `<FLAREHUB_ORIGIN>/login`，例如 `https://flarehub.example.com/login`，见下方[联动登出](#联动登出)。然后在 `.env` 中配置：
 
 | 环境变量 | 说明 |
 | --- | --- |
@@ -149,9 +149,19 @@ FlareHub 可以把登录交给外部身份提供方，支持两种方式，默�
 | `FLAREHUB_OIDC_DEFAULT_ROLE` | 映射都不匹配时给的角色：`viewer`（默认）、`operator`、`admin`，或自定义角色的 ID 或名称；`none` 表示不给角色，此时登录被拒绝。开启角色同步且未设置时视为 `none` |
 | `FLAREHUB_OIDC_ROLE_CLAIM` | 用来挑选角色的声明，例如 `groups`，支持 `a.b` 形式的嵌套路径 |
 | `FLAREHUB_OIDC_ROLE_MAP` | `声明值=角色`，逗号分隔，按书写顺序取第一个匹配，例如 `flarehub-admins=admin,flarehub-ops=operator`；都不匹配时用默认角色 |
+| `FLAREHUB_OIDC_LOGOUT` | 在 FlareHub 退出时是否同时结束身份提供方的会话，默认 `true`（仅在提供方发现文档含 `end_session_endpoint` 时生效），设为 `false` 关闭 |
 | `FLAREHUB_OIDC_SYNC_ROLES` | `true` 时每次登录都按映射重新设定用户由单点登录管理的全局角色，见[角色同步](#角色同步)。默认 `false`，需要同时设置 `ROLE_CLAIM` 和 `ROLE_MAP` |
 
 FlareHub 会校验 state（一次有效，并与发起登录的浏览器绑定）、nonce、PKCE，以及 ID Token 的签名（使用提供方 JWKS，缓存 10 分钟，遇到未知密钥时重新获取，提供方轮换密钥无需重启）、`iss`、`aud`、`exp` 和 `iat`，只接受非对称签名算法。ID Token 不含邮箱时，会用 userinfo 端点补齐。第一次关联要求提供方给出 `email_verified: true`，不提供该声明的提供方需要在其设置中开启，否则只能由已关联的用户登录。提供方不可达、用户取消、邮箱域名不允许、用户被停用或尚未创建等情况，登录页都会给出对应的提示。
+
+#### 联动登出
+
+通过 OIDC 登录的用户在 FlareHub 中退出时，如果提供方的发现文档提供了 `end_session_endpoint`，浏览器会被带到该地址一并结束提供方的会话（OpenID Connect RP-Initiated Logout 1.0），随后由提供方送回 FlareHub 登录页。否则只退出 FlareHub，提供方仍处于登录状态，在同一浏览器中点「使用 <名称> 登录」会直接进入，在公用电脑上尤其需要注意。
+
+- 请求中带有 `id_token_hint`（本次登录得到的 ID Token）、`client_id` 和 `post_logout_redirect_uri=<FLAREHUB_ORIGIN>/login`。多数提供方（例如 Keycloak、Authentik、Okta）要求事先在客户端设置中登记这个登出后重定向地址，未登记时会显示错误页而不是回到 FlareHub。
+- 为此 FlareHub 会把 ID Token 与会话一起保存，使用主密钥加密（与 Cloudflare 凭据相同的 AES-256-GCM），会话结束或过期清理时一并删除；轮换主密钥时同样会重新加密。关闭该功能或提供方不支持时不会保存。
+- 提供方不支持、无法登记该地址，或不希望退出 FlareHub 时影响其他应用的登录状态时，设置 `FLAREHUB_OIDC_LOGOUT=false`。
+- 同时位于 Cloudflare Access 之后时，退出优先结束 Access 会话（否则下次打开页面会被 Access 立即重新登录）。
 
 ### Cloudflare Access
 

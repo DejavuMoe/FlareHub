@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto';
 import type { Capability } from '@flarehub/shared';
 import { config } from '../config';
 import { db, sqlite } from '../db';
-import { sessions } from '../db/schema';
-import { generateRandomToken, sha256Hex } from '../crypto/vault';
+import { sessions, sessionIdTokenAad } from '../db/schema';
+import { decryptSecret, encryptSecret, generateRandomToken, sha256Hex } from '../crypto/vault';
 import { hasCapability, loadPrincipal, type AuthPrincipal } from './rbac';
 import { authenticateAccessToken, hasAccessTokenHeader } from './access-tokens';
 import { clientIp } from '../lib/http';
@@ -21,9 +21,14 @@ export interface AppVariables {
   accessTokenId?: string;
 }
 
+/**
+ * Opens a session and sets its cookie. `oidcIdToken` is kept (encrypted, deleted with the session) when the session
+ * comes from an OIDC sign-in whose provider can be signed out of: it is the `id_token_hint` at logout.
+ */
 export async function createSession(
   c: Context,
-  userId: string
+  userId: string,
+  options: { oidcIdToken?: string } = {}
 ): Promise<{ sessionId: string; expiresAt: number }> {
   const rawToken = generateRandomToken('fhs_');
   const tokenHash = sha256Hex(rawToken);
@@ -39,6 +44,7 @@ export async function createSession(
     ip: clientIp(c),
     userAgent: c.req.header('user-agent') || null,
     createdAt: now,
+    oidcIdTokenEnc: options.oidcIdToken ? encryptSecret(options.oidcIdToken, sessionIdTokenAad(sessionId)) : null,
   });
 
   setCookie(c, SESSION_COOKIE_NAME, rawToken, {
@@ -50,6 +56,23 @@ export async function createSession(
   });
 
   return { sessionId, expiresAt };
+}
+
+/** The OIDC ID token stored with the request's session, if any (null when it cannot be decrypted). */
+export function currentSessionIdToken(c: Context): string | null {
+  const rawToken = getCookie(c, SESSION_COOKIE_NAME);
+  if (!rawToken) return null;
+  const row = db
+    .select({ id: sessions.id, oidcIdTokenEnc: sessions.oidcIdTokenEnc })
+    .from(sessions)
+    .where(eq(sessions.tokenHash, sha256Hex(rawToken)))
+    .get();
+  if (!row?.oidcIdTokenEnc) return null;
+  try {
+    return decryptSecret(row.oidcIdTokenEnc, sessionIdTokenAad(row.id));
+  } catch {
+    return null;
+  }
 }
 
 export async function revokeCurrentSession(c: Context): Promise<void> {

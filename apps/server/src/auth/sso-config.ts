@@ -38,6 +38,11 @@ export interface OidcSettings extends SsoPolicy {
   scopes: string;
   /** Shown on the sign-in button: "Sign in with <name>". */
   name: string;
+  /**
+   * Sign out of the provider too (RP-initiated logout) when its discovery document has an `end_session_endpoint`.
+   * On by default; `FLAREHUB_OIDC_LOGOUT=false` turns it off for providers that refuse an unregistered return URL.
+   */
+  logout: boolean;
 }
 
 export interface AccessSettings extends SsoPolicy {
@@ -156,6 +161,7 @@ function oidcSettings(env: Env, problems: string[]): OidcSettings | null {
     clientSecret: blank(env.FLAREHUB_OIDC_CLIENT_SECRET) ?? null,
     scopes: [...scopes].join(' '),
     name: name.slice(0, 40),
+    logout: flagValue(env, 'FLAREHUB_OIDC_LOGOUT', problems, true),
     ...policy(env, 'FLAREHUB_OIDC', problems),
   };
 }
