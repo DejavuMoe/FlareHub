@@ -245,7 +245,6 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
-  // Version 14 is reserved for a change in flight.
   {
     version: 14,
     name: 'dedicated R2 upload tokens for accounts connected with a Global API Key',
@@ -266,6 +265,16 @@ export const MIGRATIONS: Migration[] = [
           rejection TEXT
         );
         CREATE UNIQUE INDEX idx_r2_upload_tokens_account ON r2_upload_tokens(credential_id, cf_account_id);
+      `);
+    },
+  },
+  {
+    version: 15,
+    name: 'role bindings kept in step by single sign-on',
+    up(sqlite) {
+      // managed_by names the provider (oidc | access) whose sign-ins rewrite the binding; NULL is granted by hand.
+      sqlite.exec(`
+        ALTER TABLE user_role_bindings ADD COLUMN managed_by TEXT;
       `);
     },
   },

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { and, count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import {
@@ -62,7 +62,8 @@ function validateBindings(bindings: BindingInput[]): { error: string } | { norma
   return { normalized };
 }
 
-function insertBindings(userId: string, bindings: BindingInput[], now: number): void {
+/** `managed` maps a role id to the provider that keeps the user's global binding of that role in step. */
+function insertBindings(userId: string, bindings: BindingInput[], now: number, managed = new Map<string, string>()): void {
   for (const b of bindings) {
     db.insert(userRoleBindings)
       .values({
@@ -72,6 +73,7 @@ function insertBindings(userId: string, bindings: BindingInput[], now: number): 
         scopeType: b.scopeType,
         scopeId: b.scopeId ?? null,
         createdAt: now,
+        managedBy: b.scopeType === 'global' ? managed.get(b.roleId) ?? null : null,
       })
       .run();
   }
@@ -87,6 +89,7 @@ function listUsersWithBindings() {
       roleName: roles.name,
       scopeType: userRoleBindings.scopeType,
       scopeId: userRoleBindings.scopeId,
+      managedBy: userRoleBindings.managedBy,
     })
     .from(userRoleBindings)
     .innerJoin(roles, eq(userRoleBindings.roleId, roles.id))
@@ -120,7 +123,7 @@ function serializeIdentity(row: typeof userSsoIdentities.$inferSelect): SsoIdent
 
 function serializeUser(
   u: typeof users.$inferSelect,
-  bindings: { id: string; roleId: string; roleName: string; scopeType: string; scopeId: string | null }[],
+  bindings: { id: string; roleId: string; roleName: string; scopeType: string; scopeId: string | null; managedBy: string | null }[],
   ssoIdentities: SsoIdentityView[] = []
 ): UserView {
   return {
@@ -138,6 +141,7 @@ function serializeUser(
       roleName: b.roleName,
       scopeType: b.scopeType as ScopeType,
       scopeId: b.scopeId,
+      ...(b.managedBy ? { managedBy: b.managedBy as SsoProvider } : {}),
     })),
     ssoIdentities,
   };
@@ -300,8 +304,18 @@ export const rbacRoutes = new Hono<AppEnv>()
 
     const now = Date.now();
     sqlite.transaction(() => {
+      // A global binding single sign-on keeps in step stays the provider's while the admin keeps its role; a new or
+      // changed one is the admin's own (the next synced sign-in puts the provider's role back next to it).
+      const managed = new Map(
+        db
+          .select({ roleId: userRoleBindings.roleId, managedBy: userRoleBindings.managedBy })
+          .from(userRoleBindings)
+          .where(and(eq(userRoleBindings.userId, id), eq(userRoleBindings.scopeType, 'global'), isNotNull(userRoleBindings.managedBy)))
+          .all()
+          .map((row) => [row.roleId, row.managedBy!] as const)
+      );
       db.delete(userRoleBindings).where(eq(userRoleBindings.userId, id)).run();
-      insertBindings(id, checked.normalized, now);
+      insertBindings(id, checked.normalized, now, managed);
       db.update(users).set({ updatedAt: now }).where(eq(users.id, id)).run();
     })();
 

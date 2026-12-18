@@ -30,6 +30,7 @@ describe('database migrations', () => {
     expect(indexes(db, 'audit_logs')).toContain('idx_audit_actor_created');
     expect(indexes(db, 'd1_transfers')).toEqual(expect.arrayContaining(['idx_d1_transfers_database', 'idx_d1_transfers_status']));
     expect(indexes(db, 'r2_upload_tokens')).toContain('idx_r2_upload_tokens_account');
+    expect(columns(db, 'user_role_bindings')).toContain('managed_by');
     runMigrations(db);
     expect(schemaVersion(db)).toBe(latest);
   });

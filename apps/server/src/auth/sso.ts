@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { errors as joseErrors, type JWTPayload } from 'jose';
 import { BUILTIN_ROLE_IDS, type SsoErrorCode, type SsoProvider, type SsoStatusView } from '@flarehub/shared';
@@ -139,14 +139,23 @@ export function resolveRole(name: string): { id: string; name: string } | null {
   return { id: row.id, name: row.name };
 }
 
-/** The role a new account gets: the first mapped claim value it carries, otherwise the default role. */
-export function provisionRole(policy: SsoPolicy, claims: JWTPayload): string {
+/**
+ * The role a sign-in maps to: the first mapped claim value it carries (`value`), otherwise the default role. A null
+ * role means none: no mapping matched and there is no default.
+ */
+export function mappedRole(policy: SsoPolicy, claims: JWTPayload): { role: string | null; value: string | null } {
   if (policy.roleClaim) {
     const values = new Set(claimValues(claims, policy.roleClaim));
     const match = policy.roleMap.find((entry) => values.has(entry.value));
-    if (match) return match.role;
+    if (match) return { role: match.role, value: match.value };
   }
-  return policy.defaultRole;
+  return { role: policy.defaultRole, value: null };
+}
+
+/** Why a sign-in got the role it got, for the audit log. */
+function mappingReason(policy: SsoPolicy, value: string | null): string {
+  if (value !== null) return `${policy.roleClaim} contains "${value}"`;
+  return policy.roleClaim ? `no mapped ${policy.roleClaim} value, default role` : 'default role';
 }
 
 function displayNameFor(claims: JWTPayload, email: string): string {
@@ -229,6 +238,7 @@ export async function signInWithIdentity(c: Context, identity: VerifiedIdentity,
   }
 
   let user: UserRow | undefined;
+  let provisioned = false;
   if (linked) {
     user = db.select().from(users).where(eq(users.id, linked.userId)).get();
     if (!user) throw await refuse('not_provisioned', 'the linked user no longer exists');
@@ -257,10 +267,12 @@ export async function signInWithIdentity(c: Context, identity: VerifiedIdentity,
       });
     } else {
       if (!policy.autoProvision) throw await refuse('not_provisioned', 'no FlareHub user has this email address and automatic accounts are off');
-      const roleName = provisionRole(policy, identity.claims);
-      const role = resolveRole(roleName);
-      if (!role) throw await refuse('sso_misconfigured', `role "${roleName}" for new accounts does not exist`);
-      user = await provisionUser(identity, email, role.id);
+      const mapped = mappedRole(policy, identity.claims);
+      if (!mapped.role) throw await refuse('no_role', `no role for a new account: ${mappingReason(policy, null)} is none`);
+      const role = resolveRole(mapped.role);
+      if (!role) throw await refuse('sso_misconfigured', `role "${mapped.role}" for new accounts does not exist`);
+      user = await provisionUser(identity, email, role.id, policy.syncRoles);
+      provisioned = true;
       if (!user) throw await refuse('identity_conflict', 'the email address was taken by a concurrent sign-in');
       await recordAudit({
         actorUserId: user.id,
@@ -274,6 +286,26 @@ export async function signInWithIdentity(c: Context, identity: VerifiedIdentity,
   }
 
   if (user.status !== 'active') throw await refuse('account_disabled', 'the user is disabled', user.id);
+
+  // The Owner's access never depends on a provider; a new account already got its role above.
+  if (policy.syncRoles && !user.isOwner && !provisioned) {
+    const mapped = mappedRole(policy, identity.claims);
+    const role = mapped.role ? resolveRole(mapped.role) : null;
+    if (mapped.role && !role) throw await refuse('sso_misconfigured', `role "${mapped.role}" does not exist`, user.id);
+    const change = syncManagedRole(user.id, identity.provider, role?.id ?? null);
+    if (change) {
+      await recordAudit({
+        actorUserId: user.id,
+        action: 'auth.sso.role',
+        targetScope: 'global',
+        summary: `Role of ${user.email} synced from ${label}: ${change.from.join(', ') || 'none'} → ${role?.name ?? 'none'} (global; ${mappingReason(policy, mapped.value)})`,
+        status: 'ok',
+        ip,
+      });
+    }
+    // Taken out of every mapped group with no default role: the provider no longer grants any access here.
+    if (!role) throw await refuse('no_role', `no role: ${mappingReason(policy, null)} is none`, user.id);
+  }
 
   db.update(userSsoIdentities)
     .set({ lastLoginAt: Date.now(), ...(email ? { email } : {}) })
@@ -313,10 +345,39 @@ function linkIdentity(userId: string, identity: VerifiedIdentity, email: string)
 }
 
 /**
- * Creates an active user with one global binding and the identity already linked. The password is a random secret
- * nobody knows: the account signs in through single sign-on until an admin or the user sets one up otherwise.
+ * Makes the user's SSO-managed global binding grant `roleId` (none when null), leaving bindings granted by hand alone.
+ * Returns the role names it replaced when anything changed, null when the binding already matched.
  */
-async function provisionUser(identity: VerifiedIdentity, email: string, roleId: string): Promise<UserRow | undefined> {
+function syncManagedRole(userId: string, provider: SsoProvider, roleId: string | null): { from: string[] } | null {
+  return sqlite.transaction(() => {
+    const managed = db
+      .select({ id: userRoleBindings.id, roleId: userRoleBindings.roleId, managedBy: userRoleBindings.managedBy, roleName: roles.name })
+      .from(userRoleBindings)
+      .innerJoin(roles, eq(userRoleBindings.roleId, roles.id))
+      .where(and(eq(userRoleBindings.userId, userId), eq(userRoleBindings.scopeType, 'global'), isNotNull(userRoleBindings.managedBy)))
+      .all();
+    if (managed.length === 1 && managed[0]!.roleId === roleId) {
+      // Same role, now kept by the provider this sign-in came through.
+      if (managed[0]!.managedBy !== provider) db.update(userRoleBindings).set({ managedBy: provider }).where(eq(userRoleBindings.id, managed[0]!.id)).run();
+      return null;
+    }
+    if (!managed.length && !roleId) return null;
+    if (managed.length) db.delete(userRoleBindings).where(inArray(userRoleBindings.id, managed.map((row) => row.id))).run();
+    if (roleId) {
+      db.insert(userRoleBindings)
+        .values({ id: randomUUID(), userId, roleId, scopeType: 'global', scopeId: null, createdAt: Date.now(), managedBy: provider })
+        .run();
+    }
+    return { from: managed.map((row) => row.roleName) };
+  }).immediate();
+}
+
+/**
+ * Creates an active user with one global binding and the identity already linked. The password is a random secret
+ * nobody knows: the account signs in through single sign-on until an admin or the user sets one up otherwise. With
+ * synced roles the binding is marked as the provider's, so later sign-ins keep it in step.
+ */
+async function provisionUser(identity: VerifiedIdentity, email: string, roleId: string, managed: boolean): Promise<UserRow | undefined> {
   const passwordHash = await hashPassword(generateRandomToken());
   const userId = randomUUID();
   const now = Date.now();
@@ -334,7 +395,9 @@ async function provisionUser(identity: VerifiedIdentity, email: string, roleId: 
         updatedAt: now,
       })
       .run();
-    db.insert(userRoleBindings).values({ id: randomUUID(), userId, roleId, scopeType: 'global', scopeId: null, createdAt: now }).run();
+    db.insert(userRoleBindings)
+      .values({ id: randomUUID(), userId, roleId, scopeType: 'global', scopeId: null, createdAt: now, managedBy: managed ? identity.provider : null })
+      .run();
     db.insert(userSsoIdentities)
       .values({
         id: randomUUID(),

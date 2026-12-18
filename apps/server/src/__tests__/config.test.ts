@@ -76,7 +76,7 @@ describe('compose.yml', () => {
   const documented = new Set(
     [...(example.split('# Runtime overrides')[0] ?? '').matchAll(/^#?\s*(FLAREHUB_[A-Z0-9_]+)=/gm)].map((match) => match[1]),
   );
-  for (const setting of ['ALLOWED_DOMAINS', 'AUTO_PROVISION', 'DEFAULT_ROLE', 'ROLE_CLAIM', 'ROLE_MAP']) {
+  for (const setting of ['ALLOWED_DOMAINS', 'AUTO_PROVISION', 'DEFAULT_ROLE', 'ROLE_CLAIM', 'ROLE_MAP', 'SYNC_ROLES']) {
     documented.add(`FLAREHUB_ACCESS_${setting}`);
   }
   const passed = [...compose.matchAll(/^\s+(FLAREHUB_[A-Z0-9_]+): \$\{\1:-([^}]*)\}$/gm)];
