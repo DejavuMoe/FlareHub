@@ -14,6 +14,7 @@ import {
 } from '@simplewebauthn/server';
 import {
   BootstrapRequestSchema, BUILTIN_ROLE_IDS, ChangePasswordSchema, formatted, LoginSchema, type AccessTokenIdentity, type AuthStatusView,
+  type ChangePasswordResult,
   type LogoutResult, type MeResponse, type PasskeyView, type TotpSetupView,
 } from '@flarehub/shared';
 import { config } from '../config';
@@ -22,7 +23,8 @@ import { userPasskeys, userRoleBindings, users } from '../db/schema';
 import { recordAudit } from '../audit/logger';
 import { loadPrincipal, serializePrincipal } from '../auth/rbac';
 import { createSession, lookupSession, requireAuth, requireSession, revokeCurrentSession, revokeUserSessions } from '../auth/session';
-import { findAccessToken } from '../auth/access-tokens';
+import { findAccessToken, revokeAllAccessTokens } from '../auth/access-tokens';
+import { revokeAllMcpTokens } from '../mcp/tokens';
 import {
   buildTotp,
   decryptTotpSecret,
@@ -274,7 +276,10 @@ export const authRoutes = new Hono<AppEnv>()
   })
 
   // ---- Password ---------------------------------------------------------------------------
-  /** Changes the caller's password; every other session of the user is signed out. */
+  /**
+   * Changes the caller's password. Every other session of the user is signed out and every personal access token and
+   * MCP token is revoked: whoever may have learned the old password may also have made a token with it.
+   */
   .post('/password', requireAuth, requireSession, jsonBody(ChangePasswordSchema), async (c) => {
     const principal = c.get('principal');
     const body = c.req.valid('json');
@@ -292,12 +297,16 @@ export const authRoutes = new Hono<AppEnv>()
     }
     await db.update(users).set({ passwordHash: await hashPassword(body.newPassword), updatedAt: Date.now() }).where(eq(users.id, user.id));
     await revokeUserSessions(user.id);
+    const revokedAccessTokens = revokeAllAccessTokens(user.id);
+    const revokedMcpTokens = revokeAllMcpTokens(user.id);
     await createSession(c, user.id);
     await recordAudit({
       actorUserId: user.id, action: 'auth.password_change', targetScope: 'global',
-      summary: `User ${user.email} changed their password; other sessions signed out`, status: 'ok', ip,
+      summary: `User ${user.email} changed their password; other sessions signed out, `
+        + `${revokedAccessTokens} access token(s) and ${revokedMcpTokens} MCP token(s) revoked`,
+      status: 'ok', ip,
     });
-    return c.json({ ok: true });
+    return c.json({ ok: true, revokedAccessTokens, revokedMcpTokens } satisfies ChangePasswordResult);
   })
 
   // ---- TOTP 2FA --------------------------------------------------------------------------

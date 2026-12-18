@@ -65,6 +65,13 @@ export function revokeAccessToken(userId: string, id: string): TokenRow | null {
     .returning().get() ?? null;
 }
 
+/** Revokes every live token of the user (a password change does this); how many there were. */
+export function revokeAllAccessTokens(userId: string): number {
+  return db.update(personalAccessTokens).set({ revokedAt: Date.now() })
+    .where(and(eq(personalAccessTokens.userId, userId), isNull(personalAccessTokens.revokedAt)))
+    .returning({ id: personalAccessTokens.id }).all().length;
+}
+
 export function findAccessToken(id: string): TokenRow | null {
   return db.select().from(personalAccessTokens).where(eq(personalAccessTokens.id, id)).get() ?? null;
 }

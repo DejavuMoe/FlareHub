@@ -114,6 +114,13 @@ export function revokeMcpToken(userId: string, id: string) {
     .returning({ id: mcpTokens.id, name: mcpTokens.name, tokenPrefix: mcpTokens.tokenPrefix }).get() ?? null;
 }
 
+/** Revokes every live MCP token of the user (a password change does this); how many there were. */
+export function revokeAllMcpTokens(userId: string): number {
+  return db.update(mcpTokens).set({ revokedAt: Date.now() })
+    .where(and(eq(mcpTokens.userId, userId), isNull(mcpTokens.revokedAt)))
+    .returning({ id: mcpTokens.id }).all().length;
+}
+
 export async function loadMcpIdentity(token: TokenRow | undefined): Promise<McpIdentity | null> {
   if (!token || token.revokedAt !== null || (token.expiresAt !== null && token.expiresAt <= Date.now())) return null;
   const owner = await loadPrincipal(token.userId);
