@@ -231,7 +231,7 @@ export function diffConfigs(beforeRaw: unknown, afterRaw: unknown): ZarazChange[
 
 /** What changed from version `from` to version `to` (usually the one published before it). */
 export async function getZarazDiff(ctx: ZoneContext, from: number, to: number): Promise<ZarazDiff> {
-  const res = await optional(() => cfFetch<unknown>(ctx.auth, `${zarazPath(ctx, '/history/configs')}?ids=${from}&ids=${to}`, { priority: ctx.priority }));
+  const res = await optional(() => cfFetch<unknown>(ctx.auth, zarazPath(ctx, '/history/configs'), { priority: ctx.priority, query: { ids: [from, to] } }));
   const records = obj(res?.result);
   const older = obj(records[String(from)]);
   const newer = obj(records[String(to)]);
