@@ -9,7 +9,7 @@ import { EmptyState, SkeletonBlock } from '../components/layout';
 import { AccountPage } from '../components/platform-ui';
 import { ErrorNotice } from '../components/ui';
 import { Segmented } from '../components/workbench-ui';
-import { gatewayApi, gatewayKeys, zeroTrustUrl } from '../lib/api-gateway';
+import { gatewayApi, gatewayKeys, ZERO_TRUST_PAGES, zeroTrustUrl } from '../lib/api-gateway';
 import { GATEWAY_WRITE, RULE_VIEWS, VIEW_FILTER, type RuleView } from './gateway/common';
 import { ListsView } from './gateway/lists-view';
 import { LocationsView } from './gateway/locations-view';
@@ -63,12 +63,14 @@ function Overview({ accountId, onOpen }: { accountId: string; onOpen: (view: Rul
       </div>;
     })}
     {tile(t('gw_locations'), locations.data?.locations.length, null, MapPinIcon)}
-    <a className="panel fh-stat col-span-2 cursor-pointer text-left transition-colors hover:bg-kumo-tint md:col-span-1" href={zeroTrustUrl(accountId, '/analytics/gateway')}
-      target="_blank" rel="noreferrer noopener">
+    <div className="panel fh-stat col-span-2 md:col-span-1">
       <span className="fh-stat-label"><ArrowSquareOutIcon size={14} aria-hidden />{t('gw_analytics')}</span>
-      <span className="text-sm text-kumo-default">{t('gw_analyticsLink')}</span>
+      <span className="flex flex-wrap gap-x-3 text-sm">
+        <a className="text-kumo-link hover:underline" href={zeroTrustUrl(accountId, ZERO_TRUST_PAGES.gatewayLogs)} target="_blank" rel="noreferrer noopener">{t('gw_activityLog')}</a>
+        <a className="text-kumo-link hover:underline" href={zeroTrustUrl(accountId, ZERO_TRUST_PAGES.analytics)} target="_blank" rel="noreferrer noopener">{t('gw_analyticsDashboards')}</a>
+      </span>
       <span className="text-xs text-kumo-subtle">{t('gw_analyticsHint')}</span>
-    </a>
+    </div>
   </div>;
 }
 
