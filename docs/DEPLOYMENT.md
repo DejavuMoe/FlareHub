@@ -206,6 +206,10 @@ docker compose up -d
 
 提醒和告警会进入拥有凭证管理权限的用户的站内收件箱；在「通知」页为渠道勾选凭证告警（`credential.attention`）后，也会推送到 Telegram、飞书、Slack、Discord 或 Webhook。
 
+### Global API Key 账户的 R2 大文件上传
+
+界面上传超过 10 MiB 的 R2 文件时，FlareHub 经 R2 的 S3 API 分片上传，需要 S3 凭据，而 Global API Key 没有。拥有凭证管理权限的用户可在上传对话框中为该账户创建一个专用用户 API 令牌（名称为「FlareHub R2 uploads — 账户名」，仅含该账户全部存储桶的 Workers R2 Storage Bucket Item Write 权限），其值加密保存在数据库中，只用于分片上传签名。令牌在 Cloudflare 被删除、停用或轮换后，上传会提示令牌失效，在同一处替换即可；移除令牌或删除该凭证时会一并在 Cloudflare 删除它。
+
 ## 历史数据保留期
 
 为了让数据库不会无限增长，服务启动一分钟后以及此后每天会清理一次超过保留期的历史记录，并执行 `PRAGMA optimize`。保留期以天为单位，通过环境变量调整，设为 `0` 表示该类记录永久保留。
@@ -268,7 +272,7 @@ docker compose stop flarehub
 docker compose run --rm --no-deps --entrypoint bun flarehub /app/apps/server/src/cli/rotate-key.ts
 ```
 
-CLI 在一个 SQLite 事务内重加密 Cloudflare 凭证、TOTP 密钥、通知渠道配置和审批请求密文。文件模式会更新 `master.key`。环境变量模式下 stdout 会显示新密钥，须在私密终端执行并在启动前更新部署中的 `FLAREHUB_MASTER_KEY`。数据库提交和密钥持久化分两步完成。如果轮换中断或密钥写入失败，请保持服务停止并从轮换前的成套备份恢复，再重试。
+CLI 在一个 SQLite 事务内重加密 Cloudflare 凭证、R2 上传专用令牌、TOTP 密钥、通知渠道配置和审批请求密文。文件模式会更新 `master.key`。环境变量模式下 stdout 会显示新密钥，须在私密终端执行并在启动前更新部署中的 `FLAREHUB_MASTER_KEY`。数据库提交和密钥持久化分两步完成。如果轮换中断或密钥写入失败，请保持服务停止并从轮换前的成套备份恢复，再重试。
 
 成功后运行 `docker compose up -d`，确认凭证读取和通知正常，并备份新数据库与新密钥。从源码部署时，可在相同配置、服务已停止的情况下运行 `pnpm --filter @flarehub/server key:rotate`。
 

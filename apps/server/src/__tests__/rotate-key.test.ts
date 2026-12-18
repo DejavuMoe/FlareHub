@@ -47,6 +47,9 @@ test('the rotation CLI re-encrypts every encrypted column and preserves plain ap
     sqlite.run(`INSERT INTO d1_transfers (id, kind, cf_account_id, database_id, database_name, status, phase, audit_summary,
       signed_url_enc, started_at, finished_at) VALUES ('job', 'export', 'account', 'db', 'orders', 'succeeded', 'done', 'test', ?, 0, 0)`,
       [encryptSecret(exportUrl, 'd1_transfers:job:signed_url', oldKey)]);
+    const uploadTokenAad = 'r2_upload_tokens:upload-token:account:token-id';
+    sqlite.run(`INSERT INTO r2_upload_tokens (id, credential_id, cf_account_id, token_id, token_name, encrypted_value, created_at)
+      VALUES ('upload-token', 'cred', 'account', 'token-id', 'FlareHub R2 uploads', ?, 0)`, [encryptSecret('r2-token-value', uploadTokenAad, oldKey)]);
 
     rotate();
     const newKey = readKey();
@@ -66,6 +69,9 @@ test('the rotation CLI re-encrypts every encrypted column and preserves plain ap
     expect(approval.get('legacy')?.request_payload_json).toBe(plainPayload);
     const job = sqlite.query<{ signed_url_enc: string }, []>('SELECT signed_url_enc FROM d1_transfers').get()!;
     expect(decryptSecret(job.signed_url_enc, 'd1_transfers:job:signed_url', newKey)).toBe(exportUrl);
+    const uploadToken = sqlite.query<{ encrypted_value: string }, []>('SELECT encrypted_value FROM r2_upload_tokens').get()!;
+    expect(decryptSecret(uploadToken.encrypted_value, uploadTokenAad, newKey)).toBe('r2-token-value');
+    expect(() => decryptSecret(uploadToken.encrypted_value, uploadTokenAad, oldKey)).toThrow();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

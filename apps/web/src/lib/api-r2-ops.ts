@@ -5,7 +5,7 @@
 import {
   planR2Multipart,
   type CompleteR2MultipartInput, type CreateR2MultipartInput, type R2StorageClass, type EnableR2SippyInput, type R2CompletedUpload, type R2IncompleteUpload, type R2MultipartSupport,
-  type R2MultipartUpload, type R2SippyStatus, type R2UploadedPart, type R2Usage,
+  type R2MultipartUpload, type R2SippyStatus, type R2UploadedPart, type R2UploadToken, type R2Usage,
 } from '@flarehub/shared';
 import { ApiError, api, endpoint, qs } from './api';
 import type { BucketRef } from './api-storage';
@@ -27,6 +27,9 @@ export const r2OpsKeys = {
 export const r2OpsApi = {
   usage: (accountId: string, signal?: AbortSignal) => api<R2Usage>(base(accountId) + '/usage', { signal }),
   multipartSupport: (accountId: string, signal?: AbortSignal) => api<R2MultipartSupport>(base(accountId) + '/multipart', { signal }),
+  /** Global API Key only: the dedicated R2 token large uploads are signed with (credential:manage). */
+  createUploadToken: (accountId: string) => api<{ uploadToken: R2UploadToken }>(base(accountId) + '/upload-token', { method: 'POST' }),
+  removeUploadToken: (accountId: string) => api<{ removed: true; alreadyGone: boolean }>(base(accountId) + '/upload-token', { method: 'DELETE' }),
   sippy: (accountId: string, ref: BucketRef, signal?: AbortSignal) =>
     api<{ sippy: R2SippyStatus }>(bucketBase(accountId, ref) + '/sippy' + jq(ref), { signal }),
   enableSippy: (accountId: string, ref: BucketRef, input: EnableR2SippyInput) =>
