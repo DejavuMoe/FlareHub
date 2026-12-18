@@ -707,7 +707,7 @@ function StreamConsole({ accountId, view, onView, dialog, onDialog }: {
   const overview = useOverview(accountId);
   if (overview.isPending) return <><SkeletonBlock className="h-28 rounded-xl" /><SkeletonBlock className="h-96 rounded-xl" /></>;
   if (overview.isError) return <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />;
-  if (!overview.data.available) return <ProductUnavailable product="Cloudflare Stream" message={overview.data.message} />;
+  if (!overview.data.available) return <ProductUnavailable product="Cloudflare Stream" message={overview.data.message} notSubscribed={overview.data.notSubscribed} />;
   const count = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 0 }).format(n);
   const { usage } = overview.data;
   return <>

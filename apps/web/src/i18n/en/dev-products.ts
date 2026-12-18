@@ -5,6 +5,8 @@ export const enDevProducts = {
   nav_secretsStore: "Secrets Store",
   dp_unavailable: "{{product}} isn't available on this account",
   dp_unavailableHint: "Cloudflare refused to show {{product}} here. The product may not be enabled on the account or its plan, or the stored credential lacks permission for it. Cloudflare's reason:",
+  dp_notSubscribed: "This account has no {{product}} subscription",
+  dp_notSubscribedHint: "{{product}} is a paid add-on. Subscribe to it for this account in the Cloudflare dashboard, then reload this page. Cloudflare's answer:",
 
   // Hyperdrive
   hd_pageDescription: "Pooled, cached connections from Workers to your PostgreSQL and MySQL databases, so queries skip the long trip to the origin.",

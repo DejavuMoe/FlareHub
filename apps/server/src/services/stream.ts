@@ -10,7 +10,7 @@ import {
 import { CloudflareApiError, cfFetch, cfSend, cfSendOk, readEnvelope } from '../cloudflare/client';
 import { ApiError } from '../lib/errors';
 import { accountPath, auditedWrite, type AccountContext } from './dev-platform';
-import { unavailable } from './dev-products';
+import { unavailable, type SubscriptionRefusal } from './dev-products';
 import type { Actor } from './zone-context';
 
 /**
@@ -104,6 +104,14 @@ const notFound = (err: unknown, what: string): never => {
   throw err;
 };
 
+/**
+ * An account without Stream. Not in Cloudflare's docs; from community reports and live API sweeps: HTTP 403 with
+ * `errors` [10002 "Authorization Failure…"] and `messages` [10002 "Cloudflare Stream not enabled"]. 10002 alone is
+ * also what a credential without Stream access can get, so only the "not enabled" wording (or a subscription
+ * mention) counts, never the code by itself.
+ */
+export const STREAM_NOT_SUBSCRIBED: SubscriptionRefusal = { codes: [], pattern: /\bnot enabled\b|\bsubscription\b/i };
+
 /** Stored minutes against the allowance, or why the account cannot use Stream. */
 export async function streamOverview(ctx: AccountContext): Promise<StreamOverview> {
   try {
@@ -114,7 +122,7 @@ export async function streamOverview(ctx: AccountContext): Promise<StreamOvervie
       usage: { videoCount: num(usage.videoCount) ?? 0, minutes: num(usage.totalStorageMinutes) ?? 0, minutesLimit: num(usage.totalStorageMinutesLimit) },
     };
   } catch (err) {
-    return unavailable(ctx, err);
+    return unavailable(ctx, err, STREAM_NOT_SUBSCRIBED);
   }
 }
 

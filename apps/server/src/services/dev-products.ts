@@ -7,13 +7,32 @@ import type { AccountContext } from './dev-platform';
  * Helpers shared by the newer developer products (Hyperdrive, Vectorize, Secrets Store).
  */
 
+/** How Cloudflare says an account has no subscription to a paid product, beyond the refusal's HTTP status. */
+export interface SubscriptionRefusal {
+  /** Error codes that mean exactly that. */
+  codes: readonly number[];
+  /** Wording that means that, in an error or in the envelope's `messages`. */
+  pattern: RegExp;
+}
+
+/** Whether a refusal says the account lacks the product's subscription (rather than, say, the token its permission). */
+export function isSubscriptionRefusal(err: unknown, refusal: SubscriptionRefusal): boolean {
+  if (!(err instanceof CloudflareApiError) || (err.status !== 403 && err.status !== 402)) return false;
+  const said = [...err.errors, ...err.messages];
+  return said.some((entry) => refusal.codes.includes(Number(entry.code)) || refusal.pattern.test(entry.message));
+}
+
 /**
  * Cloudflare's refusal to read a product at all (403: not enabled for the account, a plan that lacks it, or a token
  * without the product's permission) as an "unavailable" answer the page can explain; anything else is rethrown.
+ * With `refusal`, an answer that matches it is flagged `notSubscribed`, and the envelope's `messages` (where Stream
+ * says "not enabled") are part of the message.
  */
-export function unavailable(ctx: AccountContext, err: unknown): ProductUnavailable {
+export function unavailable(ctx: AccountContext, err: unknown, refusal?: SubscriptionRefusal): ProductUnavailable {
   if (err instanceof CloudflareApiError && (err.status === 403 || err.status === 402)) {
-    return { available: false, message: sanitizeUpstreamMessage(err, [ctx.auth.secret]) };
+    const notes = err.messages.map((entry) => `${entry.code}: ${entry.message}`).filter((note) => !err.message.includes(note));
+    const message = sanitizeUpstreamMessage([err.message, ...notes].join('; '), [ctx.auth.secret]);
+    return refusal && isSubscriptionRefusal(err, refusal) ? { available: false, message, notSubscribed: true } : { available: false, message };
   }
   throw err;
 }

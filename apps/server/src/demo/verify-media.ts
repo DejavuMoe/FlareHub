@@ -14,7 +14,8 @@ export async function verifyMedia(ctx: VerifyContext): Promise<void> {
     const images = await ctx.get(im);
     const stream = await ctx.get(st);
     if (account.name === 'Kite Labs') {
-      ctx.check(images?.available === false && stream?.available === false, 'Kite Labs is told it has no Images or Stream subscription', JSON.stringify({ images, stream }).slice(0, 200));
+      ctx.check(images?.available === false && images.notSubscribed === true && stream?.available === false && stream.notSubscribed === true,
+        'Kite Labs is told it has no Images or Stream subscription', JSON.stringify({ images, stream }).slice(0, 200));
       continue;
     }
     ctx.check(images?.available === true && images.stats?.allowed > 0, `${account.name}: Images usage`, JSON.stringify(images).slice(0, 160));

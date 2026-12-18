@@ -66,7 +66,9 @@ export class CloudflareApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly errors: CfApiMessage[] = []
+    readonly errors: CfApiMessage[] = [],
+    /** The envelope's `messages` of a refused call (sanitized); some APIs give the reason there (Stream). */
+    readonly messages: CfApiMessage[] = []
   ) {
     super(message);
     this.name = 'CloudflareApiError';
@@ -322,7 +324,7 @@ export async function readEnvelope<T>(res: Response, auth: CfAuth): Promise<CfEn
 
   if (!res.ok || envelope.success === false) {
     const errors = sanitizeErrors(envelope.errors, [auth.secret]);
-    throw new CloudflareApiError(describeErrors(errors, `HTTP ${res.status}`), res.status, errors);
+    throw new CloudflareApiError(describeErrors(errors, `HTTP ${res.status}`), res.status, errors, sanitizeErrors(envelope.messages, [auth.secret]));
   }
   const errors = sanitizeErrors(envelope.errors, [auth.secret]);
 

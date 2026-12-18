@@ -435,7 +435,7 @@ function ImagesConsole({ accountId, view, onView, uploading, onUploading }: {
   const overview = useOverview(accountId);
   if (overview.isPending) return <><SkeletonBlock className="h-28 rounded-xl" /><SkeletonBlock className="h-96 rounded-xl" /></>;
   if (overview.isError) return <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />;
-  if (!overview.data.available) return <ProductUnavailable product="Cloudflare Images" message={overview.data.message} />;
+  if (!overview.data.available) return <ProductUnavailable product="Cloudflare Images" message={overview.data.message} notSubscribed={overview.data.notSubscribed} />;
   const count = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage).format(n);
   const { stats } = overview.data;
   return <>
