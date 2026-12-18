@@ -34,6 +34,18 @@ export type LocationList = { locations: GatewayLocation[] };
 /** Zero Trust dashboard pages FlareHub links to for what it does not show (analytics, logs, setup). */
 export const zeroTrustUrl = (accountId: string, path = '') => `https://one.dash.cloudflare.com/${encodeURIComponent(accountId)}${path}`;
 
+/**
+ * Paths for `zeroTrustUrl`, each a route of Cloudflare's published Zero Trust dashboard route list (cloudflare-docs
+ * `src/content/dash-routes/zero-trust.json`, the list its docs check every "Go to" deep link against, where they read
+ * `https://one.dash.cloudflare.com/?to=/:account/logs/gateway` and so on). There is no `/analytics/gateway` page.
+ */
+export const ZERO_TRUST_PAGES = {
+  /** Logs > Gateway: the DNS, network and HTTP activity logs. */
+  gatewayLogs: '/logs/gateway',
+  /** Analytics overview, with the DNS query, HTTP request and network session dashboards under it. */
+  analytics: '/analytics/overview',
+} as const;
+
 export const gatewayApi = {
   status: (accountId: string, signal?: AbortSignal) => api<GatewayStatus>(base(accountId), { signal }),
 
