@@ -12,12 +12,20 @@ export interface SsoPolicy {
   allowedDomains: string[];
   /** Create a FlareHub user for a verified email nobody has yet. Off by default. */
   autoProvision: boolean;
-  /** Role given to an automatically created user when no mapping matches: `viewer`, `operator`, `admin`, a role id or a custom role name. */
-  defaultRole: string;
-  /** Claim (dotted path, e.g. `groups` or `custom.groups`) whose values pick the role of an automatically created user. */
+  /**
+   * Role given when no mapping matches: `viewer`, `operator`, `admin`, a role id or a custom role name. Null (`none`,
+   * or left unset while roles are synced) means no role: such a sign-in is refused.
+   */
+  defaultRole: string | null;
+  /** Claim (dotted path, e.g. `groups` or `custom.groups`) whose values pick the role. */
   roleClaim: string | null;
-  /** `claim value → role`, first match wins. Only used when an account is created; later changes are made in FlareHub. */
+  /** `claim value → role`, first match wins. Used when an account is created, and on every sign-in with `syncRoles`. */
   roleMap: Array<{ value: string; role: string }>;
+  /**
+   * Recompute the role on every sign-in and keep the user's SSO-managed global binding in step. Off by default:
+   * then the mapping only applies when an account is created and later changes are made in FlareHub.
+   */
+  syncRoles: boolean;
 }
 
 export interface OidcSettings extends SsoPolicy {
@@ -54,12 +62,13 @@ const OWNER_ROLE_NAMES = new Set(['owner', 'role_owner']);
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 const CLAIM_PATH = /^[A-Za-z0-9_:\-./]{1,100}$/;
 
-function flagValue(env: Env, name: string, problems: string[]): boolean {
+function flagValue(env: Env, name: string, problems: string[], fallback = false): boolean {
   const raw = blank(env[name])?.toLowerCase();
-  if (raw === undefined || raw === 'false') return false;
+  if (raw === undefined) return fallback;
+  if (raw === 'false') return false;
   if (raw === 'true') return true;
   problems.push(`${name}: must be true or false (got "${env[name]}")`);
-  return false;
+  return fallback;
 }
 
 function list(value: string | undefined): string[] {
@@ -97,12 +106,23 @@ function policy(env: Env, prefix: string, problems: string[]): SsoPolicy {
     roleMap.push({ value, role: role(`${prefix}_ROLE_MAP`, target, 'viewer', problems) });
   }
   if (roleMap.length && !roleClaim) problems.push(`${prefix}_ROLE_MAP: set ${prefix}_ROLE_CLAIM to the claim the values come from`);
+  const syncRoles = flagValue(env, `${prefix}_SYNC_ROLES`, problems);
+  if (syncRoles && (!roleClaim || !roleMap.length)) {
+    problems.push(`${prefix}_SYNC_ROLES: set ${prefix}_ROLE_CLAIM and ${prefix}_ROLE_MAP, the roles to keep in step with the provider`);
+  }
+  // `none` gives no role. With synced roles an unset default means none as well: whoever the provider puts in no
+  // mapped group gets no access, instead of quietly keeping a viewer role.
+  const rawDefault = blank(env[`${prefix}_DEFAULT_ROLE`]);
+  const defaultRole = rawDefault?.toLowerCase() === 'none' || (rawDefault === undefined && syncRoles)
+    ? null
+    : role(`${prefix}_DEFAULT_ROLE`, rawDefault, 'viewer', problems);
   return {
     allowedDomains,
     autoProvision: flagValue(env, `${prefix}_AUTO_PROVISION`, problems),
-    defaultRole: role(`${prefix}_DEFAULT_ROLE`, env[`${prefix}_DEFAULT_ROLE`], 'viewer', problems),
+    defaultRole,
     roleClaim,
     roleMap,
+    syncRoles,
   };
 }
 

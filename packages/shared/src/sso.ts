@@ -29,6 +29,11 @@ export const SSO_ERROR_CODES = [
   'account_disabled',
   /** The FlareHub user is already linked to another identity of the same provider. */
   'identity_conflict',
+  /**
+   * Roles follow the provider (`*_SYNC_ROLES`) and the sign-in maps to no role: the person is in none of the mapped
+   * groups and there is no default role.
+   */
+  'no_role',
   /** The server's SSO settings do not work (for example the default role does not exist). */
   'sso_misconfigured',
   /** Too many failed attempts from this address. */

@@ -14,6 +14,7 @@ export const enSso = {
   sso_error_not_provisioned: "There is no FlareHub user for your email address yet. Ask an administrator to add you.",
   sso_error_account_disabled: "Your FlareHub user is disabled. Ask an administrator to turn it back on.",
   sso_error_identity_conflict: "Your email address belongs to a FlareHub user that is linked to a different account at the identity provider. An administrator can unlink it on the Users page.",
+  sso_error_no_role: "Your identity provider does not give you a role in FlareHub (you are in none of the groups it maps). Ask an administrator for access.",
   sso_error_sso_misconfigured: "Single sign-on is not set up correctly on this server. Tell an administrator.",
   sso_error_too_many_attempts: "Too many failed attempts from your address. Wait a few minutes and try again.",
   sso_onlyRefused: "Password and passkey sign-in are turned off here. Use single sign-on.",
@@ -27,4 +28,8 @@ export const enSso = {
   sso_unlink_oidc: "Unlink SSO identity",
   sso_unlink_access: "Unlink Cloudflare Access identity",
   sso_unlinked: "{{name}} is no longer linked to single sign-on",
+  sso_synced: "Synced by SSO",
+  sso_syncedHint_oidc: "Kept in step with the OIDC provider: every sign-in through it sets this role from the user's groups.",
+  sso_syncedHint_access: "Kept in step with Cloudflare Access: every sign-in through it sets this role from the user's groups.",
+  sso_syncedEditHint: "Synced by single sign-on. If you change or remove it, the identity provider's role is put back at the user's next single sign-on; other bindings are left alone.",
 };

@@ -42,9 +42,10 @@ export function signToken(claims: JWTPayload, key: SigningKey, header: { kid?: s
 /** Who the demo provider's sign-in page offers; each one shows a different outcome. */
 export const DEMO_SSO_IDENTITIES: FakeIdentity[] = [
   { sub: 'nw-riley', email: 'riley@northwind.example', name: 'Riley', note: 'Owner: linked to the FlareHub account by verified email' },
-  { sub: 'nw-morgan', email: 'morgan@northwind.example', name: 'Morgan', note: 'Admin: linked by verified email' },
-  { sub: 'nw-taylor', email: 'taylor@northwind.example', name: 'Taylor', groups: ['flarehub-operators'], note: 'Not in FlareHub yet: created as Operator (groups claim)' },
-  { sub: 'nw-quinn', email: 'quinn@northwind.example', name: 'Quinn', note: 'Not in FlareHub yet: created with the default role (Viewer)' },
+  { sub: 'nw-morgan', email: 'morgan@northwind.example', name: 'Morgan', groups: ['flarehub-admins'], note: 'Admin: linked by verified email, Admin synced from the groups claim' },
+  { sub: 'nw-taylor', email: 'taylor@northwind.example', name: 'Taylor', groups: ['flarehub-operators'], note: 'Not in FlareHub yet: created as Operator (groups claim), kept in step on every sign-in' },
+  { sub: 'nw-quinn', email: 'quinn@northwind.example', name: 'Quinn', groups: ['flarehub-viewers'], note: 'Not in FlareHub yet: created as Viewer (groups claim)' },
+  { sub: 'nw-jamie', email: 'jamie@northwind.example', name: 'Jamie', groups: ['contractors'], note: 'In no mapped group and no default role: refused' },
   { sub: 'nw-sam', email: 'sam@northwind.example', name: 'Sam', note: 'Disabled in FlareHub: refused' },
   { sub: 'nw-drew', email: 'drew@northwind.example', emailVerified: false, name: 'Drew', note: 'Email not verified by the provider: refused' },
   { sub: 'ext-pat', email: 'pat@outside.example', name: 'Pat', note: 'Domain not allowed: refused' },

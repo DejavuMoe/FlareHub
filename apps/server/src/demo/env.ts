@@ -75,9 +75,10 @@ if (demoSsoIssuer) {
   process.env.FLAREHUB_OIDC_NAME = 'Northwind SSO';
   process.env.FLAREHUB_OIDC_ALLOWED_DOMAINS = 'northwind.example,aurora-studio.example';
   process.env.FLAREHUB_OIDC_AUTO_PROVISION = 'true';
-  process.env.FLAREHUB_OIDC_DEFAULT_ROLE = 'viewer';
+  process.env.FLAREHUB_OIDC_DEFAULT_ROLE = 'none';
   process.env.FLAREHUB_OIDC_ROLE_CLAIM = 'groups';
-  process.env.FLAREHUB_OIDC_ROLE_MAP = 'flarehub-operators=operator';
+  process.env.FLAREHUB_OIDC_ROLE_MAP = 'flarehub-admins=admin,flarehub-operators=operator,flarehub-viewers=viewer';
+  process.env.FLAREHUB_OIDC_SYNC_ROLES = 'true';
 }
 
 // Public-IP probes are answered by the stubbed global fetch (see fake-cloudflare.ts).

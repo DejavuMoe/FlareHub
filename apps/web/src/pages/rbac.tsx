@@ -6,7 +6,7 @@ import { Table } from '@cloudflare/kumo/components/table';
 import { Tabs } from '@cloudflare/kumo/components/tabs';
 import {
   BUILTIN_ROLE_IDS, CAPABILITIES, CreateRoleSchema, CreateUserSchema, SCOPE_TYPES,
-  ScopeTypeSchema, UpdateUserBindingsSchema, type Capability, type SsoIdentityView,
+  ScopeTypeSchema, UpdateUserBindingsSchema, type Capability, type SsoIdentityView, type SsoProvider,
 } from '@flarehub/shared';
 import {
   CheckCircleIcon, LinkBreakIcon, PencilSimpleIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, TrashIcon, UsersIcon,
@@ -40,7 +40,18 @@ const CAPABILITY_GROUPS: Array<{ key: string; items: Capability[] }> = [
 const usersKey = ['rbac', 'users'];
 const rolesKey = ['rbac', 'roles'];
 
-type DraftBinding = Binding & { draftId: number };
+/** `managedBy`: the binding came from single sign-on, which sets it again at the user's next sign-in. */
+type DraftBinding = Binding & { draftId: number; managedBy?: SsoProvider };
+
+/** Marks a binding single sign-on keeps in step with the identity provider; the hint is the tooltip. */
+function SyncedBadge({ provider }: { provider: SsoProvider }) {
+  const { t } = useTranslation();
+  const hint = t(`sso_syncedHint_${provider}`);
+  return <span title={hint} className="inline-flex">
+    <Badge variant="outline">{t('sso_synced')}</Badge>
+    <span className="sr-only">{hint}</span>
+  </span>;
+}
 
 function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onClose: () => void }) {
   const { t } = useTranslation();
@@ -110,8 +121,11 @@ function UserDialog({ roles, user, onClose }: { roles: Role[]; user?: User; onCl
       </>}
       <fieldset className="grid gap-3">
         <legend className="mb-2 text-sm font-semibold">{t('bindings')}</legend>
-        {bindings.map(({ draftId, scopeType, scopeId, roleId }, index) => (
+        {bindings.map(({ draftId, scopeType, scopeId, roleId, managedBy }, index) => (
           <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-lg bg-kumo-recessed p-3" key={draftId}>
+            {managedBy && <div className="col-span-3 flex items-start gap-2 text-xs text-kumo-subtle">
+              <SyncedBadge provider={managedBy} /><span>{t('sso_syncedEditHint')}</span>
+            </div>}
             <Select label={t('role')} value={roleId} required placeholder={t('selectRole')} error={check.error(`bindings.${index}.roleId`)}
               onChange={(value) => change(draftId, { roleId: value })}
               options={assignable.map((role) => ({ value: role.id, label: roleKeys[role.id] ? t(roleKeys[role.id]!) : role.name }))} />
@@ -305,11 +319,14 @@ export function RbacPage() {
                 <div className="flex flex-wrap gap-1">
                   {user.bindings.map((binding, index) => {
                     const scope = binding.scopeId ? scopeNames.get(binding.scopeId) ?? binding.scopeId : null;
-                    return <Badge variant="neutral" key={index}>
-                      <span className="max-w-64 truncate" title={binding.scopeId ?? undefined}>
-                        {roleName(binding.roleId)} · {scope ?? t(binding.scopeType)}
-                      </span>
-                    </Badge>;
+                    return <span className="inline-flex items-center gap-1" key={index}>
+                      <Badge variant="neutral">
+                        <span className="max-w-64 truncate" title={binding.scopeId ?? undefined}>
+                          {roleName(binding.roleId)} · {scope ?? t(binding.scopeType)}
+                        </span>
+                      </Badge>
+                      {binding.managedBy && <SyncedBadge provider={binding.managedBy} />}
+                    </span>;
                   })}
                   {!user.bindings.length && <span className="text-kumo-subtle">{t('noBindings')}</span>}
                 </div>
