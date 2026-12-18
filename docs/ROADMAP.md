@@ -268,7 +268,10 @@
 - ✅ **Global API Key 账户的 R2 分片上传**：通过 Global API Key 接入的账户没有 S3 凭据，此前无法分片上传超过 10 MiB 的文件。现在拥有管理凭证权限的用户可在上传对话框中确认创建一个专用用户 API 令牌（「FlareHub R2 uploads — 账户名」，仅含该账户全部存储桶的 Workers R2 Storage Bucket Item Write），令牌值加密保存、只用于分片上传签名，主密钥轮换时一并重加密。令牌在 Cloudflare 被删除、停用、过期或轮换后，会经 verify 确认并标记失效，上传给出明确提示，可就地替换；移除令牌或删除凭证时同步在 Cloudflare 删除。创建、替换、移除均有审计；无权限的人会看到谁可以操作。demo 中 Kite Labs 可完整演示。
 - 单点登录角色同步：可选开启，每次登录按身份提供方的组重新计算全局角色。
 - OIDC 联动登出：退出 FlareHub 时一并结束身份提供方的会话（RP-Initiated Logout）。
-- 零碎修正：`cfFetch` 支持重复查询参数、核实 Gateway 分析链接、规则包试运行检查套餐规则数上限、核实 Images / Stream 未订阅错误码。
+- ✅ **`cfFetch` 支持重复查询键**：查询参数可传数组，按 Cloudflare SDK 的方式逐个追加为同名键（`?id=a&id=b`）；Zaraz 版本对比与 WARP 设备恢复不再手工拼接 URL。
+- ✅ **Gateway 分析链接改为真实存在的控制台页面**：按 Cloudflare 公开的 Zero Trust 控制台路由表，改为链到“日志 > Gateway”活动日志和“分析”概览，替换不存在的 `/analytics/gateway`。
+- ✅ **规则包按套餐规则数上限预检**：dry-run 和应用只按选中项计算各 phase 的规则配额，超出的作为阻断问题列出；单区域对话框合计选中项、超额时禁止应用；演示 fake 按 Cloudflare 的方式拒绝超额写入（400 / 50001）。
+- ✅ **Images / Stream “未订阅”按真实响应识别**：演示 fake 改用 Cloudflare 真实的错误（Images 403/5403，Stream 403/10002 +「Cloudflare Stream not enabled」），服务端按错误码加文案识别未订阅，页面显示专门的未订阅空状态。
 
 ## 非目标
 
