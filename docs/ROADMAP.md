@@ -266,8 +266,8 @@
 2026-12-18 追加：其余已知限制并入本阶段。
 
 - ✅ **Global API Key 账户的 R2 分片上传**：通过 Global API Key 接入的账户没有 S3 凭据，此前无法分片上传超过 10 MiB 的文件。现在拥有管理凭证权限的用户可在上传对话框中确认创建一个专用用户 API 令牌（「FlareHub R2 uploads — 账户名」，仅含该账户全部存储桶的 Workers R2 Storage Bucket Item Write），令牌值加密保存、只用于分片上传签名，主密钥轮换时一并重加密。令牌在 Cloudflare 被删除、停用、过期或轮换后，会经 verify 确认并标记失效，上传给出明确提示，可就地替换；移除令牌或删除凭证时同步在 Cloudflare 删除。创建、替换、移除均有审计；无权限的人会看到谁可以操作。demo 中 Kite Labs 可完整演示。
-- 单点登录角色同步：可选开启，每次登录按身份提供方的组重新计算全局角色。
-- OIDC 联动登出：退出 FlareHub 时一并结束身份提供方的会话（RP-Initiated Logout）。
+- ✅ **单点登录角色同步**：新增 `FLAREHUB_OIDC_SYNC_ROLES` / `FLAREHUB_ACCESS_SYNC_ROLES`，每次单点登录都按 `ROLE_MAP` 重新设定由单点登录管理的全局角色，Owner 和手工授予的角色不受影响；`DEFAULT_ROLE=none` 时，不在任何映射组的人会被拒绝登录。角色变化写入审计 `auth.sso.role`，「用户与角色」页标注「由单点登录同步」。
+- ✅ **OIDC 联动登出**：通过 OIDC 登录的用户退出 FlareHub 时，若提供方支持 `end_session_endpoint`，会一并结束身份提供方的会话（RP-Initiated Logout），之后回到登录页。ID Token 加密后随会话保存，可用 `FLAREHUB_OIDC_LOGOUT=false` 关闭；需要在提供方登记 `<origin>/login` 为登出后重定向地址。
 - ✅ **`cfFetch` 支持重复查询键**：查询参数可传数组，按 Cloudflare SDK 的方式逐个追加为同名键（`?id=a&id=b`）；Zaraz 版本对比与 WARP 设备恢复不再手工拼接 URL。
 - ✅ **Gateway 分析链接改为真实存在的控制台页面**：按 Cloudflare 公开的 Zero Trust 控制台路由表，改为链到“日志 > Gateway”活动日志和“分析”概览，替换不存在的 `/analytics/gateway`。
 - ✅ **规则包按套餐规则数上限预检**：dry-run 和应用只按选中项计算各 phase 的规则配额，超出的作为阻断问题列出；单区域对话框合计选中项、超额时禁止应用；演示 fake 按 Cloudflare 的方式拒绝超额写入（400 / 50001）。
