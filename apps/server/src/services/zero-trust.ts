@@ -205,14 +205,13 @@ export async function unrevokeDevices(ctx: AccountContext, actor: Actor, deviceI
   const result = await eachDevice(ctx, deviceIds, async (device) => {
     const revoked = (await listRegistrations(ctx, device.id, 'revoked')).map((registration) => registration.id);
     if (!revoked.length) return true;
-    const ids = new URLSearchParams(revoked.map((id) => ['id', id]));
     await auditedWrite(
       {
         actor, action: 'zero_trust.device.unrevoke', targetScope: scope(ctx), secret: ctx.auth.secret,
         summary: `Unrevoked WARP device ${device.name}${owner(device)}: ${revoked.length} registration${revoked.length === 1 ? '' : 's'}`,
       },
       // The registration IDs go in the query string, the key repeated once per ID.
-      () => cfFetch(ctx.auth, `${devicesPath(ctx, '/registrations/unrevoke')}?${ids}`, { priority: ctx.priority, method: 'POST' })
+      () => cfFetch(ctx.auth, devicesPath(ctx, '/registrations/unrevoke'), { priority: ctx.priority, method: 'POST', query: { id: revoked } })
     );
     return true;
   });
