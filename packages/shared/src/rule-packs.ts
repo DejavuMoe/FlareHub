@@ -357,6 +357,8 @@ export interface RulePackPreview {
   items: RulePackPreviewItem[];
   /** Rules of this pack already on the zone, including items the pack no longer has. */
   installedRules: Array<{ phase: string; ref: string; itemId: string; description: string }>;
+  /** Rule quota of each phase the pack's rules go to (phases that could not be read are left out). */
+  quota: Array<{ phase: string; used: number; limit: number }>;
 }
 
 export type RulePackItemOutcome = 'changed' | 'unchanged' | 'skipped' | 'failed';

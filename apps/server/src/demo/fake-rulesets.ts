@@ -1,3 +1,4 @@
+import { RULE_PHASE_LIMITS } from '@flarehub/shared';
 import type { DemoZone } from './data';
 import { hasErrorAsset } from './fake-custom-errors';
 import { onZoneDeleted } from './fake-core';
@@ -381,6 +382,15 @@ function checkEntitlement(zone: DemoZone, phase: string, input: unknown): void {
   if (!managed.plans.includes(zone.plan)) fail(403, 20206, `not entitled to execute managed ruleset ${managed.id} on this plan`);
 }
 
+/**
+ * Like upstream, a write that leaves a phase with more rules than the zone's plan allows is refused, edits of an
+ * already over-full phase (after a downgrade) included. Code and wording as Cloudflare answers them.
+ */
+function checkRuleCount(zone: DemoZone, phase: string, count: number): void {
+  const limit = (RULE_PHASE_LIMITS as Partial<Record<string, Record<DemoZone['plan'], number>>>)[phase]?.[zone.plan];
+  if (limit !== undefined && count > limit) fail(400, 50001, `exceeded the maximum number of rules in the phase ${phase}: ${count} out of ${limit}`);
+}
+
 function findRuleset(zone: DemoZone, id: string): Ruleset {
   for (const ruleset of rulesetsOf(zone).values()) if (ruleset.id === id) return ruleset;
   fail(404, 10007, `could not find ruleset ${id}`);
@@ -432,6 +442,7 @@ export function registerRulesetRoutes(): void {
     const inputs = Array.isArray(req.body?.rules) ? (req.body.rules as unknown[]) : [];
     if (phase === DDOS_PHASE && zone.plan !== 'enterprise' && inputs.length > 1) fail(403, 20206, 'more than one ddos_l7 rule needs Advanced DDoS Protection');
     for (const input of inputs) checkEntitlement(zone, phase, input);
+    checkRuleCount(zone, phase, inputs.length);
     const rulesets = rulesetsOf(zone);
     let ruleset = rulesets.get(phase);
     if (!ruleset) {
@@ -453,7 +464,9 @@ export function registerRulesetRoutes(): void {
 
   route('PUT', '/zones/:zoneId/rulesets/:rulesetId', (req) => {
     const ruleset = findRuleset(req.zone, req.params.rulesetId ?? '');
-    replaceRules(ruleset, Array.isArray(req.body?.rules) ? (req.body.rules as unknown[]) : []);
+    const inputs = Array.isArray(req.body?.rules) ? (req.body.rules as unknown[]) : [];
+    checkRuleCount(req.zone, ruleset.phase, inputs.length);
+    replaceRules(ruleset, inputs);
     if (typeof req.body?.description === 'string') ruleset.description = req.body.description;
     touch(ruleset);
     return apiRuleset(ruleset);
@@ -469,6 +482,7 @@ export function registerRulesetRoutes(): void {
     const ruleset = findRuleset(req.zone, req.params.rulesetId ?? '');
     checkEntitlement(req.zone, ruleset.phase, req.body);
     if (ruleset.phase === DDOS_PHASE && req.zone.plan !== 'enterprise' && ruleset.rules.length) fail(403, 20206, 'more than one ddos_l7 rule needs Advanced DDoS Protection');
+    checkRuleCount(req.zone, ruleset.phase, ruleset.rules.length + 1);
     place(ruleset.rules, ruleFromInput(req.body), req.body?.position);
     touch(ruleset);
     return apiRuleset(ruleset);
@@ -480,6 +494,7 @@ export function registerRulesetRoutes(): void {
     if (index < 0) fail(404, 10007, `could not find rule ${req.params.ruleId}`);
     const previous = ruleset.rules[index] as Rule;
     checkEntitlement(req.zone, ruleset.phase, req.body);
+    checkRuleCount(req.zone, ruleset.phase, ruleset.rules.length);
     const next = ruleFromInput(req.body, previous);
     const updated = sameContent(previous, next) ? previous : next;
     ruleset.rules.splice(index, 1);

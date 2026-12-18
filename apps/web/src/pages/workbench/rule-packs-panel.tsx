@@ -191,9 +191,14 @@ function ApplyDialog({ zoneId, pack, onClose }: { zoneId: string; pack: RulePack
     setPicked(next);
   };
   const available = items.filter(selectable);
+  // Each new rule fits on its own (the preview blocks those whose phase is full); together they may not.
+  const overQuota = (preview.data?.quota ?? []).flatMap((entry) => {
+    const adding = items.filter((item) => chosen.has(item.id) && item.ruleAction === 'create' && item.target === entry.phase).length;
+    return entry.used + adding > entry.limit ? [{ ...entry, adding }] : [];
+  });
 
   return <Modal size="xl" title={t('rp_applyTitle', { name, zone: preview.data?.zone.name ?? '' })} description={t('rp_applyHint')} onClose={onClose} busy={apply.isPending}>
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (chosen.size) apply.mutate(); }}>
+    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (chosen.size && !overQuota.length) apply.mutate(); }}>
       {preview.isPending ? <SkeletonRows rows={5} columns={3} />
         : preview.isError ? <ErrorNotice error={preview.error} retry={() => void preview.refetch()} />
           : <>
@@ -215,11 +220,14 @@ function ApplyDialog({ zoneId, pack, onClose }: { zoneId: string; pack: RulePack
               })}
             </ul>
           </>}
+      {overQuota.map((entry) => <Banner key={entry.phase} variant="error" size="sm" title={t('rp_overQuota', {
+        phase: t('rul_phase_' + entry.phase, { defaultValue: entry.phase }), count: entry.adding, free: Math.max(0, entry.limit - entry.used), limit: entry.limit,
+      })} />)}
       <ErrorNotice error={apply.error} />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="mr-auto text-sm text-kumo-subtle tabular-nums">{t('rp_selected', { count: chosen.size })}</span>
         <Button type="button" onClick={onClose} disabled={apply.isPending}>{t('cancel')}</Button>
-        <Button type="submit" variant="primary" icon={PlayIcon} loading={apply.isPending} disabled={!chosen.size}>
+        <Button type="submit" variant="primary" icon={PlayIcon} loading={apply.isPending} disabled={!chosen.size || overQuota.length > 0}>
           {t('rp_apply', { count: chosen.size })}
         </Button>
       </div>
@@ -415,7 +423,7 @@ function RollOutDialog({ pack, onClose }: { pack: RulePackSummary; onClose: () =
         </div>}
       </fieldset>
       <ErrorNotice error={dryRun.error ?? start.error} />
-      {dryRun.data && <DryRunTable result={dryRun.data} />}
+      {dryRun.data && <DryRunTable result={dryRun.data} pack={pack} />}
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kumo-hairline pt-4">
         {!dryRun.data && zoneIds.size > 0 && <span className="mr-auto text-xs text-kumo-subtle">{t('bp_previewFirst')}</span>}
         <Button type="button" onClick={onClose} disabled={start.isPending}>{t('cancel')}</Button>
@@ -428,24 +436,35 @@ function RollOutDialog({ pack, onClose }: { pack: RulePackSummary; onClose: () =
   </Modal>;
 }
 
-function DryRunTable({ result }: { result: RulePackDryRun }) {
+function DryRunTable({ result, pack }: { result: RulePackDryRun; pack: RulePackSummary }) {
   const { t } = useTranslation();
-  return <div className="overflow-hidden rounded-lg border border-kumo-line">
-    <table className="data-table w-full table-fixed text-sm">
-      <colgroup><col /><col className="w-28" /><col className="w-24" /><col className="w-24" /><col className="w-24" /></colgroup>
-      <thead><tr><th>{t('zone')}</th><th>{t('rp_plan')}</th><th>{t('rp_colChanges')}</th><th>{t('rp_colUnchanged')}</th><th>{t('rp_colBlocked')}</th></tr></thead>
-      <tbody>
-        {result.zones.map((zone) => 'error' in zone
-          ? <tr key={zone.cfZoneId}><td className="truncate">{zone.cfZoneId}</td><td colSpan={4} className="text-kumo-danger"><span className="line-clamp-2">{zone.error}</span></td></tr>
-          : <tr key={zone.cfZoneId}>
-            <td className="truncate font-medium">{zone.zoneName}</td>
-            <td><PlanBadge id={zone.plan} /></td>
-            <td className="tabular-nums text-kumo-info">{zone.changes}</td>
-            <td className="tabular-nums">{zone.unchanged}</td>
-            <td className="tabular-nums" title={zone.items.filter((item) => item.reason).map((item) => `${item.title}: ${item.reason}`).join('\n') || undefined}>{zone.blocked}</td>
-          </tr>)}
-      </tbody>
-    </table>
+  // Rules beyond a zone's rule quota are skipped there; say so up front rather than only in the job afterwards.
+  const overQuota = result.zones.flatMap((zone) => {
+    if ('error' in zone) return [];
+    const titles = zone.items.filter((item) => item.blockedBy === 'quota').map((item) => packText(t, pack, item.id, item.title));
+    return titles.length ? [{ zone: zone.zoneName, titles }] : [];
+  });
+  return <div className="grid gap-3">
+    {overQuota.length > 0 && <Banner variant="alert" size="sm" title={t('rp_dryRunOverQuota')} description={<ul className="grid gap-0.5">
+      {overQuota.map((entry) => <li key={entry.zone}><span className="font-medium">{entry.zone}</span>: {entry.titles.join(', ')}</li>)}
+    </ul>} />}
+    <div className="overflow-hidden rounded-lg border border-kumo-line">
+      <table className="data-table w-full table-fixed text-sm">
+        <colgroup><col /><col className="w-28" /><col className="w-24" /><col className="w-24" /><col className="w-24" /></colgroup>
+        <thead><tr><th>{t('zone')}</th><th>{t('rp_plan')}</th><th>{t('rp_colChanges')}</th><th>{t('rp_colUnchanged')}</th><th>{t('rp_colBlocked')}</th></tr></thead>
+        <tbody>
+          {result.zones.map((zone) => 'error' in zone
+            ? <tr key={zone.cfZoneId}><td className="truncate">{zone.cfZoneId}</td><td colSpan={4} className="text-kumo-danger"><span className="line-clamp-2">{zone.error}</span></td></tr>
+            : <tr key={zone.cfZoneId}>
+              <td className="truncate font-medium">{zone.zoneName}</td>
+              <td><PlanBadge id={zone.plan} /></td>
+              <td className="tabular-nums text-kumo-info">{zone.changes}</td>
+              <td className="tabular-nums">{zone.unchanged}</td>
+              <td className="tabular-nums" title={zone.items.filter((item) => item.reason).map((item) => `${item.title}: ${item.reason}`).join('\n') || undefined}>{zone.blocked}</td>
+            </tr>)}
+        </tbody>
+      </table>
+    </div>
   </div>;
 }
 

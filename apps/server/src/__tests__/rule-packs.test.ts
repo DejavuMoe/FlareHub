@@ -8,6 +8,7 @@ const h = await demoHarness('rule-packs');
 const { accountByKey, zoneByName } = await import('../demo/data');
 const { getZoneSettingDirect, setZoneSettingDirect } = await import('../demo/fake-zone');
 const { resetZoneRulesets } = await import('../demo/fake-rulesets');
+const { dispatch } = await import('../demo/router');
 const { BUILTIN_RULE_PACKS } = await import('../data/rule-packs');
 const { POWER_TWEAKS } = await import('../services/power-tweaks');
 const { RULESET_PHASES, validateRule } = await import('../services/rulesets');
@@ -283,9 +284,64 @@ describe('applying a pack to one zone', () => {
     });
     await owner.post('/api/rule-packs', { pack: many });
     const preview = await viewer.get(`${zoneBase(free.id, 'many-rules')}/preview`);
-    expect(preview.body.items.map((item: any) => item.status)).toEqual(['change', 'change', 'blocked', 'blocked']);
-    expect(preview.body.items[2]).toMatchObject({ blockedBy: 'quota' });
-    expect(preview.body.items[2].reason).toContain('allow 5 rule(s) and 5 are in use');
+    // On its own each new rule fits; the preview carries the quota so the dialog can add up what is chosen.
+    expect(preview.body.items.map((item: any) => item.status)).toEqual(['change', 'change', 'change', 'change']);
+    expect(preview.body.quota).toEqual([{ phase: 'http_request_firewall_custom', used: 3, limit: 5 }]);
+  });
+
+  test('a dry run and an apply count only the chosen new rules against the quota of their phase', async () => {
+    const dryRun = (items: string[]) => operator.post('/api/rule-packs/many-rules/dry-run', { zoneIds: [free.id], items });
+    // All four: the first two take the free slots, the other two are blocking issues of the dry run.
+    const all = (await dryRun(['r0', 'r1', 'r2', 'r3'])).body.zones[0];
+    expect(all).toMatchObject({ changes: 2, blocked: 2 });
+    expect(all.items.map((item: any) => [item.status, item.blockedBy])).toEqual([['change', null], ['change', null], ['blocked', 'quota'], ['blocked', 'quota']]);
+    expect(all.items[2].reason).toBe('Custom WAF Rules on the Free plan allow 5 rule(s) and 5 are in use once the earlier rules of this pack are added.');
+    // Items left out take no slot: the last two alone fit.
+    expect((await dryRun(['r2', 'r3'])).body.zones[0]).toMatchObject({ changes: 2, blocked: 0 });
+
+    // Applying all four writes two and skips two with the reason: Cloudflare never sees a write over the quota.
+    const writes = h.writes('/rulesets').length;
+    const applied = await owner.post(`${zoneBase(free.id, 'many-rules')}/apply`, { items: ['r3', 'r2', 'r1', 'r0'] });
+    expect(applied.body.items.map((item: any) => item.status)).toEqual(['changed', 'changed', 'skipped', 'skipped']);
+    expect(applied.body.items[2].error).toContain('allow 5 rule(s)');
+    expect(h.writes('/rulesets')).toHaveLength(writes + 2);
+    // The phase is full now: what is left is blocked in the preview itself.
+    const full = await viewer.get(`${zoneBase(free.id, 'many-rules')}/preview`);
+    expect(full.body.items.map((item: any) => item.status)).toEqual(['unchanged', 'unchanged', 'blocked', 'blocked']);
+    expect(full.body.items[3].reason).toBe('Custom WAF Rules on the Free plan allow 5 rule(s) and 5 are in use.');
+    expect(full.body.quota).toEqual([{ phase: 'http_request_firewall_custom', used: 5, limit: 5 }]);
+    expect((await owner.del(`${zoneBase(free.id, 'many-rules')}/rules`)).body.removed).toHaveLength(2);
+  });
+
+  test('the fake Cloudflare refuses ruleset writes over the plan quota, as Cloudflare does', async () => {
+    const labs = zoneByName('northwind-labs.example');
+    const secret = accountByKey('northwind').credential.secret;
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await dispatch(`https://api.cloudflare.com/client/v4/zones/${labs.id}/rulesets${path}`, {
+        method, headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, body: (await res.json()) as Record<string, any> };
+    };
+    const rule = (i: number) => ({ expression: `http.request.uri.path eq "/q${i}"`, action: 'block' });
+    try {
+      const entry = await call('GET', '/phases/http_request_firewall_custom/entrypoint');
+      const id = entry.body.result.id as string;
+      let count = entry.body.result.rules.length as number;
+      while (count < 5) {
+        expect((await call('POST', `/${id}/rules`, rule(count))).status).toBe(200);
+        count++;
+      }
+      const refused = await call('POST', `/${id}/rules`, rule(count));
+      expect(refused.status).toBe(400);
+      expect(refused.body.errors).toEqual([{ code: 50001, message: 'exceeded the maximum number of rules in the phase http_request_firewall_custom: 6 out of 5' }]);
+      // Replacing the whole phase is held to the same limit.
+      expect((await call('PUT', '/phases/http_request_firewall_custom/entrypoint', { rules: Array.from({ length: 6 }, (_, i) => rule(i)) })).body.errors[0].code).toBe(50001);
+      expect((await call('PUT', `/${id}`, { rules: Array.from({ length: 5 }, (_, i) => rule(i)) })).status).toBe(200);
+      const rate = await call('PUT', '/phases/http_ratelimit/entrypoint', { rules: [1, 2].map((i) => ({ ...rule(i), ratelimit: { characteristics: ['cf.colo.id', 'ip.src'], period: 10, requests_per_period: 50, mitigation_timeout: 10 } })) });
+      expect(rate.body.errors[0].message).toBe('exceeded the maximum number of rules in the phase http_ratelimit: 2 out of 1');
+    } finally {
+      resetZoneRulesets(labs.id);
+    }
   });
 
   test('needs the write capability of every chosen item before anything is written', async () => {

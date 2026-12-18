@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ZoneRef } from './core-api';
+import { CUSTOM_ERROR_LIMITS } from './custom-errors';
 import { RULE_EXPRESSION_MAX_LENGTH } from './security';
 import { formatted } from './validation';
 import type { PlanTier } from './zone-settings';
@@ -26,6 +27,27 @@ export const RULE_PHASES = [
 export type RulePhase = (typeof RULE_PHASES)[number];
 
 const isRulePhase = (phase: string) => (RULE_PHASES as readonly string[]).includes(phase);
+
+const STANDARD_RULE_LIMITS: Record<PlanTier, number> = { free: 10, pro: 25, business: 50, enterprise: 300 };
+
+/**
+ * How many rules a zone's entry point ruleset may hold in each phase, by plan. Cloudflare refuses a write that would
+ * go beyond with HTTP 400, code 50001: `exceeded the maximum number of rules in the phase <phase>: <n> out of <limit>`.
+ * The workbench, rule packs and the demo's fake Cloudflare all read this one table.
+ */
+export const RULE_PHASE_LIMITS: Record<RulePhase, Record<PlanTier, number>> = {
+  http_request_firewall_custom: { free: 5, pro: 20, business: 100, enterprise: 1000 },
+  http_ratelimit: { free: 1, pro: 2, business: 5, enterprise: 100 },
+  http_request_dynamic_redirect: STANDARD_RULE_LIMITS,
+  http_request_transform: STANDARD_RULE_LIMITS,
+  http_request_late_transform: STANDARD_RULE_LIMITS,
+  http_response_headers_transform: STANDARD_RULE_LIMITS,
+  http_request_origin: STANDARD_RULE_LIMITS,
+  http_request_cache_settings: STANDARD_RULE_LIMITS,
+  http_config_settings: STANDARD_RULE_LIMITS,
+  http_response_compression: STANDARD_RULE_LIMITS,
+  http_custom_errors: CUSTOM_ERROR_LIMITS,
+};
 
 // ---- Requests -----------------------------------------------------------------------------------
 

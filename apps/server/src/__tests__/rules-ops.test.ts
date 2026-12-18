@@ -170,12 +170,15 @@ describe('rule-level operations', () => {
     expect(rulesetWrites()).toHaveLength(afterFill);
 
     // A regex rule created on a higher plan (added past FlareHub) can still be toggled, moved or deleted after a downgrade.
+    // Cloudflare holds the phase to the quota too, so make room for it first.
+    expect((await owner.del(`${base}/${WAF}/rules/${(await ruleIds()).at(-1)!}`)).status).toBe(200);
     const rsId = (await entrypoint())!.id;
     expect((await upstream('POST', `/zones/${zone.id}/rulesets/${rsId}/rules`, { description: 'Legacy regex', expression: 'http.host matches "^a"', action: 'log' })).success).toBe(true);
     const legacy = (await ruleIds()).at(-1)!;
     expect((await owner.patch(`${base}/${WAF}/rules/${legacy}`, { rule: { enabled: false } })).status).toBe(200);
     expect((await owner.del(`${base}/${WAF}/rules/${legacy}`)).status).toBe(200);
     expect(await ruleIds()).not.toContain(legacy);
+    expect((await owner.post(`${base}/${WAF}/rules`, { rule: { description: 'Rule 4', expression: 'http.request.uri.path eq "/p4"', action: 'block' } })).status).toBe(201);
 
     // Cloudflare's own validation error is returned and the snapshot of the failed write is dropped.
     h.override('PATCH', /\/rulesets\/[0-9a-f]+\/rules\/[0-9a-f]+$/, (call) => String(call.body?.expression).includes('cf.unknown_field')

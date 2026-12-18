@@ -89,7 +89,7 @@ export const rulePackRoutes = new Hono<AppEnv>()
         if (!hasCapability(principal, 'bulk:execute', { cfAccountId: ctx.zone.cfAccountId, cfZoneId: ctx.zone.cfZoneId })) {
           throw new ApiError(403, "Forbidden: missing capability 'bulk:execute' on this zone");
         }
-        const preview = await previewPack(ctx, detail);
+        const preview = await previewPack(ctx, detail, items);
         const chosen = preview.items.filter((item) => wanted.has(item.id));
         zones.push({
           cfZoneId: ctx.zone.cfZoneId,
