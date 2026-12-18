@@ -213,3 +213,44 @@ export const auditLogs = sqliteTable(
   },
   (t) => [index('idx_audit_created').on(t.createdAt)]
 );
+
+// 4. Background jobs
+/**
+ * D1 SQL exports and imports (migration 13). Running rows are picked up again after a restart; `currentBookmark` is
+ * what polling resumes with. `signedUrlEnc` is the finished export's download link (encrypted, server-only).
+ */
+/** Binds a finished export's encrypted download link (`signed_url_enc`) to its job. */
+export const d1SignedUrlAad = (id: string) => `d1_transfers:${id}:signed_url`;
+
+export const d1Transfers = sqliteTable(
+  'd1_transfers',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(), // export | import
+    cfAccountId: text('cf_account_id').notNull(),
+    credentialId: text('credential_id').references(() => cfCredentials.id, { onDelete: 'set null' }),
+    databaseId: text('database_id').notNull(),
+    databaseName: text('database_name').notNull(),
+    status: text('status').notNull(), // running | complete | error
+    phase: text('phase').notNull(), // uploading | importing | exporting | done
+    messagesJson: text('messages_json').notNull().default('[]'),
+    error: text('error'),
+    filename: text('filename'),
+    bytes: integer('bytes'),
+    atBookmark: text('at_bookmark'),
+    currentBookmark: text('current_bookmark'),
+    dumpOptionsJson: text('dump_options_json'),
+    resultJson: text('result_json'),
+    signedUrlEnc: text('signed_url_enc'),
+    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorIp: text('actor_ip'),
+    actorAccessTokenId: text('actor_access_token_id'),
+    auditSummary: text('audit_summary').notNull(),
+    startedAt: integer('started_at').notNull(),
+    finishedAt: integer('finished_at'),
+  },
+  (t) => [
+    index('idx_d1_transfers_database').on(t.cfAccountId, t.databaseId, t.startedAt),
+    index('idx_d1_transfers_status').on(t.status, t.finishedAt),
+  ]
+);

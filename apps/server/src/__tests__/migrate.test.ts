@@ -28,6 +28,7 @@ describe('database migrations', () => {
     expect(runMigrations(db)).toBe(latest);
     expect(schemaVersion(db)).toBe(latest);
     expect(indexes(db, 'audit_logs')).toContain('idx_audit_actor_created');
+    expect(indexes(db, 'd1_transfers')).toEqual(expect.arrayContaining(['idx_d1_transfers_database', 'idx_d1_transfers_status']));
     runMigrations(db);
     expect(schemaVersion(db)).toBe(latest);
   });
