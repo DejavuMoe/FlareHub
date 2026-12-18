@@ -487,6 +487,9 @@ export type {
   NotificationChannelView as NotificationChannel,
 } from '@flarehub/shared';
 
+/** The signed-in user's MCP tokens (the MCP page lists them, a password change revokes them). */
+export const mcpTokensKey = ['mcp', 'tokens'] as const;
+
 export const mcpApi = {
   tokens: (signal?: AbortSignal) => api<{ tokens: McpTokenView[] }>('/mcp/tokens', { signal }),
   createToken: (input: CreateMcpTokenInput) => api<CreatedMcpToken>('/mcp/tokens', { method: 'POST', body: input }),

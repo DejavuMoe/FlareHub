@@ -53,6 +53,13 @@ export interface AuthStatusView {
 }
 
 /** `/api/auth/logout`; `accessLogout` is where to end the Cloudflare Access session too. */
+/** `POST /api/auth/password`: the password changed, and how many of the user's tokens it revoked. */
+export interface ChangePasswordResult {
+  ok: true;
+  revokedAccessTokens: number;
+  revokedMcpTokens: number;
+}
+
 export interface LogoutResult {
   ok: true;
   accessLogout?: string;

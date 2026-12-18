@@ -7,7 +7,9 @@ import { FingerprintIcon, LockKeyIcon, PlusIcon, ProhibitIcon, ShieldCheckIcon, 
 import {
   browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
-import { ACCESS_TOKEN_EXPIRY_DAYS, ChangePasswordSchema, CreateAccessTokenSchema, keyed, type TotpSetupView } from '@flarehub/shared';
+import {
+  ACCESS_TOKEN_EXPIRY_DAYS, ChangePasswordSchema, CreateAccessTokenSchema, keyed, type ChangePasswordResult, type TotpSetupView,
+} from '@flarehub/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +18,7 @@ import { EmptyState, PageHeader, PanelError, RowActions, SkeletonRows } from '..
 import { DateValue, ErrorNotice, FormActions, Modal, Select, TotpInput, formText } from '../components/ui';
 import { CopyButton, JsonView } from '../components/workbench-ui';
 import { accessTokenKeys, accessTokensApi, type AccessTokenView, type CreatedAccessToken } from '../lib/api-access-tokens';
-import { api, authQuery, endpoint, queryClient, type Passkey } from '../lib/api';
+import { api, authQuery, endpoint, mcpApi, mcpTokensKey, queryClient, type Passkey } from '../lib/api';
 import { useFormCheck } from '../lib/form-check';
 import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
@@ -34,10 +36,23 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  // The change revokes every token the user has; say how many before they submit.
+  const accessTokens = useQuery({ queryKey: accessTokenKeys.list, queryFn: ({ signal }) => accessTokensApi.list(signal) });
+  const mcpTokens = useQuery({ queryKey: mcpTokensKey, queryFn: ({ signal }) => mcpApi.tokens(signal) });
+  const live = (tokens: Array<{ expiresAt: number | null; revokedAt?: number | null }> | undefined) =>
+    (tokens ?? []).filter((token) => !token.revokedAt && (token.expiresAt === null || token.expiresAt > Date.now())).length;
+  const liveAccess = live(accessTokens.data?.tokens);
+  const liveMcp = live(mcpTokens.data?.tokens);
   const change = useMutation({
-    mutationFn: (body: { currentPassword: string; newPassword: string }) => api('/auth/password', { method: 'POST', body }),
-    onSuccess: () => {
-      notify.success(t('sec_passwordChanged'), t('sec_otherSessions'));
+    mutationFn: (body: { currentPassword: string; newPassword: string }) =>
+      api<ChangePasswordResult>('/auth/password', { method: 'POST', body }),
+    onSuccess: (result) => {
+      const revoked = result.revokedAccessTokens + result.revokedMcpTokens;
+      notify.success(t('sec_passwordChanged'), revoked
+        ? t('sec_passwordRevoked', { access: result.revokedAccessTokens, mcp: result.revokedMcpTokens })
+        : t('sec_otherSessions'));
+      void queryClient.invalidateQueries({ queryKey: accessTokenKeys.list });
+      void queryClient.invalidateQueries({ queryKey: mcpTokensKey });
       onClose();
     },
   });
@@ -51,6 +66,7 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
         value={newPassword} onChange={(event) => setNewPassword(event.target.value)} {...check.field('newPassword')} />
       <Input label={t('sec_confirmPassword')} type="password" autoComplete="new-password" required value={confirmPassword}
         onChange={(event) => setConfirmPassword(event.target.value)} {...check.field('confirmPassword')} />
+      {liveAccess + liveMcp > 0 && <Banner variant="alert" size="sm" description={t('sec_passwordRevokesTokens', { access: liveAccess, mcp: liveMcp })} />}
       <ErrorNotice error={change.error} fields={check.shownAt} />
       <FormActions submit={t('sec_changePassword')} onClose={onClose} busy={change.isPending} />
     </form>
