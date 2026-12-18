@@ -16,14 +16,15 @@ import { actorFrom } from '../services/zone-context';
 //   PUT    /:memberId        { member }                 replace the member's roles or policies
 //   DELETE /:memberId                                   remove a member, or withdraw an invitation
 //
-// Deciding who may sign in to a Cloudflare account is account administration, so writes need `zone:manage`, the
-// capability that already adds and removes the account's zones. It can be granted on one account (an account
-// admin), unlike `credential:manage` and `system:admin`, which are global-only and would keep account admins out;
-// operators and viewers do not hold it. Reads need `asset:read` on the account. The member behind FlareHub's own
-// credential cannot be changed or removed here (409).
+// Writes need `credential:manage`. A Cloudflare member signs in to the dashboard and the API directly, outside FlareHub's
+// RBAC, approvals and audit log, and can be given any role, Super Administrator included: inviting one hands out
+// access to the whole Cloudflare account, which is credential administration (the same reason API tokens need it).
+// `credential:manage` is global-only, so an account-scoped Admin can read the members but no longer invite, change or
+// remove them. Reads need `asset:read` on the account. The member behind FlareHub's own credential cannot be changed
+// or removed here (409).
 // ---------------------------------------------------------------------------------------
 
-const WRITE = 'zone:manage' as const;
+const WRITE = 'credential:manage' as const;
 const memberId = (value: string | undefined) => assertPathSegment('memberId', value);
 
 export const memberRoutes = new Hono<AppEnv>()

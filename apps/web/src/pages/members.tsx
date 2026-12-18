@@ -26,8 +26,8 @@ import { notify } from '../lib/toast';
 import { deleteWithUndo } from '../lib/undo';
 
 const route = getRouteApi('/_app/members');
-/** Deciding who may sign in to the Cloudflare account is account administration (see routes/members.ts). */
-const WRITE = 'zone:manage' as const;
+/** A member gets into the Cloudflare account directly, so changing who is one is credential administration (see routes/members.ts). */
+const WRITE = 'credential:manage' as const;
 
 const refresh = (accountId: string) => queryClient.invalidateQueries({ queryKey: memberKeys.list(accountId), exact: true });
 const useOptions = (accountId: string) => useQuery({
