@@ -144,4 +144,23 @@ describe('personal access tokens', () => {
     expect(removed.status).toBe(200);
     expect((await owner.get('/api/audit?action=dns.delete')).body.entries[0].actorAccessTokenId).toBeNull();
   });
+
+  test('a password change revokes every token of that user, and only theirs', async () => {
+    const changer = await h.user('admin', { zone: zone.id });
+    const pat = await mint(changer, 'before the change');
+    const mcp = await changer.post('/api/mcp/tokens', { name: 'agent before the change' });
+    expect(mcp.status).toBe(201);
+    const bystander = await mint(owner, 'someone else');
+
+    const changed = await changer.post('/api/auth/password', { currentPassword: 'harness-password-1', newPassword: 'another-password-2' });
+    expect(changed.status).toBe(200);
+    expect(changed.body).toEqual({ ok: true, revokedAccessTokens: 1, revokedMcpTokens: 1 });
+    expect((await bearer(pat.token).get('/api/auth/me')).status).toBe(401);
+    const mcpList = (await changer.get('/api/mcp/tokens')).body.tokens;
+    expect(mcpList.find((token: any) => token.id === mcp.body.id).revokedAt).toEqual(expect.any(Number));
+    // The session that changed the password goes on, and other users keep their tokens.
+    expect((await changer.get('/api/auth/me')).status).toBe(200);
+    expect((await bearer(bystander.token).get('/api/auth/me')).status).toBe(200);
+    expect(h.audits('auth.password_change').at(-1)!.summary).toContain('1 access token(s) and 1 MCP token(s) revoked');
+  });
 });

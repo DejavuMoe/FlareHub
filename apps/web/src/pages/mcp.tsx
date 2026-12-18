@@ -15,7 +15,7 @@ import { EmptyState, PageHeader, PanelError, RowActions, SkeletonBlock, Skeleton
 import { Confirm, DateValue, ErrorNotice, Modal, Select } from '../components/ui';
 import { CopyButton, DryRunView, JobStatusBadge, JsonView, Panel, RiskBadge, Segmented } from '../components/workbench-ui';
 import {
-  accountsQuery, approvalsQuery, mcpApi, queryClient, zonesQuery,
+  accountsQuery, approvalsQuery, mcpApi, mcpTokensKey, queryClient, zonesQuery,
   type Approval, type CreateMcpTokenInput, type McpToken, type RiskLevel,
 } from '../lib/api';
 import { CAPABILITY_LABEL_KEYS } from '../lib/capabilities';
@@ -29,7 +29,7 @@ import { can } from '../lib/permissions';
 import { ReadOnlyHint } from '../components/access';
 
 const route = getRouteApi('/_app/integrations/mcp');
-const tokensKey = ['mcp', 'tokens'] as const;
+const tokensKey = mcpTokensKey;
 const TOKEN_CAPS: readonly Capability[] = MCP_TOKEN_CAPABILITIES;
 const READ_CAPS: Capability[] = ['asset:read', 'openapi:read'];
 
