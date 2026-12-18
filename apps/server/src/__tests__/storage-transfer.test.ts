@@ -7,7 +7,8 @@ import { demoHarness } from './harness';
 
 const h = await demoHarness('storage-transfer');
 const { accountByKey } = await import('../demo/data');
-const { setTransferFetch, d1TransferTiming, resetD1Transfers } = await import('../services/d1-transfer');
+const { setTransferFetch, d1TransferTiming, resetD1Transfers, resumeD1Transfers, suspendD1Transfers } = await import('../services/d1-transfer');
+const database = await import('../db');
 const { demoTransferFetch } = await import('../demo/fake-storage-transfer');
 const { KV_BULK_MAX_PAIRS, KV_EXPORT_MAX_KEYS } = await import('@flarehub/shared');
 
@@ -288,5 +289,144 @@ describe('D1 import', () => {
     setTransferFetch(demoTransferFetch);
     expect(done.status).toBe('error');
     expect(done.error).toContain('checksum');
+  });
+});
+
+// A restart is simulated by `suspendD1Transfers` (the runners stop where they are, as if the process died, and their
+// jobs stay `running` in the database) followed by `resumeD1Transfers`, which the server runs at startup.
+describe('D1 transfers across a restart', () => {
+  /** Polls a transfer until `ready` holds. */
+  async function waitFor(databaseId: string, id: string, ready: (transfer: any) => boolean) {
+    for (let i = 0; i < 200; i++) {
+      const res = await viewer.get(`${A}/d1/${databaseId}/transfers/${id}`);
+      if (ready(res.body.transfer)) return res.body.transfer;
+      await Bun.sleep(5);
+    }
+    throw new Error('transfer never got there');
+  }
+
+  /** Starts an export and lets its runner die after D1's first answer. */
+  async function exportCutShort() {
+    d1TransferTiming.pollMs = 60_000;
+    const started = await admin.post(`${A}/d1/${db.uuid}/export`, {});
+    expect(started.status).toBe(202);
+    const id = started.body.transfer.id as string;
+    await waitFor(db.uuid, id, (t) => Boolean(t.atBookmark));
+    // A job this process is still running is never picked up twice.
+    expect(resumeD1Transfers()).toBe(0);
+    suspendD1Transfers();
+    d1TransferTiming.pollMs = 5;
+    return id;
+  }
+
+  test('a running export keeps polling with its bookmark and completes', async () => {
+    const audits = h.audits('d1.export').length;
+    const id = await exportCutShort();
+    const mark = h.writes(`/d1/database/${db.uuid}/export`).length;
+    // Nothing was recorded for the runner that died: the job is still open.
+    expect(h.audits('d1.export')).toHaveLength(audits);
+    expect((await viewer.get(`${A}/d1/${db.uuid}/transfers/${id}`)).body.transfer.status).toBe('running');
+
+    expect(resumeD1Transfers()).toBe(1);
+    const done = await settle(db.uuid, id);
+    expect(done).toMatchObject({ status: 'complete', phase: 'done', downloadable: true, error: null });
+    // The resumed runner polled the export already running at D1 instead of starting another.
+    const polls = h.writes(`/d1/database/${db.uuid}/export`).slice(mark);
+    expect(polls.length).toBeGreaterThan(0);
+    for (const poll of polls) expect(poll.body.current_bookmark).toBe(done.atBookmark);
+    expect(h.audits('d1.export')).toHaveLength(audits + 1);
+    expect(h.audits('d1.export').at(-1)).toMatchObject({ status: 'ok' });
+
+    // The signed link is kept encrypted and never reaches the browser.
+    const row = database.sqlite.query<{ signed_url_enc: string }, [string]>('SELECT signed_url_enc FROM d1_transfers WHERE id = ?').get(id)!;
+    expect(row.signed_url_enc).toStartWith('enc:v1:');
+    expect(row.signed_url_enc).not.toContain(demoHost());
+    expect(JSON.stringify(done)).not.toContain(demoHost());
+    const file = await h.app.request(`http://localhost:3456${A}/d1/${db.uuid}/transfers/${id}/download`, { headers: { cookie: await loginCookie() } });
+    expect(file.status).toBe(200);
+    expect(await file.text()).toContain('CREATE TABLE notes');
+  });
+
+  test('the time limit counts from the original start', async () => {
+    const id = await exportCutShort();
+    const max = d1TransferTiming.maxDurationMs;
+    d1TransferTiming.maxDurationMs = 1;
+    try {
+      await Bun.sleep(5);
+      expect(resumeD1Transfers()).toBe(1);
+      const done = await settle(db.uuid, id);
+      expect(done).toMatchObject({ status: 'error', downloadable: false });
+      expect(done.error).toContain('Gave up waiting for D1');
+    } finally {
+      d1TransferTiming.maxDurationMs = max;
+    }
+  });
+
+  test('an import that was ingesting keeps polling to its final counts', async () => {
+    d1TransferTiming.pollMs = 60_000;
+    const started = await admin.post(`${A}/d1/${db2.uuid}/import`, {
+      filename: 'more.sql', sql: "INSERT INTO people (name) VALUES ('Barbara');\n", confirmName: 'harness-transfer-2',
+    });
+    const id = started.body.transfer.id as string;
+    await waitFor(db2.uuid, id, (t) => t.phase === 'importing' && Boolean(t.atBookmark));
+    suspendD1Transfers();
+    d1TransferTiming.pollMs = 5;
+    const mark = h.writes(`/d1/database/${db2.uuid}/import`).length;
+
+    expect(resumeD1Transfers()).toBe(1);
+    const done = await settle(db2.uuid, id);
+    expect(done).toMatchObject({ status: 'complete', result: { numQueries: 1, rowsWritten: 1 } });
+    expect(h.writes(`/d1/database/${db2.uuid}/import`).slice(mark).map((call) => call.body.action)).toEqual(['poll', 'poll']);
+    expect(h.audits('d1.import').at(-1)).toMatchObject({ status: 'ok' });
+  });
+
+  test('an import cut short while uploading is closed as failed, and the old runner does not go on', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached = () => {};
+    const uploading = new Promise<void>((resolve) => { reached = resolve; });
+    setTransferFetch(async (input, init) => {
+      if ((init?.method ?? 'GET') === 'PUT') {
+        reached();
+        await gate;
+      }
+      return demoTransferFetch(input, init);
+    });
+    try {
+      const mark = h.writes(`/d1/database/${db2.uuid}/import`).length;
+      const started = await admin.post(`${A}/d1/${db2.uuid}/import`, { filename: 'late.sql', sql: "INSERT INTO people (name) VALUES ('Frances');\n", confirmName: 'harness-transfer-2' });
+      const id = started.body.transfer.id as string;
+      await uploading;
+      suspendD1Transfers();
+
+      expect(resumeD1Transfers()).toBe(1);
+      const done = await settle(db2.uuid, id);
+      expect(done).toMatchObject({ status: 'error', phase: 'done', result: null });
+      expect(done.error).toContain('while the SQL file was uploading');
+      const audit = h.audits('d1.import').at(-1)!;
+      expect(audit).toMatchObject({ status: 'error' });
+      expect(audit.summary).toContain('import late.sql');
+
+      // The upload the dead runner was waiting on finishes: it must neither ingest nor touch the job.
+      release();
+      await Bun.sleep(30);
+      expect(h.writes(`/d1/database/${db2.uuid}/import`).slice(mark).map((call) => call.body.action)).toEqual(['init']);
+      expect((await viewer.get(`${A}/d1/${db2.uuid}/transfers/${id}`)).body.transfer).toMatchObject({ status: 'error', error: done.error });
+      const rows = await viewer.post(`${A}/d1/${db2.uuid}/query`, { sql: "SELECT count(*) AS n FROM people WHERE name = 'Frances'" });
+      expect(JSON.stringify(rows.body)).toContain('"n":0');
+    } finally {
+      release();
+      setTransferFetch(demoTransferFetch);
+    }
+  });
+
+  test('finished jobs stay listed for the keep window only', async () => {
+    const listed = (await viewer.get(`${A}/d1/${db.uuid}/transfers`)).body.transfers as Array<{ id: string }>;
+    expect(listed.length).toBeGreaterThan(0);
+    const oldest = listed.at(-1)!.id;
+    database.sqlite.run('UPDATE d1_transfers SET finished_at = ? WHERE id = ?', [Date.now() - 56 * 60_000, oldest]);
+    const after = (await viewer.get(`${A}/d1/${db.uuid}/transfers`)).body.transfers as Array<{ id: string }>;
+    expect(after.map((t) => t.id)).not.toContain(oldest);
+    expect(after).toHaveLength(listed.length - 1);
   });
 });

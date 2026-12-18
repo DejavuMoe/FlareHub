@@ -208,6 +208,43 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 13,
+    name: 'D1 export and import jobs survive a restart',
+    up(sqlite) {
+      // One row per job. current_bookmark is what polling resumes with; signed_url_enc is the finished export's
+      // download link, encrypted like other secrets and never sent to the browser.
+      sqlite.exec(`
+        CREATE TABLE d1_transfers (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          cf_account_id TEXT NOT NULL,
+          credential_id TEXT REFERENCES cf_credentials(id) ON DELETE SET NULL,
+          database_id TEXT NOT NULL,
+          database_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          phase TEXT NOT NULL,
+          messages_json TEXT NOT NULL DEFAULT '[]',
+          error TEXT,
+          filename TEXT,
+          bytes INTEGER,
+          at_bookmark TEXT,
+          current_bookmark TEXT,
+          dump_options_json TEXT,
+          result_json TEXT,
+          signed_url_enc TEXT,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          actor_ip TEXT,
+          actor_access_token_id TEXT,
+          audit_summary TEXT NOT NULL,
+          started_at INTEGER NOT NULL,
+          finished_at INTEGER
+        );
+        CREATE INDEX idx_d1_transfers_database ON d1_transfers(cf_account_id, database_id, started_at);
+        CREATE INDEX idx_d1_transfers_status ON d1_transfers(status, finished_at);
+      `);
+    },
+  },
 ];
 
 export function schemaVersion(sqlite: Database): number {
