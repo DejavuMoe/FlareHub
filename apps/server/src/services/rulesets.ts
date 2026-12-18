@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  CUSTOM_ERROR_LIMITS, CUSTOM_ERRORS_PHASE, ERROR_CONTENT_MAX_BYTES, ERROR_CONTENT_TYPES, errorContentBytes,
+  CUSTOM_ERRORS_PHASE, ERROR_CONTENT_MAX_BYTES, ERROR_CONTENT_TYPES, RULE_PHASE_LIMITS, errorContentBytes,
   type RuleInput, type RuleOperationResult, type RulePhase, type RulePosition, type RulesetIssue,
 } from '@flarehub/shared';
 import { eq } from 'drizzle-orm';
@@ -26,26 +26,21 @@ export interface PhaseInfo {
   limits: Record<PlanId, number>;
 }
 
-const STANDARD: Record<PlanId, number> = { free: 10, pro: 25, business: 50, enterprise: 300 };
-
 export type { RuleInput, RuleOperationResult, RulePosition, RulesetIssue };
 
 /** Exactly the phases of `RULE_PHASES` in @flarehub/shared (which the request schemas accept). */
 export const RULESET_PHASES: Record<string, PhaseInfo> = {
-  http_request_firewall_custom: {
-    label: 'Custom WAF Rules',
-    limits: { free: 5, pro: 20, business: 100, enterprise: 1000 },
-  },
-  http_config_settings: { label: 'Configuration Rules', limits: STANDARD },
-  http_request_cache_settings: { label: 'Cache Rules', limits: STANDARD },
-  http_request_dynamic_redirect: { label: 'Single Redirects', limits: STANDARD },
-  http_request_transform: { label: 'URL Rewrite Rules', limits: STANDARD },
-  http_request_late_transform: { label: 'Request Header Transform Rules', limits: STANDARD },
-  http_response_headers_transform: { label: 'Response Header Transform Rules', limits: STANDARD },
-  http_request_origin: { label: 'Origin Rules', limits: { free: 10, pro: 25, business: 50, enterprise: 300 } },
-  http_ratelimit: { label: 'Rate Limiting Rules', limits: { free: 1, pro: 2, business: 5, enterprise: 100 } },
-  http_response_compression: { label: 'Compression Rules', limits: STANDARD },
-  http_custom_errors: { label: 'Custom Error Rules', limits: CUSTOM_ERROR_LIMITS },
+  http_request_firewall_custom: { label: 'Custom WAF Rules', limits: RULE_PHASE_LIMITS.http_request_firewall_custom },
+  http_config_settings: { label: 'Configuration Rules', limits: RULE_PHASE_LIMITS.http_config_settings },
+  http_request_cache_settings: { label: 'Cache Rules', limits: RULE_PHASE_LIMITS.http_request_cache_settings },
+  http_request_dynamic_redirect: { label: 'Single Redirects', limits: RULE_PHASE_LIMITS.http_request_dynamic_redirect },
+  http_request_transform: { label: 'URL Rewrite Rules', limits: RULE_PHASE_LIMITS.http_request_transform },
+  http_request_late_transform: { label: 'Request Header Transform Rules', limits: RULE_PHASE_LIMITS.http_request_late_transform },
+  http_response_headers_transform: { label: 'Response Header Transform Rules', limits: RULE_PHASE_LIMITS.http_response_headers_transform },
+  http_request_origin: { label: 'Origin Rules', limits: RULE_PHASE_LIMITS.http_request_origin },
+  http_ratelimit: { label: 'Rate Limiting Rules', limits: RULE_PHASE_LIMITS.http_ratelimit },
+  http_response_compression: { label: 'Compression Rules', limits: RULE_PHASE_LIMITS.http_response_compression },
+  http_custom_errors: { label: 'Custom Error Rules', limits: RULE_PHASE_LIMITS.http_custom_errors },
 } satisfies Record<RulePhase, PhaseInfo>;
 
 export const SUPPORTED_PHASES = Object.keys(RULESET_PHASES);

@@ -269,8 +269,13 @@ const planName = (plan: PlanTier) => plan[0]!.toUpperCase() + plan.slice(1);
 /**
  * Reads what every item writes and says, per item, whether applying changes anything, and why an item cannot be
  * applied here (plan, rule quota of the phase, plan-specific rule features).
+ *
+ * Rule quota: with `selected` (an apply, a dry run), the selected new rules take the free slots of their phase in the
+ * pack's order and those beyond are blocked; an item left out is blocked when it would not fit after them. Without it
+ * (the preview the user picks from) a new rule is blocked only when its phase is already full, and `quota` lets the
+ * client count what the chosen ones add up to.
  */
-export async function previewPack(ctx: ZoneContext, detail: RulePackDetail): Promise<RulePackPreview> {
+export async function previewPack(ctx: ZoneContext, detail: RulePackDetail, selected?: readonly string[]): Promise<RulePackPreview> {
   const { pack } = detail;
   const defs = new Map(pack.items.map((item) => [item.id, targetOf(item)]));
   const phases = [...new Set(pack.items.flatMap((item) => (item.kind === 'rule' ? [item.phase] : [])))];
@@ -283,8 +288,9 @@ export async function previewPack(ctx: ZoneContext, detail: RulePackDetail): Pro
     const state = states.get(refId({ type: 'ruleset', key: phase }));
     return state?.ok ? (state.state as RulesetState).rules : [];
   };
-  // Rules each phase will hold, counting the ones this preview adds: a create beyond the plan's quota is blocked.
-  const used = new Map(phases.map((phase) => [phase, rulesOf(phase).length]));
+  const limitOf = (phase: string) => RULESET_PHASES[phase]!.limits[ctx.plan];
+  const readable = phases.filter((phase) => states.get(refId({ type: 'ruleset', key: phase }))?.ok);
+  const quota = readable.map((phase) => ({ phase, used: rulesOf(phase).length, limit: limitOf(phase) }));
 
   const items = pack.items.map((item): RulePackPreviewItem => {
     const minPlan = itemMinPlan(pack, item);
@@ -326,16 +332,34 @@ export async function previewPack(ctx: ZoneContext, detail: RulePackDetail): Pro
     if (existing && ruleMatches(existing, rule)) return { ...base, status: 'unchanged', current, desired };
     const issues = validateRule(item.phase, ctx.plan, rule, 0, `'${item.title}'`);
     if (issues.length) return blocked('rules', issues.map((issue) => issue.message).join(' '), current);
-    if (!existing) {
-      const limit = RULESET_PHASES[item.phase]!.limits[ctx.plan];
-      const count = used.get(item.phase)!;
-      if (count + 1 > limit) {
-        return blocked('quota', `${RULESET_PHASES[item.phase]!.label} on the ${planName(ctx.plan)} plan allow ${limit} rule(s) and ${count} are in use.`);
-      }
-      used.set(item.phase, count + 1);
-    }
     return { ...base, status: 'change', ruleAction: existing ? 'update' : 'create', current, desired };
   });
+
+  // New rules against the rule quota of their phase.
+  const wanted = selected ? new Set(selected) : null;
+  const inUse = new Map(quota.map((entry) => [entry.phase, entry.used]));
+  const adding = new Map<string, number>();
+  const overQuota = (item: RulePackPreviewItem, phase: string, count: number): RulePackPreviewItem => {
+    const limit = limitOf(phase);
+    const reason = `${RULESET_PHASES[phase]!.label} on the ${planName(ctx.plan)} plan allow ${limit} rule(s) and ${count} are in use`
+      + `${count > inUse.get(phase)! ? ` once the earlier rules of this pack are added` : ''}.`;
+    return { ...item, status: 'blocked', blockedBy: 'quota', reason, ruleAction: null };
+  };
+  const creates = items.flatMap((item, index) => {
+    const def = pack.items[index]!;
+    return item.status === 'change' && item.ruleAction === 'create' && def.kind === 'rule' ? [{ index, phase: def.phase }] : [];
+  });
+  for (const { index, phase } of creates) {
+    if (!wanted?.has(items[index]!.id)) continue;
+    const count = inUse.get(phase)! + (adding.get(phase) ?? 0);
+    if (count + 1 > limitOf(phase)) items[index] = overQuota(items[index]!, phase, count);
+    else adding.set(phase, (adding.get(phase) ?? 0) + 1);
+  }
+  for (const { index, phase } of creates) {
+    if (wanted?.has(items[index]!.id)) continue;
+    const count = inUse.get(phase)! + (adding.get(phase) ?? 0);
+    if (count + 1 > limitOf(phase)) items[index] = overQuota(items[index]!, phase, count);
+  }
 
   const installedRules = phases.flatMap((phase) => rulesOf(phase)
     .filter((rule) => typeof rule.ref === 'string' && rule.ref.startsWith(prefix))
@@ -347,7 +371,7 @@ export async function previewPack(ctx: ZoneContext, detail: RulePackDetail): Pro
     })));
 
   const { pack: _pack, ...summary } = detail;
-  return { pack: summary, zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, items, installedRules };
+  return { pack: summary, zone: { cfZoneId: ctx.zone.cfZoneId, name: ctx.zone.name, plan: ctx.plan }, items, installedRules, quota };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -390,7 +414,7 @@ export async function applyPack(
 ): Promise<RulePackApplyResult> {
   const { pack } = detail;
   const wanted = new Set(itemIds);
-  const preview = await previewPack(ctx, detail);
+  const preview = await previewPack(ctx, detail, itemIds);
   const byId = new Map(preview.items.map((item) => [item.id, item]));
   const results: RulePackItemResult[] = [];
   let stopped: string | null = null;
