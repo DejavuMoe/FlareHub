@@ -11,18 +11,28 @@
  *   the MD5 as ETag), `{ action: 'ingest', etag, filename }` starts the import and `{ action: 'poll',
  *   current_bookmark }` follows it to the final counts.
  *
- * Imports and exports both block the database for their duration. Jobs live in memory: a restart forgets them (the
- * job at Cloudflare is cancelled once nobody polls it).
+ * Imports and exports both block the database for their duration. Jobs live in the `d1_transfers` table and are
+ * written through on every step, so a restart loses nothing: `resumeD1Transfers` (run at startup) picks up the jobs
+ * an earlier process left running and keeps polling them with their last bookmark, within the original time limit.
+ * An import cut short while its file was uploading cannot be resumed (the file is not kept) and is closed as failed.
+ * The signed export URL is a bearer secret valid for an hour: it is stored encrypted and never sent to the browser.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
   D1ExportSchema, D1ImportSchema, type D1ExportInput, type D1ImportInput, type D1ImportResult, type D1Transfer, type D1TransferKind,
+  type D1TransferPhase, type D1TransferStatus,
 } from '@flarehub/shared';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { recordAudit } from '../audit/logger';
 import { cfFetch, CloudflareApiError } from '../cloudflare/client';
+import { credentialToAuth, getCredentialRow } from '../cloudflare/credential-store';
 import { sanitizeUpstreamMessage } from '../cloudflare/redact';
+import { decryptSecret, encryptSecret } from '../crypto/vault';
+import { db, sqlite } from '../db';
+import { d1Transfers } from '../db/schema';
 import { ApiError } from '../lib/errors';
-import { accountPath, auditedWrite, seg, type AccountContext } from './dev-platform';
+import { log, requestContext } from '../lib/log';
+import { accountPath, seg, type AccountContext } from './dev-platform';
 import type { Actor } from './zone-context';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -34,39 +44,153 @@ export function setTransferFetch(fn: FetchLike | null): void {
 }
 const signedFetch: FetchLike = (input, init) => (transferFetch ?? ((url, options) => fetch(url, options)))(input, init);
 
-/** Poll interval and the longest a job may run; tests shorten the interval. */
+/** Poll interval and the longest a job may run, from its start (a restart does not reset it); tests shorten these. */
 export const d1TransferTiming = { pollMs: 1_000, maxDurationMs: 30 * 60_000 };
 /** Finished jobs stay visible this long (Cloudflare's export URL is valid for an hour). */
 const KEEP_FINISHED_MS = 55 * 60_000;
 const MAX_JOBS = 200;
 const MAX_MESSAGES = 200;
 
+type DumpOptions = { no_data?: true; no_schema?: true; tables?: string[] };
+
+/** A job as its runner holds it; every change is written through to `d1_transfers` with `save`. */
 interface Job {
   view: D1Transfer;
   cfAccountId: string;
-  /** Signed URL of a finished export; never sent to the browser. */
-  signedUrl: string | null;
+  credentialId: string | null;
+  /** Latest bookmark D1 answered: what the next poll (or a resumed one) sends as `current_bookmark`. */
+  bookmark: string | null;
+  dumpOptions: DumpOptions | null;
+  /** Signed URL of a finished export, encrypted; never sent to the browser. */
+  signedUrlEnc: string | null;
+  startedAtMs: number;
   finishedAtMs: number | null;
+  audit: { userId: string | null; ip: string | null; accessTokenId: string | null; summary: string };
+  /** Runner state, not stored: the process lifecycle it belongs to and the secret to redact from errors. */
+  signal: AbortSignal;
+  secret: string;
 }
 
-const jobs = new Map<string, Job>();
+type Row = typeof d1Transfers.$inferSelect;
 
+/**
+ * Aborted when this process lets go of its runners without finishing their jobs (`suspendD1Transfers`); the jobs stay
+ * `running` in the database for the next `resumeD1Transfers`.
+ */
+let lifecycle = new AbortController();
+/** Jobs a runner of the current lifecycle is working on. */
+let active = new Set<string>();
+
+class Suspended extends Error {}
+
+/** Called after every await: a suspended runner stops without touching its job. */
+function alive(job: Job): void {
+  if (job.signal.aborted) throw new Suspended('suspended');
+}
+
+const signedUrlAad = (id: string) => `d1_transfers:${id}:signed_url`;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function parseJson<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function fromRow(row: Row): Job {
+  return {
+    cfAccountId: row.cfAccountId,
+    credentialId: row.credentialId,
+    bookmark: row.currentBookmark,
+    dumpOptions: parseJson<DumpOptions | null>(row.dumpOptionsJson, null),
+    signedUrlEnc: row.signedUrlEnc,
+    startedAtMs: row.startedAt,
+    finishedAtMs: row.finishedAt,
+    audit: { userId: row.actorUserId, ip: row.actorIp, accessTokenId: row.actorAccessTokenId, summary: row.auditSummary },
+    signal: lifecycle.signal,
+    secret: '',
+    view: {
+      id: row.id,
+      kind: row.kind as D1TransferKind,
+      databaseId: row.databaseId,
+      databaseName: row.databaseName,
+      status: row.status as D1TransferStatus,
+      phase: row.phase as D1TransferPhase,
+      messages: parseJson<string[]>(row.messagesJson, []),
+      startedAt: iso(row.startedAt),
+      finishedAt: row.finishedAt === null ? null : iso(row.finishedAt),
+      error: row.error,
+      filename: row.filename,
+      bytes: row.bytes,
+      atBookmark: row.atBookmark,
+      result: parseJson<D1ImportResult | null>(row.resultJson, null),
+      downloadable: Boolean(row.signedUrlEnc),
+    },
+  };
+}
+
+function save(job: Job): void {
+  // A runner this process let go of must not overwrite what the next one does with the job.
+  if (job.signal.aborted) return;
+  const values = {
+    kind: job.view.kind,
+    cfAccountId: job.cfAccountId,
+    credentialId: job.credentialId,
+    databaseId: job.view.databaseId,
+    databaseName: job.view.databaseName,
+    status: job.view.status,
+    phase: job.view.phase,
+    messagesJson: JSON.stringify(job.view.messages),
+    error: job.view.error,
+    filename: job.view.filename,
+    bytes: job.view.bytes,
+    atBookmark: job.view.atBookmark,
+    currentBookmark: job.bookmark,
+    dumpOptionsJson: job.dumpOptions ? JSON.stringify(job.dumpOptions) : null,
+    resultJson: job.view.result ? JSON.stringify(job.view.result) : null,
+    signedUrlEnc: job.signedUrlEnc,
+    actorUserId: job.audit.userId,
+    actorIp: job.audit.ip,
+    actorAccessTokenId: job.audit.accessTokenId,
+    auditSummary: job.audit.summary,
+    startedAt: job.startedAtMs,
+    finishedAt: job.finishedAtMs,
+  };
+  db.insert(d1Transfers).values({ id: job.view.id, ...values }).onConflictDoUpdate({ target: d1Transfers.id, set: values }).run();
+}
+
+/** Finished jobs go after `KEEP_FINISHED_MS`, and the oldest finished ones once there are more than `MAX_JOBS`. */
 function prune(): void {
-  const now = Date.now();
-  for (const [id, job] of jobs) {
-    if (job.finishedAtMs !== null && now - job.finishedAtMs > KEEP_FINISHED_MS) jobs.delete(id);
-  }
-  while (jobs.size > MAX_JOBS) {
-    const oldest = [...jobs.entries()].find(([, job]) => job.finishedAtMs !== null);
-    if (!oldest) break;
-    jobs.delete(oldest[0]);
-  }
+  sqlite.run('DELETE FROM d1_transfers WHERE finished_at IS NOT NULL AND finished_at < ?', [Date.now() - KEEP_FINISHED_MS]);
+  sqlite.run(
+    `DELETE FROM d1_transfers WHERE id IN (
+       SELECT id FROM d1_transfers WHERE finished_at IS NOT NULL ORDER BY started_at, rowid
+       LIMIT max(0, (SELECT count(*) FROM d1_transfers) - ?)
+     )`,
+    [MAX_JOBS]
+  );
 }
 
-const viewOf = (job: Job): D1Transfer => ({ ...job.view, messages: [...job.view.messages], downloadable: Boolean(job.signedUrl) });
+const viewOf = (job: Job): D1Transfer => ({ ...job.view, messages: [...job.view.messages], downloadable: Boolean(job.signedUrlEnc) });
 
 const d1Path = (ctx: AccountContext, databaseId: string, sub = '') => accountPath(ctx, `/d1/database/${seg('databaseId', databaseId)}${sub}`);
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Waits between polls; a suspended runner wakes at once (and stops at its next `alive`). */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
 
 /** The name of a database, which an import must be confirmed with. */
 async function databaseName(ctx: AccountContext, databaseId: string): Promise<string> {
@@ -82,25 +206,39 @@ async function databaseName(ctx: AccountContext, databaseId: string): Promise<st
 }
 
 function assertIdle(ctx: AccountContext, databaseId: string): void {
-  const busy = [...jobs.values()].find((job) => job.cfAccountId === ctx.cfAccountId && job.view.databaseId === databaseId && job.view.status === 'running');
+  const busy = db.select().from(d1Transfers)
+    .where(and(eq(d1Transfers.cfAccountId, ctx.cfAccountId), eq(d1Transfers.databaseId, databaseId), eq(d1Transfers.status, 'running')))
+    .limit(1).get();
   if (busy) {
-    throw new ApiError(409, `An ${busy.view.kind} of this database is still running`, { code: 'transfer_running', transfer: viewOf(busy) });
+    throw new ApiError(409, `An ${busy.kind} of this database is still running`, { code: 'transfer_running', transfer: viewOf(fromRow(busy)) });
   }
 }
 
-function createJob(ctx: AccountContext, kind: D1TransferKind, databaseId: string, name: string, extra: Partial<D1Transfer> = {}): Job {
+function createJob(
+  ctx: AccountContext, actor: Actor, summary: string, kind: D1TransferKind, databaseId: string, name: string,
+  extra: Partial<D1Transfer> & { dumpOptions?: DumpOptions } = {}
+): Job {
   prune();
+  const { dumpOptions = null, ...view } = extra;
+  const now = Date.now();
   const job: Job = {
     cfAccountId: ctx.cfAccountId,
-    signedUrl: null,
+    credentialId: ctx.auth.credentialId ?? null,
+    bookmark: null,
+    dumpOptions,
+    signedUrlEnc: null,
+    startedAtMs: now,
     finishedAtMs: null,
+    audit: { userId: actor.userId, ip: actor.ip ?? null, accessTokenId: requestContext.getStore()?.accessTokenId ?? null, summary },
+    signal: lifecycle.signal,
+    secret: ctx.auth.secret,
     view: {
       id: randomUUID(), kind, databaseId, databaseName: name, status: 'running', phase: kind === 'export' ? 'exporting' : 'uploading',
-      messages: [], startedAt: new Date().toISOString(), finishedAt: null, error: null, filename: null, bytes: null,
-      atBookmark: null, result: null, downloadable: false, ...extra,
+      messages: [], startedAt: iso(now), finishedAt: null, error: null, filename: null, bytes: null,
+      atBookmark: null, result: null, downloadable: false, ...view,
     },
   };
-  jobs.set(job.view.id, job);
+  save(job);
   return job;
 }
 
@@ -110,16 +248,55 @@ function addMessages(job: Job, raw: unknown): void {
   if (job.view.messages.length > MAX_MESSAGES) job.view.messages.splice(0, job.view.messages.length - MAX_MESSAGES);
 }
 
-function finish(job: Job, ctx: AccountContext, err?: unknown): void {
+/** Records the bookmark D1 answered: the first is the database's state at the start, the latest is what to poll. */
+function noteBookmark(job: Job, raw: unknown): void {
+  if (typeof raw !== 'string' || !raw) return;
+  job.bookmark = raw;
+  job.view.atBookmark ??= raw;
+}
+
+function finish(job: Job, err?: unknown): void {
+  const now = Date.now();
   job.view.phase = 'done';
-  job.view.finishedAt = new Date().toISOString();
-  job.finishedAtMs = Date.now();
+  job.view.finishedAt = iso(now);
+  job.finishedAtMs = now;
   if (err === undefined) {
     job.view.status = 'complete';
   } else {
     job.view.status = 'error';
-    job.view.error = sanitizeUpstreamMessage(err, [ctx.auth.secret]) || 'The transfer failed';
+    job.view.error = sanitizeUpstreamMessage(err, [job.secret]) || 'The transfer failed';
   }
+  save(job);
+}
+
+/**
+ * Runs a job in the background: one audit entry when it ends (as the user who started it, also after a restart),
+ * then the job is closed. A runner suspended on the way leaves both to whoever resumes the job.
+ */
+function launch(job: Job, run: () => Promise<void>): void {
+  const mine = active;
+  mine.add(job.view.id);
+  const started = Date.now();
+  const action = `d1.${job.view.kind}`;
+  void run()
+    .then(() => ({ error: undefined as unknown, failed: false }), (error: unknown) => ({ error, failed: true }))
+    .then(async ({ error, failed }) => {
+      if (job.signal.aborted) return;
+      await recordAudit({
+        actorUserId: job.audit.userId,
+        actorAccessTokenId: job.audit.accessTokenId,
+        action,
+        targetScope: `account:${job.cfAccountId}`,
+        summary: failed ? `${job.audit.summary} failed: ${sanitizeUpstreamMessage(error, [job.secret])}` : job.audit.summary,
+        status: failed ? 'error' : 'ok',
+        cfStatusCode: failed && error instanceof CloudflareApiError ? error.status : null,
+        durationMs: Date.now() - started,
+        ip: job.audit.ip,
+      }).catch((auditErr) => log.error(`audit of ${action} ${job.view.id} failed:`, auditErr));
+      finish(job, failed ? (error ?? new Error('The transfer failed')) : undefined);
+    })
+    .catch((err) => log.error(`closing ${action} ${job.view.id} failed:`, err))
+    .finally(() => mine.delete(job.view.id));
 }
 
 interface PollResult {
@@ -136,15 +313,27 @@ interface PollResult {
 /** Background calls run at background priority, so an interactive user is not starved by a long poll. */
 const background = (ctx: AccountContext): AccountContext => ({ ...ctx, priority: 'background' });
 
-async function callD1(ctx: AccountContext, databaseId: string, op: 'export' | 'import', body: Record<string, unknown>): Promise<PollResult> {
-  const res = await cfFetch<PollResult>(ctx.auth, d1Path(ctx, databaseId, `/${op}`), { method: 'POST', body, priority: ctx.priority, timeoutMs: 60_000 });
+async function callD1(job: Job, ctx: AccountContext, op: 'export' | 'import', body: Record<string, unknown>): Promise<PollResult> {
+  const res = await cfFetch<PollResult>(ctx.auth, d1Path(ctx, job.view.databaseId, `/${op}`), { method: 'POST', body, priority: ctx.priority, timeoutMs: 60_000 });
+  alive(job);
   const result = res.result ?? {};
   if (result.status === 'error' || result.success === false) throw new Error(result.error || `D1 reported a failed ${op}`);
   return result;
 }
 
-function deadlineCheck(started: number): void {
-  if (Date.now() - started > d1TransferTiming.maxDurationMs) throw new Error('Gave up waiting for D1 after 30 minutes');
+function deadlineError(): Error {
+  return new Error(`Gave up waiting for D1 after ${Math.round(d1TransferTiming.maxDurationMs / 60_000)} minutes`);
+}
+
+function deadlineCheck(job: Job): void {
+  if (Date.now() - job.startedAtMs > d1TransferTiming.maxDurationMs) throw deadlineError();
+}
+
+/** Waits one poll interval, after checking the job still has time left. */
+async function pause(job: Job): Promise<void> {
+  deadlineCheck(job);
+  await sleep(d1TransferTiming.pollMs, job.signal);
+  alive(job);
 }
 
 function assertSignedUrl(raw: unknown): string {
@@ -169,34 +358,26 @@ function describeExport(options: ReturnType<typeof D1ExportSchema.parse>): strin
   return `${what}, ${tables}`;
 }
 
-async function runExport(job: Job, ctx: AccountContext, options: ReturnType<typeof D1ExportSchema.parse>): Promise<void> {
-  const started = Date.now();
-  const dumpOptions = {
-    ...(options.noData ? { no_data: true } : {}),
-    ...(options.noSchema ? { no_schema: true } : {}),
-    ...(options.tables.length ? { tables: options.tables } : {}),
-  };
-  let bookmark: string | undefined;
+/** Starts the dump, or (with a bookmark, as after a restart) keeps polling the one already running. */
+async function runExport(job: Job, ctx: AccountContext): Promise<void> {
+  const dumpOptions = job.dumpOptions && Object.keys(job.dumpOptions).length ? job.dumpOptions : null;
   for (;;) {
-    const result = await callD1(ctx, job.view.databaseId, 'export', {
+    const result = await callD1(job, ctx, 'export', {
       output_format: 'polling',
-      ...(Object.keys(dumpOptions).length ? { dump_options: dumpOptions } : {}),
-      ...(bookmark ? { current_bookmark: bookmark } : {}),
+      ...(dumpOptions ? { dump_options: dumpOptions } : {}),
+      ...(job.bookmark ? { current_bookmark: job.bookmark } : {}),
     });
     addMessages(job, result.messages);
-    if (typeof result.at_bookmark === 'string' && result.at_bookmark) {
-      bookmark = result.at_bookmark;
-      job.view.atBookmark ??= bookmark;
-    }
+    noteBookmark(job, result.at_bookmark);
     if (result.status === 'complete') {
       const done = result.result ?? {};
-      job.signedUrl = assertSignedUrl(done.signed_url);
+      job.signedUrlEnc = encryptSecret(assertSignedUrl(done.signed_url), signedUrlAad(job.view.id));
       job.view.filename = typeof done.filename === 'string' && done.filename ? done.filename : `${job.view.databaseName}.sql`;
       return;
     }
-    if (!bookmark) throw new Error('D1 did not return a bookmark to poll the export with');
-    deadlineCheck(started);
-    await sleep(d1TransferTiming.pollMs);
+    if (!job.bookmark) throw new Error('D1 did not return a bookmark to poll the export with');
+    save(job);
+    await pause(job);
   }
 }
 
@@ -204,12 +385,15 @@ export async function startD1Export(ctx: AccountContext, actor: Actor, databaseI
   const options = D1ExportSchema.parse(input);
   const name = await databaseName(ctx, databaseId);
   assertIdle(ctx, databaseId);
-  const job = createJob(ctx, 'export', databaseId, name);
+  const dumpOptions: DumpOptions = {
+    ...(options.noData ? { no_data: true } : {}),
+    ...(options.noSchema ? { no_schema: true } : {}),
+    ...(options.tables.length ? { tables: options.tables } : {}),
+  };
+  const summary = `D1 ${name} (${databaseId}): export ${describeExport(options)}`;
+  const job = createJob(ctx, actor, summary, 'export', databaseId, name, { dumpOptions });
   const bg = background(ctx);
-  void auditedWrite(
-    { actor, action: 'd1.export', targetScope: `account:${ctx.cfAccountId}`, summary: `D1 ${name} (${databaseId}): export ${describeExport(options)}`, secret: ctx.auth.secret },
-    () => runExport(job, bg, options),
-  ).then(() => finish(job, ctx), (err) => finish(job, ctx, err));
+  launch(job, () => runExport(job, bg));
   return viewOf(job);
 }
 
@@ -232,42 +416,50 @@ function importResult(raw: Record<string, unknown> | undefined): D1ImportResult 
   };
 }
 
-async function upload(url: string, bytes: Uint8Array, etag: string): Promise<void> {
+async function upload(job: Job, url: string, bytes: Uint8Array, etag: string): Promise<void> {
   const res = await signedFetch(url, {
     method: 'PUT',
     body: bytes as unknown as BodyInit,
     headers: { 'Content-Type': 'application/octet-stream' },
     redirect: 'error',
-    signal: AbortSignal.timeout(10 * 60_000),
+    signal: AbortSignal.any([AbortSignal.timeout(10 * 60_000), job.signal]),
   });
+  alive(job);
   if (!res.ok) throw new Error(`Uploading the SQL file failed (HTTP ${res.status})`);
   const returned = res.headers.get('etag')?.replace(/"/g, '');
   if (returned && returned !== etag) throw new Error('The uploaded file did not arrive intact (checksum mismatch)');
 }
 
 async function runImport(job: Job, ctx: AccountContext, bytes: Uint8Array): Promise<void> {
-  const started = Date.now();
   const etag = createHash('md5').update(bytes).digest('hex');
-  const init = await callD1(ctx, job.view.databaseId, 'import', { action: 'init', etag });
+  const init = await callD1(job, ctx, 'import', { action: 'init', etag });
   addMessages(job, init.messages);
   const filename = typeof init.filename === 'string' && init.filename ? init.filename : null;
   if (!filename) throw new Error('D1 did not return a file name for the upload');
   // No upload URL: D1 already holds a file with this checksum.
-  if (init.upload_url) await upload(assertSignedUrl(init.upload_url), bytes, etag);
+  if (init.upload_url) await upload(job, assertSignedUrl(init.upload_url), bytes, etag);
+  // Stored before ingest is asked for: after a restart, `importing` without a bookmark means D1 may have started.
   job.view.phase = 'importing';
-  let result = await callD1(ctx, job.view.databaseId, 'import', { action: 'ingest', etag, filename });
+  save(job);
+  await pollImport(job, ctx, await callD1(job, ctx, 'import', { action: 'ingest', etag, filename }));
+}
+
+/** Follows an ingested import to its final counts; `first` is the ingest answer, or null when resuming. */
+async function pollImport(job: Job, ctx: AccountContext, first: PollResult | null): Promise<void> {
+  let result = first;
   for (;;) {
-    addMessages(job, result.messages);
-    if (typeof result.at_bookmark === 'string' && result.at_bookmark) job.view.atBookmark ??= result.at_bookmark;
-    if (result.status === 'complete') {
-      job.view.result = importResult(result.result);
-      return;
+    if (result) {
+      addMessages(job, result.messages);
+      noteBookmark(job, result.at_bookmark);
+      if (result.status === 'complete') {
+        job.view.result = importResult(result.result);
+        return;
+      }
+      save(job);
     }
-    const bookmark = result.at_bookmark ?? job.view.atBookmark;
-    if (!bookmark) throw new Error('D1 did not return a bookmark to poll the import with');
-    deadlineCheck(started);
-    await sleep(d1TransferTiming.pollMs);
-    result = await callD1(ctx, job.view.databaseId, 'import', { action: 'poll', current_bookmark: bookmark });
+    if (!job.bookmark) throw new Error('D1 did not return a bookmark to poll the import with');
+    await pause(job);
+    result = await callD1(job, ctx, 'import', { action: 'poll', current_bookmark: job.bookmark });
   }
 }
 
@@ -283,16 +475,66 @@ export async function startD1Import(ctx: AccountContext, actor: Actor, databaseI
   }
   assertIdle(ctx, databaseId);
   const bytes = new TextEncoder().encode(parsed.sql);
-  const job = createJob(ctx, 'import', databaseId, name, { filename: parsed.filename, bytes: bytes.byteLength });
+  const summary = `D1 ${name} (${databaseId}): import ${parsed.filename.slice(0, 120)} (${bytes.byteLength} bytes)`;
+  const job = createJob(ctx, actor, summary, 'import', databaseId, name, { filename: parsed.filename, bytes: bytes.byteLength });
   const bg = background(ctx);
-  void auditedWrite(
-    {
-      actor, action: 'd1.import', targetScope: `account:${ctx.cfAccountId}`, secret: ctx.auth.secret,
-      summary: `D1 ${name} (${databaseId}): import ${parsed.filename.slice(0, 120)} (${bytes.byteLength} bytes)`,
-    },
-    () => runImport(job, bg, bytes),
-  ).then(() => finish(job, ctx), (err) => finish(job, ctx, err));
+  launch(job, () => runImport(job, bg, bytes));
   return viewOf(job);
+}
+
+// ---------------------------------------------------------------------------------------
+// Restarts
+// ---------------------------------------------------------------------------------------
+
+/** The account context a resumed job polls with: the credential it was started with. */
+async function resumeContext(job: Job): Promise<AccountContext> {
+  const row = job.credentialId ? await getCredentialRow(job.credentialId) : null;
+  alive(job);
+  if (!row) throw new Error('The server restarted and the credential this transfer ran with is gone; start it again');
+  const auth = credentialToAuth(row);
+  job.secret = auth.secret;
+  return { cfAccountId: job.cfAccountId, name: job.cfAccountId, auth, priority: 'background' };
+}
+
+async function resume(job: Job): Promise<void> {
+  if (Date.now() - job.startedAtMs > d1TransferTiming.maxDurationMs) throw deadlineError();
+  if (job.view.kind === 'import' && job.view.phase === 'uploading') {
+    throw new Error('The server restarted while the SQL file was uploading, so nothing was imported; start the import again');
+  }
+  if (job.view.kind === 'import' && !job.bookmark) {
+    throw new Error('The server restarted while D1 was starting the import; check the database before importing again');
+  }
+  const ctx = await resumeContext(job);
+  // An export without a bookmark never got an answer from D1: starting it again is safe, it only reads.
+  if (job.view.kind === 'export') return runExport(job, ctx);
+  return pollImport(job, ctx, null);
+}
+
+/**
+ * Picks up the jobs an earlier process left running (server start): exports and ingesting imports keep polling from
+ * their last bookmark; imports that were still uploading are closed as failed. Returns how many jobs were picked up.
+ */
+export function resumeD1Transfers(): number {
+  prune();
+  const rows = db.select().from(d1Transfers).where(eq(d1Transfers.status, 'running')).all();
+  let picked = 0;
+  for (const row of rows) {
+    if (active.has(row.id)) continue;
+    const job = fromRow(row);
+    launch(job, () => resume(job));
+    picked++;
+  }
+  return picked;
+}
+
+/**
+ * Lets go of this process's runners without closing their jobs, as a process that dies does: they stop polling at
+ * once and their jobs stay `running` for `resumeD1Transfers`.
+ */
+export function suspendD1Transfers(): void {
+  lifecycle.abort();
+  lifecycle = new AbortController();
+  active = new Set();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -301,9 +543,9 @@ export async function startD1Import(ctx: AccountContext, actor: Actor, databaseI
 
 function jobFor(ctx: AccountContext, databaseId: string, id: string): Job {
   prune();
-  const job = jobs.get(id);
-  if (!job || job.cfAccountId !== ctx.cfAccountId || job.view.databaseId !== databaseId) throw new ApiError(404, 'Transfer not found');
-  return job;
+  const row = db.select().from(d1Transfers).where(eq(d1Transfers.id, id)).get();
+  if (!row || row.cfAccountId !== ctx.cfAccountId || row.databaseId !== databaseId) throw new ApiError(404, 'Transfer not found');
+  return fromRow(row);
 }
 
 export function getD1Transfer(ctx: AccountContext, databaseId: string, id: string): D1Transfer {
@@ -313,17 +555,24 @@ export function getD1Transfer(ctx: AccountContext, databaseId: string, id: strin
 /** Transfers of a database this server still remembers, newest first. */
 export function listD1Transfers(ctx: AccountContext, databaseId: string): D1Transfer[] {
   prune();
-  return [...jobs.values()]
-    .filter((job) => job.cfAccountId === ctx.cfAccountId && job.view.databaseId === databaseId)
-    .map(viewOf)
-    .reverse();
+  return db.select().from(d1Transfers)
+    .where(and(eq(d1Transfers.cfAccountId, ctx.cfAccountId), eq(d1Transfers.databaseId, databaseId)))
+    .orderBy(desc(d1Transfers.startedAt), desc(sql`rowid`))
+    .all()
+    .map((row) => viewOf(fromRow(row)));
 }
 
 /** The finished dump, streamed from Cloudflare's signed URL. */
 export async function openD1Export(ctx: AccountContext, databaseId: string, id: string) {
   const job = jobFor(ctx, databaseId, id);
-  if (job.view.kind !== 'export' || !job.signedUrl) throw new ApiError(409, 'This export has no file to download yet');
-  const res = await signedFetch(job.signedUrl, { redirect: 'error', signal: AbortSignal.timeout(10 * 60_000) });
+  if (job.view.kind !== 'export' || !job.signedUrlEnc) throw new ApiError(409, 'This export has no file to download yet');
+  let url: string;
+  try {
+    url = decryptSecret(job.signedUrlEnc, signedUrlAad(job.view.id));
+  } catch {
+    throw new ApiError(409, 'The export link can no longer be read; export again');
+  }
+  const res = await signedFetch(url, { redirect: 'error', signal: AbortSignal.timeout(10 * 60_000) });
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
     throw new ApiError(502, res.status === 403 || res.status === 404 ? 'The export link has expired; export again' : `Downloading the export failed (HTTP ${res.status})`);
@@ -336,7 +585,8 @@ export async function openD1Export(ctx: AccountContext, databaseId: string, id: 
   };
 }
 
-/** Forgets every job (tests). */
+/** Stops every runner and forgets every job (tests). */
 export function resetD1Transfers(): void {
-  jobs.clear();
+  suspendD1Transfers();
+  sqlite.run('DELETE FROM d1_transfers');
 }

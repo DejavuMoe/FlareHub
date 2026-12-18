@@ -13,6 +13,7 @@ import { startDnsIndexer } from './services/dns-index';
 import { startDriftScheduler } from './services/drift';
 import { startRetention } from './services/retention';
 import { drainBulkJobs, recoverInterruptedBulkJobs } from './services/power-tweaks';
+import { resumeD1Transfers } from './services/d1-transfer';
 import { log } from './lib/log';
 import { closeAllStreams } from './services/live-events';
 
@@ -28,6 +29,10 @@ if (blocked) log.warn(`${blocked} Cloudflare identit${blocked === 1 ? 'y is' : '
 // Bulk jobs live in this process: whatever an earlier process left open can no longer be running.
 const interrupted = recoverInterruptedBulkJobs();
 if (interrupted) log.warn(`closed ${interrupted} bulk job(s) interrupted by the last shutdown`);
+
+// D1 exports and imports are polled at Cloudflare, which cancels an export nobody polls: pick them up again at once.
+const resumedD1 = resumeD1Transfers();
+if (resumedD1) log.info(`picked up ${resumedD1} D1 export/import job(s) the last shutdown left running`);
 
 const app = createApp();
 
