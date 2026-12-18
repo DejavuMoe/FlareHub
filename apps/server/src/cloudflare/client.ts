@@ -73,9 +73,18 @@ export class CloudflareApiError extends Error {
   }
 }
 
+/** One query value; an array repeats the key once per element (`?id=a&id=b`). */
+export type CfQueryValue = string | number | boolean | Array<string | number | boolean>;
+
+/**
+ * Query parameters of a Cloudflare call. `undefined` and `null` leave the key out. Arrays are sent as repeated keys,
+ * the form Cloudflare's own SDKs use for array parameters (`apiquery.ArrayQueryFormatRepeat` in cloudflare-go).
+ */
+export type CfQuery = Record<string, CfQueryValue | undefined | null>;
+
 export interface CfFetchOptions {
   method?: string;
-  query?: Record<string, string | number | boolean | undefined | null>;
+  query?: CfQuery;
   body?: unknown;
   priority?: RequestPriority;
   timeoutMs?: number;
@@ -131,11 +140,19 @@ export function assertCloudflareApiUrl(url: string | URL): URL {
   return u;
 }
 
-function buildUrl(path: string, query?: CfFetchOptions['query']): string {
+/**
+ * The request URL of an API path plus its query. A scalar sets its key (replacing one written into `path`); an array
+ * appends the key once per element, in order, and an empty array leaves the key out.
+ */
+export function buildUrl(path: string, query?: CfQuery): string {
   const url = new URL(`${CF_API_BASE}${path.startsWith('/') ? path : `/${path}`}`);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
-      if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
+      if (v === undefined || v === null) continue;
+      if (Array.isArray(v)) {
+        url.searchParams.delete(k);
+        for (const item of v) url.searchParams.append(k, String(item));
+      } else url.searchParams.set(k, String(v));
     }
   }
   return assertCloudflareApiUrl(url).toString();
