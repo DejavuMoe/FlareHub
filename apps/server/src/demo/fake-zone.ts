@@ -910,7 +910,7 @@ function registerBulkRedirectRoutes(): void {
     const inputs = req.body?.rules;
     if (!Array.isArray(inputs)) fail(400, 20021, "'rules' must be an array");
     const limit = bestPlan(req.account) === 'enterprise' ? 50 : 15;
-    if (inputs.length > limit) fail(400, 20217, `exceeded maximum number of rules in the phase ${REDIRECT_PHASE}: ${limit}`);
+    if (inputs.length > limit) fail(400, 50001, `exceeded the maximum number of rules in the phase ${REDIRECT_PHASE}: ${inputs.length} out of ${limit}`);
     const lists = listsOf(req.account);
     const previous = redirectEntrypoint(req.account)?.rules ?? [];
     const now = nowIso();
