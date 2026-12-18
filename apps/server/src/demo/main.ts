@@ -33,6 +33,7 @@ const demoSso = demoSsoIssuer
   : null;
 if (demoSso) setSsoFetch(demoSso.fetch);
 const demoSsoAuthorizePath = demoSso ? `${new URL(demoSso.issuer).pathname}/authorize` : null;
+const demoSsoLogoutPath = demoSso ? `${new URL(demoSso.issuer).pathname}/logout` : null;
 initDatabase();
 getMasterKey();
 
@@ -56,6 +57,7 @@ const server = Bun.serve({
     if (pathname.startsWith(DEMO_STREAM_UPLOAD_PATH)) return answerDemoStreamUpload(request);
     // The demo identity provider's sign-in page.
     if (demoSso && pathname === demoSsoAuthorizePath) return demoSso.answerAuthorize(request);
+    if (demoSso && pathname === demoSsoLogoutPath) return demoSso.answerEndSession(request);
     return app.fetch(request);
   },
 });

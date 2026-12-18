@@ -20,6 +20,7 @@ interface Discovery {
   token_endpoint: string;
   jwks_uri: string;
   userinfo_endpoint?: string;
+  end_session_endpoint?: string;
   token_endpoint_auth_methods_supported?: string[];
   code_challenge_methods_supported?: string[];
 }
@@ -69,6 +70,16 @@ function endpoint(value: unknown, issuer: string, name: string): string {
   return url.toString();
 }
 
+/** An endpoint sign-in can do without: one that is missing or unusable is left out instead of failing sign-in. */
+function optionalEndpoint(value: unknown, issuer: string, name: string): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  try {
+    return endpoint(value, issuer, name);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The provider's discovery document, cached for an hour; its `issuer` must be the configured one. */
 export async function discover(settings: OidcSettings): Promise<Discovery> {
   if (discoveryCache?.issuer === settings.issuer && Date.now() - discoveryCache.fetchedAt < DISCOVERY_TTL_MS) {
@@ -92,6 +103,7 @@ export async function discover(settings: OidcSettings): Promise<Discovery> {
     token_endpoint: endpoint(raw.token_endpoint, settings.issuer, 'token_endpoint'),
     jwks_uri: endpoint(raw.jwks_uri, settings.issuer, 'jwks_uri'),
     userinfo_endpoint: raw.userinfo_endpoint ? endpoint(raw.userinfo_endpoint, settings.issuer, 'userinfo_endpoint') : undefined,
+    end_session_endpoint: optionalEndpoint(raw.end_session_endpoint, settings.issuer, 'end_session_endpoint'),
     token_endpoint_auth_methods_supported: Array.isArray(raw.token_endpoint_auth_methods_supported)
       ? (raw.token_endpoint_auth_methods_supported as string[])
       : undefined,
@@ -249,10 +261,36 @@ export async function completeOidcFlow(
     }
   }
 
+  // Kept with the session only when signing out of the provider will need it as `id_token_hint`.
+  const keepIdToken = settings.logout && Boolean(doc.end_session_endpoint);
   return {
-    identity: { provider: 'oidc', issuer: doc.issuer, subject, email, emailVerified: verified, claims },
+    identity: {
+      provider: 'oidc', issuer: doc.issuer, subject, email, emailVerified: verified, claims,
+      ...(keepIdToken ? { idToken: tokens.id_token } : {}),
+    },
     next: flow.next,
   };
+}
+
+/**
+ * OpenID Connect RP-Initiated Logout 1.0: where to send the browser so the provider ends its session too and then
+ * returns to FlareHub's sign-in page. Null when the provider publishes no end-session endpoint or cannot be reached
+ * (signing out of FlareHub has happened either way).
+ */
+export async function oidcLogoutUrl(settings: OidcSettings, idToken: string): Promise<string | null> {
+  if (!settings.logout) return null;
+  let doc: Discovery;
+  try {
+    doc = await discover(settings);
+  } catch {
+    return null;
+  }
+  if (!doc.end_session_endpoint) return null;
+  const url = new URL(doc.end_session_endpoint);
+  url.searchParams.set('id_token_hint', idToken);
+  url.searchParams.set('post_logout_redirect_uri', `${config.origin}/login`);
+  url.searchParams.set('client_id', settings.clientId);
+  return url.toString();
 }
 
 async function userinfo(url: string, accessToken: string): Promise<Record<string, unknown>> {

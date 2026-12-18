@@ -258,7 +258,9 @@ export function Shell({ user }: { user: Principal }) {
     onSuccess: (result) => {
       clearSession(true);
       // Behind Cloudflare Access the Access session ends too; otherwise the next page load signs straight back in.
+      // Signed in through OIDC, the provider's session ends as well and it sends the browser back to /login.
       if (result.accessLogout?.startsWith('/')) window.location.assign(result.accessLogout);
+      else if (result.oidcLogout && /^https?:\/\//.test(result.oidcLogout)) window.location.assign(result.oidcLogout);
     },
   });
   const openPalette = useCallback(() => { setHelpOpen(false); setSearchOpen(true); }, []);

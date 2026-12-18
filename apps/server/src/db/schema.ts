@@ -91,6 +91,8 @@ export const sessions = sqliteTable(
     ip: text('ip'),
     userAgent: text('user_agent'),
     createdAt: integer('created_at').notNull(),
+    /** ID token of an OIDC sign-in, encrypted (`sessionIdTokenAad`): the hint for signing out of the provider (migration 15). */
+    oidcIdTokenEnc: text('oidc_id_token_enc'),
   },
   (t) => [index('idx_sessions_user').on(t.userId)]
 );
@@ -223,6 +225,9 @@ export const auditLogs = sqliteTable(
  */
 /** Binds a finished export's encrypted download link (`signed_url_enc`) to its job. */
 export const d1SignedUrlAad = (id: string) => `d1_transfers:${id}:signed_url`;
+
+/** Additional authenticated data of a session's encrypted OIDC ID token. */
+export const sessionIdTokenAad = (id: string) => `sessions:${id}:oidc_id_token`;
 
 export const d1Transfers = sqliteTable(
   'd1_transfers',
