@@ -14,6 +14,7 @@ export const zhCNSso = {
   sso_error_not_provisioned: "FlareHub 中还没有与你邮箱对应的用户，请让管理员添加。",
   sso_error_account_disabled: "你的 FlareHub 用户已被停用，请让管理员重新启用。",
   sso_error_identity_conflict: "你的邮箱对应的 FlareHub 用户已关联到身份提供方的另一个账号。管理员可在「用户与角色」中解除关联。",
+  sso_error_no_role: "身份提供方没有给你分配 FlareHub 角色（你不在任何已映射的组中），请联系管理员开通权限。",
   sso_error_sso_misconfigured: "服务器上的单点登录配置有误，请告知管理员。",
   sso_error_too_many_attempts: "来自你地址的失败尝试过多，请过几分钟再试。",
   sso_onlyRefused: "此处已关闭密码和通行密钥登录，请使用单点登录。",
@@ -27,4 +28,8 @@ export const zhCNSso = {
   sso_unlink_oidc: "解除 SSO 关联",
   sso_unlink_access: "解除 Cloudflare Access 关联",
   sso_unlinked: "已解除 {{name}} 的单点登录关联",
+  sso_synced: "由单点登录同步",
+  sso_syncedHint_oidc: "与 OIDC 身份提供方保持同步：每次通过它登录时，都会按用户所在的组重新设定这个角色。",
+  sso_syncedHint_access: "与 Cloudflare Access 保持同步：每次通过它登录时，都会按用户所在的组重新设定这个角色。",
+  sso_syncedEditHint: "此角色由单点登录同步。在这里修改或删除后，该用户下次通过单点登录登录时会恢复为身份提供方给出的角色；其他角色不受影响。",
 };

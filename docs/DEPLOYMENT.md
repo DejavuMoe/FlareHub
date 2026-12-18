@@ -128,10 +128,10 @@ FlareHub 可以把登录交给外部身份提供方，支持两种方式，默�
 - 第一次登录时，用提供方**已验证**的邮箱找到同邮箱的 FlareHub 用户，并记下提供方的 subject（用户唯一标识）。此后只按 subject 对应，不再看邮箱：提供方那边改了邮箱，登录进来的仍是原来的用户。
 - 已关联的用户被另一个 subject 用相同邮箱登录时会被拒绝，避免邮箱被回收再分配后接管旧账号。确认是同一个人（例如在提供方重建了账号）时，由管理员在「用户与角色」中解除该用户的 SSO 关联，对方下次登录会按邮箱重新关联。
 - 停用的用户一律拒绝，无论通过哪种方式。
-- 自动创建用户默认关闭。开启后，没有对应用户的人会以全局范围的默认角色（或按声明映射到的角色）创建，**永远不会得到 Owner**；把默认角色或映射目标写成 Owner 时，服务拒绝启动。角色映射只在创建用户时生效，之后的权限调整在 FlareHub 中进行。
+- 自动创建用户默认关闭。开启后，没有对应用户的人会以全局范围的默认角色（或按声明映射到的角色）创建，**永远不会得到 Owner**；把默认角色或映射目标写成 Owner 时，服务拒绝启动。默认情况下角色映射只在创建用户时生效，之后的权限调整在 FlareHub 中进行；开启[角色同步](#角色同步)后，每次登录都会按映射重新设定角色。
 - 「用户与角色」列表会给已关联的用户标上 SSO 或 Access，菜单中可以解除关联（可撤销）。
 
-每次单点登录、拒绝、关联和自动创建都会写入审计日志（`auth.login`、`auth.sso`、`auth.sso.link`、`auth.sso.provision`，解除关联为 `rbac.user.sso_unlink`），其中不包含任何令牌。来自同一地址的无效回调、伪造或过期令牌与错误密码一样计入登录限速。
+每次单点登录、拒绝、关联、自动创建和角色同步都会写入审计日志（`auth.login`、`auth.sso`、`auth.sso.link`、`auth.sso.provision`、`auth.sso.role`，解除关联为 `rbac.user.sso_unlink`），其中不包含任何令牌。来自同一地址的无效回调、伪造或过期令牌与错误密码一样计入登录限速。
 
 ### OIDC
 
@@ -146,9 +146,10 @@ FlareHub 可以把登录交给外部身份提供方，支持两种方式，默�
 | `FLAREHUB_OIDC_NAME` | 按钮上显示的名称，默认 `SSO`，最多 40 个字符 |
 | `FLAREHUB_OIDC_ALLOWED_DOMAINS` | 允许登录的邮箱域名，逗号分隔，例如 `example.com,example.org`。留空表示不限制；对已关联的用户同样生效 |
 | `FLAREHUB_OIDC_AUTO_PROVISION` | `true` 时为没有对应用户的人自动创建账号，默认 `false` |
-| `FLAREHUB_OIDC_DEFAULT_ROLE` | 自动创建时给的角色：`viewer`（默认）、`operator`、`admin`，或自定义角色的 ID 或名称 |
+| `FLAREHUB_OIDC_DEFAULT_ROLE` | 映射都不匹配时给的角色：`viewer`（默认）、`operator`、`admin`，或自定义角色的 ID 或名称；`none` 表示不给角色，此时登录被拒绝。开启角色同步且未设置时视为 `none` |
 | `FLAREHUB_OIDC_ROLE_CLAIM` | 用来挑选角色的声明，例如 `groups`，支持 `a.b` 形式的嵌套路径 |
 | `FLAREHUB_OIDC_ROLE_MAP` | `声明值=角色`，逗号分隔，按书写顺序取第一个匹配，例如 `flarehub-admins=admin,flarehub-ops=operator`；都不匹配时用默认角色 |
+| `FLAREHUB_OIDC_SYNC_ROLES` | `true` 时每次登录都按映射重新设定用户由单点登录管理的全局角色，见[角色同步](#角色同步)。默认 `false`，需要同时设置 `ROLE_CLAIM` 和 `ROLE_MAP` |
 
 FlareHub 会校验 state（一次有效，并与发起登录的浏览器绑定）、nonce、PKCE，以及 ID Token 的签名（使用提供方 JWKS，缓存 10 分钟，遇到未知密钥时重新获取，提供方轮换密钥无需重启）、`iss`、`aud`、`exp` 和 `iat`，只接受非对称签名算法。ID Token 不含邮箱时，会用 userinfo 端点补齐。第一次关联要求提供方给出 `email_verified: true`，不提供该声明的提供方需要在其设置中开启，否则只能由已关联的用户登录。提供方不可达、用户取消、邮箱域名不允许、用户被停用或尚未创建等情况，登录页都会给出对应的提示。
 
@@ -160,11 +161,24 @@ FlareHub 会校验 state（一次有效，并与发起登录的浏览器绑定�
 | --- | --- |
 | `FLAREHUB_ACCESS_TEAM_DOMAIN` | 团队域名，填 `myteam` 或 `myteam.cloudflareaccess.com` 均可。与 `FLAREHUB_ACCESS_AUD` 一起设置即启用 |
 | `FLAREHUB_ACCESS_AUD` | 应用的 AUD 标签，多个应用共用同一个 FlareHub 时可逗号分隔 |
-| `FLAREHUB_ACCESS_ALLOWED_DOMAINS`、`FLAREHUB_ACCESS_AUTO_PROVISION`、`FLAREHUB_ACCESS_DEFAULT_ROLE`、`FLAREHUB_ACCESS_ROLE_CLAIM`、`FLAREHUB_ACCESS_ROLE_MAP` | 含义同上表的 OIDC 对应项。Access 令牌中来自身份提供方的自定义声明位于 `custom` 下，例如 `custom.groups` |
+| `FLAREHUB_ACCESS_ALLOWED_DOMAINS`、`FLAREHUB_ACCESS_AUTO_PROVISION`、`FLAREHUB_ACCESS_DEFAULT_ROLE`、`FLAREHUB_ACCESS_ROLE_CLAIM`、`FLAREHUB_ACCESS_ROLE_MAP`、`FLAREHUB_ACCESS_SYNC_ROLES` | 含义同上表的 OIDC 对应项。Access 令牌中来自身份提供方的自定义声明位于 `custom` 下，例如 `custom.groups` |
 
 FlareHub 只信任 Access 附加在每个请求上的 `Cf-Access-Jwt-Assertion` 请求头，并用 `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` 的公钥校验签名、签发方、AUD 和有效期。`CF_Authorization` Cookie 和 `Cf-Access-Authenticated-User-Email` 请求头都不会被采信，因为绕过 Access 直接访问时任何人都能伪造它们。服务令牌（Service Token）没有邮箱，不能用来登录界面。用户在 FlareHub 中退出时，浏览器会被带到 `/cdn-cgi/access/logout` 一并结束 Access 会话，否则下次打开页面会立即重新登录。
 
 `/mcp` 使用 Bearer Token，Telegram 与飞书回调由各自平台发起，它们都无法通过交互式的 Access 登录，请按需为这些路径配置 Bypass 或服务令牌策略。
+
+### 角色同步
+
+默认情况下，`ROLE_MAP` 只决定自动创建的用户拿到什么角色。若希望权限始终以身份提供方的组为准，为对应方式设置 `FLAREHUB_OIDC_SYNC_ROLES=true` 或 `FLAREHUB_ACCESS_SYNC_ROLES=true`（需要同时配置 `ROLE_CLAIM` 和 `ROLE_MAP`，否则服务拒绝启动）。开启后，每次通过该方式成功登录时：
+
+- 按与自动创建相同的规则计算角色：取 `ROLE_MAP` 中第一个匹配的声明值，都不匹配时用 `DEFAULT_ROLE`。
+- FlareHub 只改写**由单点登录管理的那一条全局角色**。自动创建（开启同步时）或同步写入的全局角色会被标记为由单点登录管理，「用户与角色」列表中显示「由单点登录同步」；管理员手动授予的全局角色以及账户、域名范围的角色永远不会被改动或删除。已有用户第一次同步时，会在其手动授予的角色之外新增一条受管理的全局角色；如需让身份提供方完全决定该用户的权限，请删除那些手动授予的全局角色。
+- 在 FlareHub 中把受管理的角色改成其他角色或删除，会让它变成管理员自己的角色，该用户下次单点登录时身份提供方给出的角色会重新加回来。编辑对话框里也会提示这一点。
+- **Owner 不受单点登录影响**，既不会被降级，也不会被改动。
+- 用户已不在任何映射的组中、且没有默认角色（`DEFAULT_ROLE=none`，开启同步时未设置也视为 `none`）时，受管理的角色会被删除，登录被拒绝并提示「身份提供方没有给你分配 FlareHub 角色」。这样在身份提供方把人移出所有相关组即可收回其访问权限；如果希望这类人仍以只读身份登录，设置 `DEFAULT_ROLE=viewer`。
+- 角色确有变化时写入审计日志 `auth.sso.role`，记录旧角色、新角色、登录方式以及匹配到的声明值。权限立即生效，该用户已打开的其他会话在下一次请求时就会使用新角色。
+
+角色只在登录时同步：已经登录的会话不会因身份提供方的变化而自动更新，直到用户下次登录（会话时长由 `FLAREHUB_SESSION_TTL_DAYS` 决定）。需要立即收回权限时，请在「用户与角色」中停用该用户。
 
 ### 只允许单点登录与 Owner 恢复
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AccessTokenIdentity } from './access-tokens';
 import type { CfAuthType } from './index';
 import type { Capability, ScopeType } from './rbac';
-import type { SsoErrorCode, SsoIdentityView, SsoStatusView } from './sso';
+import type { SsoErrorCode, SsoIdentityView, SsoProvider, SsoStatusView } from './sso';
 import type { ApplyTargetResult } from './tweaks';
 import type { PlanTier } from './zone-settings';
 
@@ -99,6 +99,11 @@ export interface UserBindingView {
   roleName: string;
   scopeType: ScopeType;
   scopeId: string | null;
+  /**
+   * Set on the global binding single sign-on keeps in step with the provider (`*_SYNC_ROLES`): every sign-in through
+   * that provider replaces its role. Absent on bindings granted by hand.
+   */
+  managedBy?: SsoProvider;
 }
 
 export interface UserView {

@@ -73,6 +73,8 @@ export const userRoleBindings = sqliteTable(
     scopeType: text('scope_type').notNull(), // global | account | zone
     scopeId: text('scope_id'), // null for global; cf_account_id or cf_zone_id
     createdAt: integer('created_at').notNull(),
+    /** Provider whose sign-ins keep this global binding in step (`*_SYNC_ROLES`, migration 15); null when granted by hand. */
+    managedBy: text('managed_by'), // oidc | access
   },
   (t) => [index('idx_bindings_user').on(t.userId)]
 );

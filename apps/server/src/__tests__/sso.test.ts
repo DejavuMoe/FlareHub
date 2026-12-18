@@ -414,6 +414,143 @@ describe('linked identities on the users page', () => {
   });
 });
 
+const SYNC_ENV = {
+  ...OIDC_ENV,
+  FLAREHUB_OIDC_AUTO_PROVISION: 'true',
+  FLAREHUB_OIDC_ROLE_CLAIM: 'groups',
+  FLAREHUB_OIDC_ROLE_MAP: 'fh-admins=admin,fh-ops=operator,fh-staff=viewer',
+  FLAREHUB_OIDC_SYNC_ROLES: 'true',
+};
+
+type BindingRow = { roleId: string; scopeType: string; scopeId: string | null; managedBy?: string };
+
+/** The user's bindings as the users page lists them, sorted for comparison. */
+async function bindingsOf(userId: string): Promise<BindingRow[]> {
+  const list = await owner.get('/api/rbac/users');
+  const row = list.body.users.find((user: { id: string }) => user.id === userId);
+  return (row.bindings as BindingRow[])
+    .map(({ roleId, scopeType, scopeId, managedBy }) => ({ roleId, scopeType, scopeId, ...(managedBy ? { managedBy } : {}) }))
+    .sort((a, b) => `${a.scopeType}${a.roleId}`.localeCompare(`${b.scopeType}${b.roleId}`));
+}
+
+describe('role sync', () => {
+  test('configuration: SYNC_ROLES needs a role map, and an unset default role then means none', () => {
+    const problems: string[] = [];
+    loadSsoConfig({ ...OIDC_ENV, FLAREHUB_OIDC_SYNC_ROLES: 'true' }, problems);
+    expect(problems.join('\n')).toContain('FLAREHUB_OIDC_SYNC_ROLES: set FLAREHUB_OIDC_ROLE_CLAIM and FLAREHUB_OIDC_ROLE_MAP');
+    const ok: string[] = [];
+    expect(loadSsoConfig(SYNC_ENV, ok).oidc).toMatchObject({ syncRoles: true, defaultRole: null });
+    expect(loadSsoConfig({ ...SYNC_ENV, FLAREHUB_OIDC_DEFAULT_ROLE: 'viewer' }, ok).oidc?.defaultRole).toBe('viewer');
+    expect(loadSsoConfig({ ...OIDC_ENV, FLAREHUB_OIDC_DEFAULT_ROLE: 'None' }, ok).oidc?.defaultRole).toBeNull();
+    // Without sync the default stays Viewer, as before.
+    expect(loadSsoConfig(OIDC_ENV, ok).oidc).toMatchObject({ syncRoles: false, defaultRole: 'viewer' });
+    expect(ok).toEqual([]);
+  });
+
+  test('off by default: the mapping only applies when the account is created', async () => {
+    configure({ ...SYNC_ENV, FLAREHUB_OIDC_SYNC_ROLES: 'false', FLAREHUB_OIDC_DEFAULT_ROLE: 'viewer' });
+    await oidcSignIn(h.anonymous(), { sub: 'olga-1', email: 'olga@corp.test', groups: ['fh-ops'] });
+    const olga = userByEmail('olga@corp.test')!.id;
+    expect(await bindingsOf(olga)).toEqual([{ roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'global', scopeId: null }]);
+    await oidcSignIn(h.anonymous(), { sub: 'olga-1', email: 'olga@corp.test', groups: ['fh-admins'] });
+    expect(await bindingsOf(olga)).toEqual([{ roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'global', scopeId: null }]);
+    expect(h.audits('auth.sso.role')).toEqual([]);
+  });
+
+  test('every sign-in promotes or demotes the SSO-managed binding; live sessions follow at once', async () => {
+    configure(SYNC_ENV);
+    const first = h.anonymous();
+    expect((await oidcSignIn(first, { sub: 'paul-1', email: 'paul@corp.test', groups: ['fh-ops'] })).location).toBe('/zones');
+    const paul = userByEmail('paul@corp.test')!.id;
+    expect(await bindingsOf(paul)).toEqual([{ roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'global', scopeId: null, managedBy: 'oidc' }]);
+
+    // Promoted at the provider: the next sign-in brings Admin, and the session opened earlier has it too.
+    expect((await oidcSignIn(h.anonymous(), { sub: 'paul-1', email: 'paul@corp.test', groups: ['other', 'fh-admins', 'fh-ops'] })).location).toBe('/zones');
+    expect(await bindingsOf(paul)).toEqual([{ roleId: BUILTIN_ROLE_IDS.ADMIN, scopeType: 'global', scopeId: null, managedBy: 'oidc' }]);
+    expect((await status(first)).user.bindings.map((b: { roleId: string }) => b.roleId)).toEqual([BUILTIN_ROLE_IDS.ADMIN]);
+    expect(h.audits('auth.sso.role').at(-1)).toMatchObject({
+      status: 'ok',
+      summary: 'Role of paul@corp.test synced from OIDC (Harness SSO): Operator → Admin (global; groups contains "fh-admins")',
+    });
+
+    // The same role again changes nothing and writes nothing.
+    const audited = h.audits('auth.sso.role').length;
+    await oidcSignIn(h.anonymous(), { sub: 'paul-1', email: 'paul@corp.test', groups: ['fh-admins'] });
+    expect(h.audits('auth.sso.role').length).toBe(audited);
+
+    // An admin adds an account-scoped binding and keeps the synced one: it stays the provider's.
+    const edited = await owner.put(`/api/rbac/users/${paul}/bindings`, {
+      bindings: [{ roleId: BUILTIN_ROLE_IDS.ADMIN, scopeType: 'global' }, { roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'account', scopeId: 'acc-paul' }],
+    });
+    expect(edited.status).toBe(200);
+    const scoped = { roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'account', scopeId: 'acc-paul' };
+    expect(await bindingsOf(paul)).toEqual([scoped, { roleId: BUILTIN_ROLE_IDS.ADMIN, scopeType: 'global', scopeId: null, managedBy: 'oidc' }]);
+
+    // Demoted at the provider: only the managed binding changes; the scoped one an admin granted stays.
+    await oidcSignIn(h.anonymous(), { sub: 'paul-1', email: 'paul@corp.test', groups: ['fh-staff'] });
+    expect(await bindingsOf(paul)).toEqual([scoped, { roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType: 'global', scopeId: null, managedBy: 'oidc' }]);
+    expect(h.audits('auth.sso.role').at(-1)?.summary).toBe('Role of paul@corp.test synced from OIDC (Harness SSO): Admin → Viewer (global; groups contains "fh-staff")');
+  });
+
+  test('in no mapped group and no default role: the managed binding goes and the sign-in is refused', async () => {
+    configure(SYNC_ENV);
+    const paul = userByEmail('paul@corp.test')!.id;
+    const earlier = h.anonymous();
+    await oidcSignIn(earlier, { sub: 'paul-1', email: 'paul@corp.test', groups: ['fh-staff'] });
+    const client = h.anonymous();
+    expect((await oidcSignIn(client, { sub: 'paul-1', email: 'paul@corp.test', groups: ['contractors'] })).location).toBe('/login?ssoError=no_role');
+    expect((await status(client)).authenticated).toBe(false);
+    // Hand-granted scoped access is left as it was; the provider's role is gone, for the earlier session as well.
+    expect(await bindingsOf(paul)).toEqual([{ roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'account', scopeId: 'acc-paul' }]);
+    expect((await status(earlier)).user.bindings.map((b: { scopeType: string }) => b.scopeType)).toEqual(['account']);
+    expect(h.audits('auth.sso.role').at(-1)?.summary).toBe('Role of paul@corp.test synced from OIDC (Harness SSO): Viewer → none (global; no mapped groups value, default role)');
+    expect(h.audits('auth.sso').at(-1)).toMatchObject({ status: 'denied' });
+    expect(h.audits('auth.sso').at(-1)?.summary).toContain('no role');
+
+    // Nobody is created without a role either.
+    expect((await oidcSignIn(h.anonymous(), { sub: 'rita-1', email: 'rita@corp.test' })).location).toBe('/login?ssoError=no_role');
+    expect(userByEmail('rita@corp.test')).toBeNull();
+
+    // With a default role, nothing mapped falls back to it.
+    configure({ ...SYNC_ENV, FLAREHUB_OIDC_DEFAULT_ROLE: 'viewer' });
+    expect((await oidcSignIn(h.anonymous(), { sub: 'paul-1', email: 'paul@corp.test', groups: ['contractors'] })).location).toBe('/zones');
+    expect((await bindingsOf(paul)).find((b) => b.scopeType === 'global')).toEqual({ roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType: 'global', scopeId: null, managedBy: 'oidc' });
+  });
+
+  test('a global role granted by hand is never overwritten; a changed managed role becomes the admin\'s own', async () => {
+    configure(SYNC_ENV);
+    const quinn = await createUser('quinn@corp.test', BUILTIN_ROLE_IDS.VIEWER);
+    await oidcSignIn(h.anonymous(), { sub: 'quinn-1', email: 'quinn@corp.test', groups: ['fh-admins'] });
+    expect(await bindingsOf(quinn)).toEqual([
+      { roleId: BUILTIN_ROLE_IDS.ADMIN, scopeType: 'global', scopeId: null, managedBy: 'oidc' },
+      { roleId: BUILTIN_ROLE_IDS.VIEWER, scopeType: 'global', scopeId: null },
+    ]);
+    expect(h.audits('auth.sso.role').at(-1)?.summary).toBe('Role of quinn@corp.test synced from OIDC (Harness SSO): none → Admin (global; groups contains "fh-admins")');
+
+    // The admin replaces the synced Admin with Operator: that binding is theirs, and the next sign-in adds Admin back beside it.
+    await owner.put(`/api/rbac/users/${quinn}/bindings`, { bindings: [{ roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'global' }] });
+    expect(await bindingsOf(quinn)).toEqual([{ roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'global', scopeId: null }]);
+    await oidcSignIn(h.anonymous(), { sub: 'quinn-1', email: 'quinn@corp.test', groups: ['fh-admins'] });
+    expect(await bindingsOf(quinn)).toEqual([
+      { roleId: BUILTIN_ROLE_IDS.ADMIN, scopeType: 'global', scopeId: null, managedBy: 'oidc' },
+      { roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'global', scopeId: null },
+    ]);
+  });
+
+  test('the Owner is never changed by single sign-on', async () => {
+    configure(SYNC_ENV);
+    const ownerId = userByEmail('owner@harness.test')!.id;
+    const before = await bindingsOf(ownerId);
+    const audited = h.audits('auth.sso.role').length;
+    const client = h.anonymous();
+    expect((await oidcSignIn(client, { sub: 'owner-1', email: 'owner@harness.test', groups: ['fh-staff'] })).location).toBe('/zones');
+    expect((await oidcSignIn(h.anonymous(), { sub: 'owner-1', email: 'owner@harness.test', groups: [] })).location).toBe('/zones');
+    expect((await status(client)).user.isOwner).toBe(true);
+    expect(await bindingsOf(ownerId)).toEqual(before);
+    expect(h.audits('auth.sso.role').length).toBe(audited);
+  });
+});
+
 describe('Cloudflare Access', () => {
   const now = () => Math.floor(Date.now() / 1000);
   const assertion = (claims: Record<string, unknown> = {}, key?: SigningKey) =>
@@ -493,6 +630,26 @@ describe('Cloudflare Access', () => {
     expect(max.authenticated).toBe(true);
     expect(max.user.bindings.map((b: { roleId: string }) => b.roleId)).toEqual([BUILTIN_ROLE_IDS.OPERATOR]);
     expect(h.audits('auth.sso.provision').at(-1)?.summary).toBe('User max@corp.test created by Cloudflare Access sign-in with role Operator (global)');
+  });
+
+  test('roles follow Access groups when synced, under the Access provider', async () => {
+    configure({
+      ...ACCESS_ENV,
+      FLAREHUB_ACCESS_AUTO_PROVISION: 'true',
+      FLAREHUB_ACCESS_ROLE_CLAIM: 'custom.groups',
+      FLAREHUB_ACCESS_ROLE_MAP: 'ops=operator,admins=admin',
+      FLAREHUB_ACCESS_SYNC_ROLES: 'true',
+    });
+    const signIn = async (groups: string[]) =>
+      status(h.anonymous(), await withAssertion(await assertion({ sub: 'access-uma', email: 'uma@corp.test', custom: { groups } })));
+    expect((await signIn(['ops'])).authenticated).toBe(true);
+    const uma = userByEmail('uma@corp.test')!.id;
+    expect(await bindingsOf(uma)).toEqual([{ roleId: BUILTIN_ROLE_IDS.OPERATOR, scopeType: 'global', scopeId: null, managedBy: 'access' }]);
+    expect((await signIn(['admins'])).user.bindings.map((b: { roleId: string }) => b.roleId)).toEqual([BUILTIN_ROLE_IDS.ADMIN]);
+    expect(h.audits('auth.sso.role').at(-1)?.summary).toBe('Role of uma@corp.test synced from Cloudflare Access: Operator → Admin (global; custom.groups contains "admins")');
+    forgetSsoRefusals();
+    expect((await signIn([])).ssoError).toBe('no_role');
+    expect(await bindingsOf(uma)).toEqual([]);
   });
 
   test('a refused visitor is audited once per window, not on every page load', async () => {
