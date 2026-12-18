@@ -19,9 +19,8 @@ const indexes = (db: Database, table: string) =>
   db.query<{ name: string }, []>(`SELECT name FROM pragma_index_list('${table}')`).all().map((row) => row.name);
 
 describe('database migrations', () => {
-  test('versions are consecutive from 1 (14 is reserved for a change in flight)', () => {
-    const expected = MIGRATIONS.map((_, index) => (index + 1 >= 14 ? index + 2 : index + 1));
-    expect(MIGRATIONS.map((migration) => migration.version)).toEqual(expected);
+  test('versions are consecutive from 1', () => {
+    expect(MIGRATIONS.map((migration) => migration.version)).toEqual(MIGRATIONS.map((_, index) => index + 1));
   });
 
   test('a new database reaches the latest version and a second run changes nothing', () => {

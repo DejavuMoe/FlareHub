@@ -177,7 +177,7 @@ export function UploadTokenPanel({ accountId, support, limit }: { accountId: str
     return <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-kumo-hairline px-3 py-2 text-xs text-kumo-subtle" data-testid="r2-upload-token">
       <KeyIcon size={14} className="shrink-0" aria-hidden />
       <span>{t('r2x_tokenInUse', { name: token.name, limit })}</span>
-      <span className="flex items-center gap-1">{t('r2x_tokenCreatedAt')} <DateValue value={token.createdAt} />{token.createdBy ? t('r2x_tokenCreatedBy', { name: token.createdBy }) : ''}</span>
+      <span>{t('r2x_tokenCreatedAt')} <DateValue value={token.createdAt} />{token.createdBy ? t('r2x_tokenCreatedBy', { name: token.createdBy }) : ''}</span>
       {canManage && <Button size="xs" variant="ghost" icon={TrashIcon} className="ml-auto" onClick={() => setAsking('remove')}>{t('r2x_tokenRemove')}</Button>}
       {dialogs}
     </div>;

@@ -247,7 +247,7 @@ export const MIGRATIONS: Migration[] = [
   },
   // Version 14 is reserved for a change in flight.
   {
-    version: 15,
+    version: 14,
     name: 'dedicated R2 upload tokens for accounts connected with a Global API Key',
     up(sqlite) {
       // One row per credential and account. encrypted_value is the token's value, encrypted like other secrets
