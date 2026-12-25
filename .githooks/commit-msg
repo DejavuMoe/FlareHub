@@ -1,0 +1,111 @@
+#!/bin/sh
+# Enforce repository commit attribution policy:
+# 1. Block commits authored or committed under an AI agent identity.
+# 2. Strip AI agent Co-authored-by trailers and AI-generated footers while
+#    preserving genuine human Co-authored-by and other trailers.
+
+set -eu
+
+msg_file="${1:-}"
+if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
+  exit 0
+fi
+
+# 1. Check author / committer identity for AI agent or bot accounts.
+author_name="${GIT_AUTHOR_NAME:-$(git config user.name 2>/dev/null || true)}"
+author_email="${GIT_AUTHOR_EMAIL:-$(git config user.email 2>/dev/null || true)}"
+committer_name="${GIT_COMMITTER_NAME:-$author_name}"
+committer_email="${GIT_COMMITTER_EMAIL:-$author_email}"
+
+is_agent_identity() {
+  ident="$(printf '%s <%s>' "$1" "$2" | tr '[:upper:]' '[:lower:]')"
+  printf '%s\n' "$ident" | grep -Eq \
+    '(@anthropic\.com|@openai\.com|orca@users\.noreply\.github\.com|copilot@github\.com|cursoragent@|\[bot\]|^(claude|codex|copilot|cursor agent|github copilot|antigravity|windsurf|devin|aider|cline|roo code|orca)([[:space:]._-]|<))'
+}
+
+if is_agent_identity "$author_name" "$author_email"; then
+  printf '[commit-msg] Refusing commit with AI agent author identity: %s <%s>\n' "$author_name" "$author_email" >&2
+  exit 1
+fi
+
+if is_agent_identity "$committer_name" "$committer_email"; then
+  printf '[commit-msg] Refusing commit with AI agent committer identity: %s <%s>\n' "$committer_name" "$committer_email" >&2
+  exit 1
+fi
+
+# 2. Strip AI agent Co-authored-by trailers and AI generation footers,
+#    preserving all genuine human Co-authored-by lines.
+tmp_file="${msg_file}.tmp.$$"
+trap 'rm -f "$tmp_file"' EXIT HUP INT TERM
+
+rc=0
+awk '
+  function is_agent_coauthor(line, low) {
+    low = tolower(line)
+    if (low !~ /^[[:space:]]*co-authored-by:[[:space:]]*/) return 0
+    if (low ~ /@anthropic\.com/) return 1
+    if (low ~ /@openai\.com/) return 1
+    if (low ~ /\[bot\]/) return 1
+    if (low ~ /orca@users\.noreply\.github\.com/) return 1
+    if (low ~ /copilot@github\.com|github[[:space:]_-]+copilot|copilot[[:space:]]*</) return 1
+    if (low ~ /cursoragent@|cursor[[:space:]]+agent|cursor[[:space:]]*</) return 1
+    if (low ~ /codex@|openai[[:space:]]+codex|codex[[:space:]]*</) return 1
+    if (low ~ /claude([[:space:]]+(opus|sonnet|haiku|fable|code|ai|bot)|[[:space:]]*<)/) return 1
+    if (low ~ /gemini([[:space:]]+(code|cli|pro|flash|ai|bot)|[[:space:]]*<|.*@google\.com)/) return 1
+    if (low ~ /antigravity|windsurf|devin-ai|devin@|roo[[:space:]_-]+code|chatgpt|gpt-[0-9]/) return 1
+    if (low ~ /aider([[:space:]]*<|@|.*noreply)|cline([[:space:]]*<|@|.*noreply)/) return 1
+    return 0
+  }
+
+  function is_generated_footer(line, low) {
+    low = tolower(line)
+    if (low ~ /^[[:space:]]*(🤖[[:space:]]*)?generated[[:space:]]+(with|by)[[:space:]].*(claude|anthropic|codex|openai|copilot|cursor|gemini|antigravity|windsurf|aider|cline|ai)/) {
+      return 1
+    }
+    return 0
+  }
+
+  {
+    clean = $0
+    sub(/\r$/, "", clean)
+    if (is_agent_coauthor(clean) || is_generated_footer(clean)) {
+      removed++
+      next
+    }
+    lines[++n] = clean
+  }
+
+  END {
+    if (removed == 0) {
+      exit 0
+    }
+    # Remove trailing blank lines and orphaned GitHub squash-merge dividers.
+    while (n > 0) {
+      while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+      if (n > 0 && lines[n] ~ /^[[:space:]]*---------[[:space:]]*$/) {
+        n--
+        continue
+      }
+      break
+    }
+    # Collapse consecutive blank lines left behind by removed trailers.
+    blank = 0
+    for (i = 1; i <= n; i++) {
+      if (lines[i] ~ /^[[:space:]]*$/) {
+        blank++
+        if (blank <= 1) print ""
+      } else {
+        blank = 0
+        print lines[i]
+      }
+    }
+    exit 10
+  }
+' "$msg_file" > "$tmp_file" || rc=$?
+
+if [ "$rc" -eq 10 ]; then
+  mv "$tmp_file" "$msg_file"
+  printf '[commit-msg] Stripped AI agent attribution trailer(s); human co-authors preserved.\n' >&2
+elif [ "$rc" -ne 0 ]; then
+  exit "$rc"
+fi

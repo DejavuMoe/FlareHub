@@ -11,7 +11,8 @@
     "build": "pnpm --filter @flarehub/shared build && pnpm --filter @flarehub/web build && pnpm --filter @flarehub/server build",
     "typecheck": "pnpm -r typecheck",
     "start": "pnpm --filter @flarehub/server start",
-    "lint": "biome lint --error-on-warnings"
+    "lint": "biome lint --error-on-warnings",
+    "prepare": "node -e \"const {execSync}=require('child_process');try{execSync('git rev-parse --git-dir',{stdio:'ignore'});execSync('git config core.hooksPath .githooks',{stdio:'ignore'})}catch{}\""
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11"
